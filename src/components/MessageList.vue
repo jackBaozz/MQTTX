@@ -32,7 +32,7 @@
 </template>
 
 <script lang="ts">
-import _ from 'lodash'
+import throttle from 'lodash/throttle'
 import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
 import MsgRightItem from '@/components/MsgRightItem.vue'
 import MsgLeftItem from '@/components/MsgLeftItem.vue'
@@ -64,9 +64,11 @@ export default class MessageList extends Vue {
   }
   private isScrolling = false
   private timeout: undefined | number = undefined
-  private throttledGetScrollOffset = _.throttle(this.getScrollOffset, 200)
+  private throttledGetScrollOffset = throttle(this.getScrollOffset, 200)
 
-  @Watch('searchParams', { deep: true })
+  // Shallow watch: `searchParams` is only ever replaced as a new object on
+  // submit/clear (never mutated in place), so each search applies exactly once.
+  @Watch('searchParams')
   private async handleSearchParamsChanged() {
     await this.$nextTick()
     const items = this.$refs.receivedItems as MsgLeftItem[] | undefined

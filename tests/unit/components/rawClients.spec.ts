@@ -293,12 +293,14 @@ describe('pending and established client lifecycle', () => {
       record: { id: 'a', name: 'Test' },
       getAncestorRef: options.methods.getAncestorRef,
       toggleAgent: options.methods.toggleAgent,
+      activateAgentPanel: options.methods.activateAgentPanel,
       askAgent: options.methods.askAgent,
     }
     const scriptContext = {
       $parent: parent,
       getAncestorRef: scriptMethods.getAncestorRef,
       toggleAgent: scriptMethods.toggleAgent,
+      activateAgentPanel: scriptMethods.activateAgentPanel,
     }
     expect(detailContext.toggleAgent()).to.equal(null)
     expect(() => detailContext.askAgent('help')).not.to.throw()

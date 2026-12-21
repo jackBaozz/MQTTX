@@ -1,4 +1,4 @@
-import _ from 'lodash'
+import debounce from 'lodash/debounce'
 
 /**
  * Unified way for the dashboard charts to read the active theme.
@@ -73,7 +73,7 @@ export const CHART_RESIZE_DEBOUNCE_MS = 100
 export const attachChartResize = (container: HTMLElement | null, onResize: () => void): (() => void) => {
   if (!container || !window.ResizeObserver) return () => {}
 
-  const resize = _.debounce(onResize, CHART_RESIZE_DEBOUNCE_MS)
+  const resize = debounce(onResize, CHART_RESIZE_DEBOUNCE_MS)
   const observer = new window.ResizeObserver(resize)
   observer.observe(container)
 

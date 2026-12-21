@@ -663,7 +663,7 @@
 import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
 import { Getter, Action } from 'vuex-class'
 import { dialog } from '@electron/remote'
-import _ from 'lodash'
+import cloneDeep from 'lodash/cloneDeep'
 import time from '@/utils/time'
 import useServices from '@/database/useServices'
 import { emptyToNull } from '@/utils/handleString'
@@ -704,7 +704,7 @@ export default class ConnectionForm extends Vue {
 
   private defaultRecord: ConnectionModel = getDefaultRecord()
 
-  private record: ConnectionModel = _.cloneDeep(this.defaultRecord)
+  private record: ConnectionModel = cloneDeep(this.defaultRecord)
 
   @Watch('oper')
   private handleCreateNewConnection(val: string) {
@@ -1019,7 +1019,7 @@ export default class ConnectionForm extends Vue {
   private async initRecord() {
     const { id } = this.$route.params
     if (this.oper === 'create') {
-      this.record = _.cloneDeep(this.defaultRecord)
+      this.record = cloneDeep(this.defaultRecord)
       this.handleDefaultCollectionChange()
       const { cloudConnection } = this.$route.query
       if (typeof cloudConnection === 'string') {

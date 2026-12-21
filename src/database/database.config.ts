@@ -61,6 +61,7 @@ import { agentConversations1792085966435 } from './migration/1792085966435-agent
 import { willPayloadType1793247861166 } from './migration/1793247861166-willPayloadType'
 import { batchPublishing1794317483954 } from './migration/1794317483954-batchPublishing'
 import { messageIndexes1796515200000 } from './migration/1796515200000-messageIndexes'
+import { messageIndexes1797571200000 } from './migration/1797571200000-messageCompositeIndexes'
 
 // Get store path; fall back when running in CLI (no Electron app)
 let STORE_PATH: string
@@ -83,7 +84,6 @@ const ORMConfig = {
   synchronize: false,
   logging: process.env.VUE_APP_SQL_DEBUG === 'true' ? true : ['error', 'warn'],
   database: join(STORE_PATH, 'MQTTX.db'),
-  cache: true,
   timezone: 'Z',
   migrations: [
     initTable1629476510574,
@@ -131,6 +131,7 @@ const ORMConfig = {
     willPayloadType1793247861166,
     batchPublishing1794317483954,
     messageIndexes1796515200000,
+    messageIndexes1797571200000,
   ],
   migrationsTableName: 'temp_migration_table',
   entities: [

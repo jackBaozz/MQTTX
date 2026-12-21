@@ -39,7 +39,7 @@
 <script lang="ts">
 import { userPropertiesToPairs } from '@/utils/mqtt5Properties'
 import { Component, Model, Prop, Vue, Watch } from 'vue-property-decorator'
-import _ from 'lodash'
+import isEmpty from 'lodash/isEmpty'
 
 interface KeyValueObj {
   key: string
@@ -93,7 +93,7 @@ export default class KeyValueEditor extends Vue {
   }
 
   private processObjToArry() {
-    if (_.isEmpty(this.value)) {
+    if (isEmpty(this.value)) {
       this.dataList = [{ key: '', value: '' }]
       return
     }

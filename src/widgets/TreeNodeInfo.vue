@@ -100,8 +100,15 @@ export default class TreeNodeInfo extends Vue {
     return this.node.connectionInfo !== undefined
   }
 
+  // Above this size the Prism pass and json-bigint round-trip cost more than
+  // they are worth for an info pane; plain escaped text renders instantly.
+  private static readonly HIGHLIGHT_MAX_LENGTH = 16 * 1024
+
   get latestMessage(): string {
     const payload = this.node.message?.payload || ''
+    if (payload.length > TreeNodeInfo.HIGHLIGHT_MAX_LENGTH) {
+      return escapeHtml(payload.toString())
+    }
     if (this.payloadFormat === 'json') {
       return escapeHtml(jsonStringify(jsonParse(payload.toString()), null, 2))
     }
@@ -183,15 +190,19 @@ export default class TreeNodeInfo extends Vue {
   }
 
   private mounted() {
-    this.$nextTick(() => {
-      Prism.highlightAllUnder(this.$el)
-    })
+    if ((this.node.message?.payload || '').length <= TreeNodeInfo.HIGHLIGHT_MAX_LENGTH) {
+      this.$nextTick(() => {
+        Prism.highlightAllUnder(this.$el)
+      })
+    }
   }
 
   private updated() {
-    this.$nextTick(() => {
-      Prism.highlightAllUnder(this.$el)
-    })
+    if ((this.node.message?.payload || '').length <= TreeNodeInfo.HIGHLIGHT_MAX_LENGTH) {
+      this.$nextTick(() => {
+        Prism.highlightAllUnder(this.$el)
+      })
+    }
   }
 }
 </script>

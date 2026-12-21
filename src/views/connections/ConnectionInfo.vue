@@ -137,7 +137,7 @@ export default class ConnectionInfo extends Vue {
 
   private oldName = ''
 
-  @Watch('titleName', { immediate: true, deep: true })
+  @Watch('titleName', { immediate: true })
   private handleNameChange(titleName: string) {
     this.oldName = titleName
   }
@@ -186,11 +186,13 @@ export default class ConnectionInfo extends Vue {
 
   private async validateName(rule: FormRule, name: string, callBack: NameCallBack) {
     const { connectionService } = useServices()
-    const connections = (await connectionService.getAll()) ?? []
-    for (const oneConnection of connections) {
-      if (name !== this.oldName && oneConnection.name === name) {
-        callBack(this.$tc('connections.duplicateName'))
-      }
+    if (name === this.oldName) {
+      return
+    }
+    // One indexed existence query instead of pulling every connection row.
+    const duplicate = await connectionService.existsName(name)
+    if (duplicate) {
+      callBack(this.$tc('connections.duplicateName'))
     }
   }
 
@@ -214,12 +216,9 @@ export default class ConnectionInfo extends Vue {
   }
 
   private disconnect() {
-    this.vueForm.validate(async (valid: boolean) => {
-      if (!valid) {
-        return false
-      }
-      this.$emit('handleDisconnect', this.connection)
-    })
+    // Disconnecting is not gated on the form; validating here used to run the
+    // name rule (a full connection-table query) on every disconnect click.
+    this.$emit('handleDisconnect', this.connection)
   }
 
   private cancel() {

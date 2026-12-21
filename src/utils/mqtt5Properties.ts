@@ -1,4 +1,4 @@
-import _ from 'lodash'
+import cloneDeep from 'lodash/cloneDeep'
 
 /**
  * MQTT 5 properties helpers, kept in a module of their own (no `@/store`
@@ -9,7 +9,7 @@ export const setMQTT5Properties = ({ clean, properties: option }: Pick<Connectio
   if (option === undefined) {
     return undefined
   }
-  const properties: ClientPropertiesModel = _.cloneDeep(option)
+  const properties: ClientPropertiesModel = cloneDeep(option)
   if (properties.sessionExpiryInterval === null && !clean) {
     /**
       Clean Start set True and Session Expiry Interval set 0, the server MUST delete any Session State it holds for the Client
@@ -27,7 +27,7 @@ export const setWillMQTT5Properties = (option: WillPropertiesModel) => {
   if (option === undefined) {
     return undefined
   }
-  const properties: WillPropertiesModel = _.cloneDeep(option)
+  const properties: WillPropertiesModel = cloneDeep(option)
   return Object.fromEntries(Object.entries(properties).filter(([_, v]) => v !== null && v !== undefined && v !== ''))
 }
 

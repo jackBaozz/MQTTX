@@ -593,11 +593,29 @@ message Person {
   }
 
   private toggleAgent(show = true) {
+    // Mount-on-demand: activating Home's flag first works even when the panel
+    // has never been mounted this session.
+    this.activateAgentPanel()
     const agentRef = this.getAncestorRef('agent') as AgentPanel | null
     if (!agentRef) return null
     if (show) agentRef.open('float')
     else agentRef.closePanel()
     return agentRef
+  }
+
+  /**
+   * Home lazily mounts the AgentPanel (chunk + DB queries only load when the
+   * user actually opens the Agent), so toggle entries must opt in first.
+   */
+  private activateAgentPanel() {
+    let parent: Vue | null = this.$parent
+    while (parent) {
+      if (typeof (parent as any).agentActivated === 'boolean') {
+        ;(parent as any).agentActivated = true
+        return
+      }
+      parent = parent.$parent
+    }
   }
 }
 </script>

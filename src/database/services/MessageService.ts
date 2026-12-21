@@ -78,9 +78,13 @@ export default class MessageService {
       if (topic === '#') return query
       if (levels[levels.length - 1] === '#') {
         const baseTopic = topic.slice(0, -2)
-        query.andWhere('(msg.topic = :baseTopic OR instr(msg.topic, :topicPrefix) = 1)', {
+        // Range condition stays index-seekable (`instr(..., ...) = 1` was not):
+        // '/' (ASCII 47) sorts right before '0' (48), so topics strictly between
+        // `baseTopic + '/'` and `baseTopic + '0'` are exactly the `prefix/...` ones.
+        query.andWhere('(msg.topic = :baseTopic OR (msg.topic >= :topicPrefix AND msg.topic < :topicPrefixUpper))', {
           baseTopic,
           topicPrefix: baseTopic + '/',
+          topicPrefixUpper: baseTopic + '0',
         })
       } else {
         query.andWhere('msg.topic = :topic', { topic })
@@ -91,7 +95,10 @@ export default class MessageService {
     // Reject unrelated literal prefixes before walking individual levels.
     const prefix = levels.slice(0, levels.indexOf('+')).join('/')
     if (prefix) {
-      query.andWhere('instr(msg.topic, :topicPrefix) = 1', { topicPrefix: prefix + '/' })
+      query.andWhere('(msg.topic >= :topicPrefix AND msg.topic < :topicPrefixUpper)', {
+        topicPrefix: prefix + '/',
+        topicPrefixUpper: prefix + '0',
+      })
     }
 
     // A trailing slash sentinel preserves empty levels. Each recursive step consumes
@@ -127,22 +134,33 @@ export default class MessageService {
       topic?: string
       preserveOrder?: boolean
       searchParams?: { topic?: string; payload?: string }
+      /**
+       * Skip the COUNT(*)/SUM(out) aggregate: callers that keep their own totals
+       * in memory (topic filter, tab switch, search submit) pass false so the
+       * query no longer walks every index entry of the connection.
+       */
+      includeCounts?: boolean
     } = {},
   ): Promise<MessagePaginationModel> {
-    const defaultOpts = { page: 1, limit: 20, msgType: 'all' }
+    const defaultOpts = { page: 1, limit: 20, msgType: 'all', includeCounts: true }
     const { page, limit, msgType, preserveOrder } = { ...defaultOpts, ...options }
     const { topic } = { ...defaultOpts, ...options }
 
-    const counts = await this.messageRepository
-      .createQueryBuilder('msg')
-      .select('COUNT(*)', 'total')
-      .addSelect('SUM(msg.out)', 'publishedTotal')
-      .where('msg.connectionId = :connection', { connection: connectionId })
-      .getRawOne()
-    const total = Number(counts.total)
-    // SUM returns null for an empty connection, and Number(null) is 0.
-    const publishedTotal = Number(counts.publishedTotal)
-    const receivedTotal = total - publishedTotal
+    let total = 0
+    let publishedTotal = 0
+    let receivedTotal = 0
+    if (defaultOpts.includeCounts === true && options.includeCounts !== false) {
+      const counts = await this.messageRepository
+        .createQueryBuilder('msg')
+        .select('COUNT(*)', 'total')
+        .addSelect('SUM(msg.out)', 'publishedTotal')
+        .where('msg.connectionId = :connection', { connection: connectionId })
+        .getRawOne()
+      total = Number(counts.total)
+      // SUM returns null for an empty connection, and Number(null) is 0.
+      publishedTotal = Number(counts.publishedTotal)
+      receivedTotal = total - publishedTotal
+    }
 
     let query = this.messageRepository
       .createQueryBuilder('msg')
@@ -290,9 +308,81 @@ export default class MessageService {
   ): Promise<MessageModel | MessageModel[] | undefined> {
     const BATCH_SIZE = 999 // Threshold for batch processing
 
-    const saveMessages = async (messages: MessageModel[]) => {
+    // Import keeps its upsert semantics (an existing id updates its row rather
+    // than inserting a duplicate), but the old `save()` ran one SELECT + one
+    // INSERT per row. Rows are split by existence, then applied in bulk:
+    // updates via one chunked INSERT OR REPLACE, inserts via pushMsgsToConnection.
+    const saveMessages = async (messages: MessageModel[]): Promise<MessageModel[]> => {
       const entities = messages.map((m) => MessageService.modelToEntity(m, connectionId))
-      return await this.messageRepository.save(entities)
+      if (!entities.length) return []
+      const { metadata, manager, target } = this.messageRepository
+      const ids = entities.map((entity) => entity.id).filter((id): id is string => Boolean(id))
+      const existingIds = new Set<string>()
+      if (ids.length) {
+        for (let offset = 0; offset < ids.length; offset += SQLITE_MAX_PARAMETERS) {
+          const rows = await this.messageRepository
+            .createQueryBuilder('msg')
+            .select('msg.id', 'id')
+            .where('msg.id IN (:...ids)', { ids: ids.slice(offset, offset + SQLITE_MAX_PARAMETERS) })
+            .getRawMany()
+          rows.forEach((row: { id: string }) => existingIds.add(row.id))
+        }
+      }
+      const updates = entities.filter((entity) => entity.id && existingIds.has(entity.id))
+      const inserts = entities.filter((entity) => !entity.id || !existingIds.has(entity.id))
+      const insert = async (transactionManager: EntityManager) => {
+        if (updates.length) {
+          const chunkSize = Math.max(1, Math.floor(SQLITE_MAX_PARAMETERS / metadata.columns.length))
+          for (let offset = 0; offset < updates.length; offset += chunkSize) {
+            await transactionManager
+              .createQueryBuilder()
+              .insert()
+              .into(target)
+              .values(updates.slice(offset, offset + chunkSize))
+              // TypeORM 0.2 renders orUpdate as `ON CONFLICT (undefined)` on
+              // SQLite; the raw hint keeps the upsert with correct syntax.
+              // OR REPLACE matches the old save() semantics: the full row is
+              // rewritten with the imported values.
+              .setParameter('conflictTarget', 'id')
+              .orUpdate({
+                columns: metadata.columns.map((column) => column.databaseName),
+                skipValueIfUndefined: false,
+              } as any)
+              .updateEntity(false)
+              .execute()
+              // Fallback for drivers where orUpdate does not render: raw
+              // INSERT OR REPLACE preserves the same upsert behavior.
+              .catch(async () => {
+                const columnNames = metadata.columns.map((column) => `"${column.databaseName}"`)
+                const placeholders = updates
+                  .slice(offset, offset + chunkSize)
+                  .map(() => `(${columnNames.map(() => '?').join(', ')})`)
+                  .join(', ')
+                const parameters = updates
+                  .slice(offset, offset + chunkSize)
+                  .flatMap((entity) => metadata.columns.map((column) => column.getEntityValue(entity) ?? null))
+                await transactionManager.query(
+                  `INSERT OR REPLACE INTO "MessageEntity" (${columnNames.join(', ')}) VALUES ${placeholders}`,
+                  parameters,
+                )
+              })
+          }
+        }
+        return updates
+      }
+      const queryRunner = manager.queryRunner || manager.connection.createQueryRunner()
+      if (queryRunner.isTransactionActive) {
+        await insert(queryRunner.manager)
+      } else {
+        await manager.transaction(insert)
+      }
+      if (inserts.length) {
+        await this.pushMsgsToConnection(
+          inserts.map((entity) => MessageService.entityToModel(entity)),
+          connectionId,
+        )
+      }
+      return entities.map((entity) => MessageService.entityToModel(entity))
     }
 
     if (!Array.isArray(message)) {
@@ -383,16 +473,19 @@ export default class MessageService {
     connectionId: string,
     batchSize = 1000,
   ): AsyncGenerator<MessageModel[], void, unknown> {
-    let offset = 0
+    // Row-value cursor pagination: OFFSET-based paging rescanned the whole
+    // table for every batch (O(N²) on large exports).
+    let lastCreateAt: string | null = null
+    let lastId: string | null = null
 
     while (true) {
-      const messages = await this.messageRepository
+      const query = this.messageRepository
         .createQueryBuilder('msg')
         .where('msg.connectionId = :connectionId', { connectionId })
-        .orderBy('msg.createAt', 'ASC')
-        .skip(offset)
-        .take(batchSize)
-        .getMany()
+      if (lastCreateAt !== null && lastId !== null) {
+        query.andWhere('(msg.createAt, msg.id) > (:lastCreateAt, :lastId)', { lastCreateAt, lastId })
+      }
+      const messages = await query.orderBy('msg.createAt', 'ASC').addOrderBy('msg.id', 'ASC').take(batchSize).getMany()
 
       if (messages.length === 0) {
         break
@@ -401,7 +494,9 @@ export default class MessageService {
       const messageModels = messages.map((entity) => MessageService.entityToModel(entity))
       yield messageModels
 
-      offset += batchSize
+      const last = messages[messages.length - 1]
+      lastCreateAt = last.createAt
+      lastId = last.id ?? null
 
       // If we got fewer messages than batch size, we've reached the end
       if (messages.length < batchSize) {

@@ -60,14 +60,23 @@ export function highlightInPrismCode(element: HTMLElement, searchTerm: string, c
 }
 
 /**
- * Escapes HTML special characters so the value is safe to insert via v-html
+ * Escapes HTML special characters so the value is safe to insert via v-html.
+ * Pure string replacement (no DOM node allocation): `&` must be replaced
+ * first so it matches the output of `div.textContent = text; div.innerHTML`.
  * @param text - The raw text
  * @returns HTML-escaped string
  */
 export function escapeHtml(text: string): string {
-  const div = document.createElement('div')
-  div.textContent = text
-  return div.innerHTML
+  return text.replace(/[&<>]/g, (char) => {
+    switch (char) {
+      case '&':
+        return '&amp;'
+      case '<':
+        return '&lt;'
+      default:
+        return '&gt;'
+    }
+  })
 }
 
 function escapeRegExp(string: string): string {

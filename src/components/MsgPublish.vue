@@ -327,7 +327,10 @@ import KeyValueEditor from '@/components/KeyValueEditor.vue'
 import convertPayload from '@/utils/convertPayload'
 import { batchPayloadTypeOptions, payloadTypeOptions, payloadTypeToEditorLang } from '@/utils/payloadEncoder'
 import { getMessageId } from '@/utils/idGenerator'
-import _ from 'lodash'
+import cloneDeep from 'lodash/cloneDeep'
+import debounce from 'lodash/debounce'
+import isEqual from 'lodash/isEqual'
+import last from 'lodash/last'
 import validFormatJson from '@/utils/validFormatJson'
 import useServices from '@/database/useServices'
 import time from '@/utils/time'
@@ -545,7 +548,7 @@ export default class MsgPublish extends Vue {
   private connectionId = ''
   // The last message read from or written to the database, used to skip unchanged saves.
   private savedMsgRecord: PushMessageModel = { ...this.msgRecord }
-  private saveMsgRecordLater = _.debounce(this.saveMsgRecord, 500)
+  private saveMsgRecordLater = debounce(this.saveMsgRecord, 500)
   private headerValue: HistoryMessageHeaderModel = getMsgHeader(this.msgRecord)
   private payloadOptions: PayloadType[] = payloadTypeOptions
 
@@ -577,7 +580,7 @@ export default class MsgPublish extends Vue {
       this.$message.error((error as Error).toString())
     }
   }
-  @Watch('disabled', { immediate: true, deep: true })
+  @Watch('disabled', { immediate: true })
   private handleDisabledChange(val: boolean) {
     if (val) {
       ipcRenderer.removeAllListeners('sendPayload')
@@ -594,7 +597,7 @@ export default class MsgPublish extends Vue {
   private saveMsgRecord() {
     this.saveMsgRecordLater.cancel()
     // Skipping unchanged messages also keeps another window's newer edit for the same connection.
-    if (this.connectionId && !_.isEqual(this.msgRecord, this.savedMsgRecord)) {
+    if (this.connectionId && !isEqual(this.msgRecord, this.savedMsgRecord)) {
       this.savedMsgRecord = { ...this.msgRecord }
       const { connectionService } = useServices()
       connectionService.updatePushMessage(this.connectionId, this.savedMsgRecord)
@@ -612,7 +615,7 @@ export default class MsgPublish extends Vue {
    * - https://github.com/emqx/MQTTX/pull/518
    * - https://github.com/emqx/MQTTX/pull/446
    */
-  @Watch('$route.params.id', { immediate: true, deep: true })
+  @Watch('$route.params.id', { immediate: true })
   private async handleIdChanged(to: string, from: string) {
     this.saveMsgRecord()
     this.connectionId = to && to !== '0' ? to : ''
@@ -669,7 +672,7 @@ export default class MsgPublish extends Vue {
 
   private async updatePushProp() {
     this.MQTT5PropsForm = emptyToNull(this.MQTT5PropsForm)
-    this.MQTT5PropsSend = _.cloneDeep(this.MQTT5PropsForm)
+    this.MQTT5PropsSend = cloneDeep(this.MQTT5PropsForm)
     const propRecords = Object.entries(this.MQTT5PropsForm).filter(([_, v]) => v !== null && v !== undefined && v !== 0)
     const props = Object.fromEntries(propRecords)
     const { connectionService } = useServices()
@@ -687,7 +690,7 @@ export default class MsgPublish extends Vue {
       createAt: time.getNowDate(),
       out: true,
       batch: Boolean(record.batch),
-      properties: _.cloneDeep(properties),
+      properties: cloneDeep(properties),
     }
     if (!this.clientConnected) {
       this.$notify({
@@ -738,7 +741,6 @@ export default class MsgPublish extends Vue {
     ipcRenderer.on('sendPayload', () => {
       this.send()
     })
-    this.$emit('focus')
   }
 
   private handleInputBlur() {
@@ -764,8 +766,8 @@ export default class MsgPublish extends Vue {
       this.loadHistoryData(),
     ])
     if (connectionId !== this.connectionId) return
-    const header = _.last(this.headersHistory)
-    const payload = _.last(this.payloadsHistory)
+    const header = last(this.headersHistory)
+    const payload = last(this.payloadsHistory)
     this.msgRecord = saved
       ? { ...saved, batch: Boolean(saved.batch) }
       : {
@@ -807,7 +809,7 @@ export default class MsgPublish extends Vue {
       const pushProps = await connectionService.getPushProp(this.$route.params.id)
       if (pushProps) {
         this.MQTT5PropsForm = pushProps
-        this.MQTT5PropsSend = _.cloneDeep(this.MQTT5PropsForm)
+        this.MQTT5PropsSend = cloneDeep(this.MQTT5PropsForm)
         this.hasMqtt5Prop = this.getHasMqtt5PropState()
         this.handleBatchChange()
       }
@@ -868,7 +870,7 @@ export default class MsgPublish extends Vue {
       .then(() => {
         this.msgRecord.payload = ''
         this.msgRecord.retain = true
-        const properties = this.mqtt5PropsEnable ? _.cloneDeep(this.MQTT5PropsSend) : undefined
+        const properties = this.mqtt5PropsEnable ? cloneDeep(this.MQTT5PropsSend) : undefined
         if (properties?.userProperties) {
           delete properties.userProperties['batch-format']
           delete properties.userProperties['batch-size']

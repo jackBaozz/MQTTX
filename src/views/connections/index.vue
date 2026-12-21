@@ -82,7 +82,15 @@ export default class Connections extends Vue {
       return
     }
     const isFirstLoad = this.isEmpty && val !== '0'
-    this.loadData(false, isFirstLoad)
+    if (isFirstLoad) {
+      // First ever load still needs the full sidebar tree.
+      this.loadData(false, true)
+    } else {
+      // Switching between existing connections only changes the detail pane:
+      // rebuilding the whole tree (N collection queries + full re-render) made
+      // every click feel sluggish.
+      this.loadDetail(val)
+    }
   }
 
   @Watch('oper')

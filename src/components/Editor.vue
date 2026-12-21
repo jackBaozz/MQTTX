@@ -5,6 +5,7 @@
 <script lang="ts">
 import { Component, Vue, Prop, Model, Watch } from 'vue-property-decorator'
 import { Getter } from 'vuex-class'
+import throttle from 'lodash/debounce'
 import * as monaco from 'monaco-editor/esm/vs/editor/editor.api'
 import EditorDark from '@/assets/scss/theme/editor-dark.json'
 import EditorNight from '@/assets/scss/theme/editor-night.json'
@@ -13,8 +14,15 @@ import LogEditorDark from '@/assets/scss/theme/custom/log-editor-dark.json'
 import LogEditorNight from '@/assets/scss/theme/custom/log-editor-night.json'
 import LogEditorRules from '@/assets/scss/theme/custom/log-editor-rules.json'
 
+// Module-level guards: theme definition and the log language only need to run
+// once per process, not once per Editor mount.
+let themesDefined = false
+let logLanguageRegistered = false
+
 @Component
 export default class Editor extends Vue {
+  private throttledEditorLayout = throttle(() => this.editorLayout(), 200)
+
   @Prop({ required: true }) public id!: string
   @Prop({ required: true }) public lang!: string
   @Prop({ default: 12 }) public fontSize!: number
@@ -36,9 +44,18 @@ export default class Editor extends Vue {
   @Getter('showConnectionList') private showConnectionList!: boolean
 
   private editor: monaco.editor.IStandaloneCodeEditor | monaco.editor.IStandaloneDiffEditor | null = null
+  // The value last emitted from within the editor. `@Watch('value')` short-circuits
+  // on it, avoiding a second full-text `getValue()` copy per keystroke.
+  private lastEmittedValue: string | undefined
+  private contextmenuAdded = false
 
   @Watch('value')
   private handleValueChanged(val: string) {
+    if (val === this.lastEmittedValue) {
+      // Echo of our own emit: the model already holds this exact text.
+      this.lastEmittedValue = undefined
+      return
+    }
     if (this.editor) {
       if (this.mode === 'single') {
         const singleEditor = this.editor as monaco.editor.IStandaloneCodeEditor
@@ -77,25 +94,34 @@ export default class Editor extends Vue {
 
   @Watch('lang')
   private handleLangChanged(val: string) {
-    if (this.editor) {
-      this.editor.dispose()
-      this.initEditor()
+    if (!this.editor) return
+    if (this.mode === 'diff') {
+      const diffEditor = this.editor as monaco.editor.IStandaloneDiffEditor
+      const originalModel = diffEditor.getOriginalEditor().getModel()
+      const modifiedModel = diffEditor.getModifiedEditor().getModel()
+      if (originalModel) monaco.editor.setModelLanguage(originalModel, val)
+      if (modifiedModel) monaco.editor.setModelLanguage(modifiedModel, val)
+    } else {
+      const model = (this.editor as monaco.editor.IStandaloneCodeEditor).getModel()
+      if (model) monaco.editor.setModelLanguage(model, val)
     }
+    // The json contextmenu action only applies to the json language.
+    this.addContextmenuItem()
   }
 
   @Watch('disabled')
-  private handleDisabledChanged(val: string) {
-    if (this.editor) {
-      this.editor.dispose()
-      this.initEditor()
+  private handleDisabledChanged(val: boolean) {
+    if (!this.editor) return
+    if (this.mode === 'diff') {
+      ;(this.editor as monaco.editor.IStandaloneDiffEditor).getModifiedEditor().updateOptions({ readOnly: val })
+    } else {
+      this.editor.updateOptions({ readOnly: val })
     }
   }
 
   @Watch('showConnectionList')
   private handleShowConnectionListChanged(val: boolean) {
-    setTimeout(() => {
-      this.editorLayout()
-    }, 500)
+    this.throttledEditorLayout()
   }
 
   // init and register customer editor style
@@ -103,8 +129,10 @@ export default class Editor extends Vue {
     this.registerLog()
   }
 
-  // register log style editor
+  // register log style editor (once per module: every mount used to re-register)
   private registerLog() {
+    if (logLanguageRegistered) return
+    logLanguageRegistered = true
     monaco.languages.register({ id: 'logLanguage' })
     // set tokens for the logLanguage
     monaco.languages.setMonarchTokensProvider('logLanguage', {
@@ -205,6 +233,7 @@ export default class Editor extends Vue {
       if (this.editor) {
         const value = (this.editor as monaco.editor.IStandaloneCodeEditor).getValue()
         if (value !== this.value) {
+          this.lastEmittedValue = value
           this.$emit('input', value, event)
           this.$emit('change', value, event)
         }
@@ -257,6 +286,7 @@ export default class Editor extends Vue {
       if (this.editor) {
         const value = (this.editor as monaco.editor.IStandaloneDiffEditor).getModifiedEditor().getValue()
         if (value !== this.value) {
+          this.lastEmittedValue = value
           this.$emit('input', value, event)
           this.$emit('change', value, event)
         }
@@ -268,7 +298,30 @@ export default class Editor extends Vue {
       this.editor.layout()
     }
   }
+
+  /**
+   * Appends text incrementally (log tailing). `setValue` would retokenize the
+   * whole document on every appended line.
+   */
+  public appendValue(chunk: string) {
+    if (!this.editor) return
+    const model =
+      this.mode === 'diff'
+        ? (this.editor as monaco.editor.IStandaloneDiffEditor).getModifiedEditor().getModel()
+        : (this.editor as monaco.editor.IStandaloneCodeEditor).getModel()
+    if (!model) return
+    const lastLine = model.getLineCount()
+    const column = model.getLineMaxColumn(lastLine)
+    model.applyEdits([
+      {
+        range: { startLineNumber: lastLine, startColumn: column, endLineNumber: lastLine, endColumn: column },
+        text: chunk,
+      },
+    ])
+  }
   private defineTheme() {
+    if (themesDefined) return
+    themesDefined = true
     const dark = EditorDark as monaco.editor.IStandaloneThemeData
     const night = EditorNight as monaco.editor.IStandaloneThemeData
     monaco.editor.defineTheme('editor-dark', dark)
@@ -284,17 +337,19 @@ export default class Editor extends Vue {
     }
   }
   private addContextmenuItem() {
-    if (this.lang === 'json' && this.editor) {
-      this.editor.addAction({
-        id: 'beautifyFormat',
-        label: 'Beautify format',
-        keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KEY_B],
-        contextMenuGroupId: '9_cutcopypaste',
-        run: () => {
-          this.$emit('format')
-        },
-      })
-    }
+    // addAction registers a permanent action on the editor instance; adding it
+    // twice (e.g. after a language switch to json) would duplicate the menu entry.
+    if (this.lang !== 'json' || !this.editor || this.contextmenuAdded) return
+    this.contextmenuAdded = true
+    this.editor.addAction({
+      id: 'beautifyFormat',
+      label: 'Beautify format',
+      keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.KEY_B],
+      contextMenuGroupId: '9_cutcopypaste',
+      run: () => {
+        this.$emit('format')
+      },
+    })
   }
   private getTheme(): string {
     switch (this.theme) {
@@ -309,7 +364,7 @@ export default class Editor extends Vue {
 
   private mounted() {
     this.initEditor()
-    window.addEventListener('resize', this.editorLayout)
+    window.addEventListener('resize', this.throttledEditorLayout)
   }
 
   private created() {
@@ -342,7 +397,7 @@ export default class Editor extends Vue {
 
   private beforeDestroy() {
     this.destroyEditor()
-    window.removeEventListener('resize', this.editorLayout)
+    window.removeEventListener('resize', this.throttledEditorLayout)
   }
 }
 </script>

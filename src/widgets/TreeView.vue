@@ -75,7 +75,7 @@
               >{{ node.label }}
             </span>
             <el-tag v-if="data.message && !checkPayloadEmpty(data.message.payload)" size="mini" class="value-tag ml-2">
-              {{ data.message.payload }}
+              {{ truncatePayload(data.message.payload) }}
             </el-tag>
           </span>
           <span class="tree-node-meta">
@@ -137,6 +137,7 @@
 <script lang="ts">
 import { Component, Vue, Watch, Prop } from 'vue-property-decorator'
 import { Getter } from 'vuex-class'
+import debounce from 'lodash/debounce'
 // Element styles come from the shared customized theme.
 import { Tree } from 'element-ui'
 import { ComponentOptions, CreateElement, VNode, VueConstructor } from 'vue'
@@ -230,9 +231,22 @@ export default class TreeView extends Vue {
 
   @Watch('filterText')
   private filterTextChange(val: string) {
+    // Debounced: every keystroke used to walk the whole tree synchronously.
+    this.debounceFilter(val)
+  }
+
+  private applyFilter(val: string) {
     this.$nextTick(() => {
       this.treeRef.filter(val)
     })
+  }
+
+  private debounceFilter = debounce(this.applyFilter, 250)
+
+  /** Keep huge payloads out of the DOM: the tag visually ellipsizes anyway. */
+  private truncatePayload(payload: string): string {
+    const maxLength = 120
+    return payload.length > maxLength ? `${payload.slice(0, maxLength)}…` : payload
   }
 
   @Watch('data')

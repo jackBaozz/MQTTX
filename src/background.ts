@@ -151,8 +151,12 @@ function handleIpcMessages() {
       message: 'There are currently no updates available.',
     })
   })
-  ipcMain.on('rebuildDatabase', (event) => {
+  ipcMain.on('rebuildDatabase', async (event) => {
     try {
+      // Close every connection before wiping: an open handle (or a live WAL)
+      // would corrupt the freshly rebuilt database on relaunch.
+      connectionsDestroyed = true
+      await ConnectionDestroy()
       rebuildDatabase(ORMConfig.database as string)
       app.relaunch()
       app.exit()
@@ -178,14 +182,15 @@ function handleIpcMessages() {
 }
 
 // handle event when APP quit
-function beforeAppQuit() {
+async function beforeAppQuit() {
   // close all log appender and rename log file with date
   quitAndRenameLogger()
 
-  // close all SQLite connection - only if not already destroyed
+  // close all SQLite connection - only if not already destroyed.
+  // Await the close so WAL sidecar files are checkpointed before the app exits.
   if (!connectionsDestroyed) {
     connectionsDestroyed = true
-    ConnectionDestroy()
+    await ConnectionDestroy()
   }
 
   // cleanup MCP connections

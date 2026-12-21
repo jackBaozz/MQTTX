@@ -164,9 +164,8 @@ describe('Desktop message ingest', () => {
       record: { name: 'broker', host: 'localhost' },
       $log: {
         info: (line: string) => info.push(line),
-        debug: () => {
-          throw new Error('Logged at debug')
-        },
+        debug: (line: string) => debug.push(line),
+        isDebugEnabled: () => true,
       },
       printMessageLog: methods.printMessageLog,
       saveMessage: () => {},
@@ -178,6 +177,7 @@ describe('Desktop message ingest', () => {
       }),
     }
     const clients: any[] = [new EventEmitter(), new EventEmitter()]
+    const debug: string[] = []
     const activeLine =
       'Message arrived for broker@localhost with topic: "a". Message ID: "message", payload: "hello". MQTT.js onMessageArrived trigger'
     const unreadLine = 'Connection with ID: conn1 has received a new, unread message'
@@ -185,9 +185,11 @@ describe('Desktop message ingest', () => {
       clients.forEach((client, i) => methods.onMessageArrived.call(context, client, `conn${i}`))
       for (let i = 0; i < 31; i++) clients[0].emit('message', 'a', Buffer.from('hello'), {})
       clients[1].emit('message', 'a', Buffer.from('hello'), {})
-      expect(info).to.deep.equal([...Array(31).fill(activeLine), unreadLine])
+      expect(debug).to.deep.equal([...Array(31).fill(activeLine), unreadLine])
+      expect(info).to.deep.equal([])
       await new Promise((resolve) => setTimeout(resolve, 1050))
-      expect(info).to.deep.equal([...Array(31).fill(activeLine), unreadLine, 'Message buffer mode enabled (> 30/s)'])
+      expect(info).to.deep.equal(['Message buffer mode enabled (> 30/s)'])
+      debug.length = 0
       info.length = 0
 
       for (let i = 0; i < 31; i++) {
@@ -199,12 +201,11 @@ describe('Desktop message ingest', () => {
         clients[0].emit('message', topic, Buffer.from(payload), {})
       }
       clients[1].emit('message', 'a', Buffer.from('hello'), {})
-      expect(info).to.deep.equal([unreadLine])
+      expect(debug).to.deep.equal([unreadLine])
+      expect(info).to.deep.equal([])
       await new Promise((resolve) => setTimeout(resolve, 1050))
-      expect(info).to.deep.equal([
-        unreadLine,
-        'Connection with ID: conn0 received messages: count=31, topics=2, bytes=95',
-      ])
+      expect(info).to.deep.equal(['Connection with ID: conn0 received messages: count=31, topics=2, bytes=95'])
+      debug.length = 0
       info.length = 0
 
       clients[0].emit('message', 'a', Buffer.from('hello'), {})
@@ -213,9 +214,44 @@ describe('Desktop message ingest', () => {
       expect(info).to.deep.equal(['Connection with ID: conn0 received messages: count=1, topics=1, bytes=5'])
       info.length = 0
       clients[0].emit('message', 'a', Buffer.from('hello'), {})
-      expect(info).to.deep.equal([activeLine])
+      expect(debug).to.deep.equal([activeLine])
     } finally {
       clients.forEach(tearDownMessagePipeline)
+    }
+  })
+
+  it('skips per-message logging entirely when debug is disabled', async function () {
+    this.timeout(6000)
+    const info: string[] = []
+    const debug: string[] = []
+    const context: any = {
+      ...contextFor(),
+      curConnectionId: 'conn0',
+      activeTopic: '',
+      msgType: 'received',
+      record: { name: 'broker', host: 'localhost' },
+      $log: {
+        info: (line: string) => info.push(line),
+        debug: (line: string) => debug.push(line),
+        isDebugEnabled: () => false,
+      },
+      printMessageLog: methods.printMessageLog,
+      saveMessage: () => {},
+      processReceivedMessage: (topic: string, payload: Buffer) => ({
+        id: 'message',
+        topic,
+        payload: payload.toString(),
+        qos: 1,
+      }),
+    }
+    const client: any = new EventEmitter()
+    try {
+      methods.onMessageArrived.call(context, client, 'conn0')
+      for (let i = 0; i < 5; i++) client.emit('message', 'a', Buffer.from('hello'), {})
+      expect(debug).to.deep.equal([])
+      expect(info).to.deep.equal([])
+    } finally {
+      tearDownMessagePipeline(client)
     }
   })
 

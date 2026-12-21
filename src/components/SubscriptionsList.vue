@@ -256,7 +256,7 @@ import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
 import { MqttClient, IClientSubscribeOptions } from 'mqtt'
 import { Getter, Action } from 'vuex-class'
 import VueI18n from 'vue-i18n'
-import _ from 'lodash'
+import cloneDeep from 'lodash/cloneDeep'
 import { defineColors, getRandomColor, topicTextColor, TOPIC_TINT_ALPHA } from '@/utils/colors'
 import LeftPanel from '@/components/LeftPanel.vue'
 import MyDialog from '@/components/MyDialog.vue'
@@ -755,7 +755,7 @@ export default class SubscriptionsList extends Vue {
     this.setColor()
     this.setNewSubscribeId()
     if (this.selectedTopic) {
-      this.subRecord = _.cloneDeep(this.selectedTopic)
+      this.subRecord = cloneDeep(this.selectedTopic)
       this.topicColor = this.selectedTopic.color || getRandomColor()
     }
   }

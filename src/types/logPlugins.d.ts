@@ -8,6 +8,9 @@ declare module 'vue/types/vue' {
       warn(message: string): void
       error(message: string): void
       fatal(message: string): void
+      /** Level gate from the underlying log4js Logger; guards hot-path log strings. */
+      isDebugEnabled(): boolean
+      isInfoEnabled(): boolean
     }
     $logRegsity: typeof getLogger
   }

@@ -78,23 +78,19 @@
               @contextmenu.prevent="handleContextMenu(data, $event)"
             >
               <div class="client-info">
-                <el-tooltip
-                  :effect="theme !== 'light' ? 'light' : 'dark'"
-                  :content="`${data.name}@${data.host}:${data.port}`"
-                  :open-delay="500"
-                  placement="top"
+                <!-- Native title: per-row el-tooltip mounted a Popper instance
+                     for every connection (hundreds of them on large setups). -->
+                <div
+                  :class="[
+                    'client-name',
+                    {
+                      online: activeConnection[data.id] ? activeConnection[data.id].connected : false,
+                    },
+                  ]"
+                  :title="`${data.name}@${data.host}:${data.port}`"
                 >
-                  <div
-                    :class="[
-                      'client-name',
-                      {
-                        online: activeConnection[data.id] ? activeConnection[data.id].connected : false,
-                      },
-                    ]"
-                  >
-                    {{ data.name }}@{{ data.host }}:{{ data.port }}
-                  </div>
-                </el-tooltip>
+                  {{ data.name }}@{{ data.host }}:{{ data.port }}
+                </div>
               </div>
               <div v-if="data.ssl" class="ssl-tag">
                 <span>SSL</span>
@@ -122,19 +118,12 @@
               @click="handleSelectCollection(data)"
               @contextmenu.prevent="handleCollectionContextMenu($event, data)"
             >
-              <el-tooltip
-                :effect="theme !== 'light' ? 'light' : 'dark'"
-                :content="`${data.name}`"
-                :open-delay="500"
-                placement="top"
-              >
-                <div class="collection-name">
-                  <svg class="icon" aria-hidden="true">
-                    <use :xlink:href="!node.expanded ? '#icon-fold' : '#icon-unfold'"></use>
-                  </svg>
-                  <span>{{ data.name }}</span>
-                </div>
-              </el-tooltip>
+              <div class="collection-name" :title="data.name">
+                <svg class="icon" aria-hidden="true">
+                  <use :xlink:href="!node.expanded ? '#icon-fold' : '#icon-unfold'"></use>
+                </svg>
+                <span>{{ data.name }}</span>
+              </div>
               <button
                 type="button"
                 class="row-action-trigger"
@@ -396,14 +385,14 @@ export default class ConnectionsList extends Vue {
   ) {
     const { clientX, clientY } = event
     ipcRenderer.send('getWindowSize')
-    const ipcHandler = (event: Electron.Event, ...args: any[]) => {
+    // `once` instead of `on`: the listener fired (or never will) after this
+    // single answer; `on` accumulated one leaked listener per drag.
+    ipcRenderer.once('getWindowSize', (_event: Electron.Event, ...args: any[]) => {
       const { height, width } = args[0]
       if (clientX > width || clientX < 0 || clientY > height || clientY < 0) {
         ipcRenderer.send('newWindow', draggingNode.data.id)
-        ipcRenderer.removeListener('getWindowSize', ipcHandler)
       }
-    }
-    ipcRenderer.on('getWindowSize', ipcHandler)
+    })
   }
 
   private async handleDrop(

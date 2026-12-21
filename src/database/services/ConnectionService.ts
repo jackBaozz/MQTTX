@@ -1,7 +1,6 @@
 import { Service } from 'typedi'
-import moment from 'moment'
 import MessageEntity from '@/database/models/MessageEntity'
-import _ from 'lodash'
+import chunk from 'lodash/chunk'
 import { InjectRepository } from 'typeorm-typedi-extensions'
 import ConnectionEntity from '@/database/models/ConnectionEntity'
 import CollectionEntity from '@/database/models/CollectionEntity'
@@ -94,14 +93,15 @@ export default class ConnectionService {
 
     return {
       ...rest,
-      // sort message by Date
+      // sort message by createAt: the format `YYYY-MM-DD HH:mm:ss:SSS` is
+      // lexicographically ordered, so a plain string compare matches moment.
       messages:
         data?.messages
-          ?.sort((a, b) => (moment(new Date(a.createAt), sqliteDateFormat).isBefore(new Date(b.createAt)) ? -1 : 1))
+          ?.sort((a, b) => (a.createAt < b.createAt ? -1 : 1))
           .map((entity) => ConnectionService.messageEntityToModel(entity)) ?? [],
       subscriptions:
         data?.subscriptions
-          ?.sort((a, b) => (moment(new Date(a.createAt), sqliteDateFormat).isBefore(new Date(b.createAt)) ? -1 : 1))
+          ?.sort((a, b) => (a.createAt < b.createAt ? -1 : 1))
           .map((sub) => ({
             ...sub,
             userProperties: sub.userProperties ? JSON.parse(sub.userProperties) : undefined,
@@ -210,14 +210,14 @@ export default class ConnectionService {
     collections: CollectionBackup[],
     connections: Array<ConnectionModel & { id: string }>,
   ): Promise<void> {
-    for (const ids of _.chunk(
+    for (const ids of chunk(
       collections.map(({ id }) => id),
       999,
     )) {
       const [taken] = await manager.getRepository(ConnectionEntity).findByIds(ids, { select: ['id'] })
       if (taken) throw new Error(`Conflicting collection ID: ${taken.id}`)
     }
-    for (const ids of _.chunk(
+    for (const ids of chunk(
       connections.map(({ id }) => id),
       999,
     )) {
@@ -232,7 +232,7 @@ export default class ConnectionService {
       for (const connection of connections) {
         for (const child of connection[key] ?? []) if (child.id) owners.set(child.id, connection.id)
       }
-      for (const ids of _.chunk([...owners.keys()], 999)) {
+      for (const ids of chunk([...owners.keys()], 999)) {
         const rows: Array<Pick<MessageEntity | SubscriptionEntity, 'id' | 'connectionId'>> = await manager
           .createQueryBuilder(entity, 'child')
           .select(['child.id', 'child.connectionId'])
@@ -402,6 +402,16 @@ export default class ConnectionService {
     if (withSubscriptions) query.leftJoinAndSelect('cn.subscriptions', 'sub')
     const connections = await query.getMany()
     return connections.map((entity) => ConnectionService.entityToModel(entity)) as ConnectionModel[]
+  }
+
+  /** Cheap duplicate-name check: one row instead of loading every connection. */
+  public async existsName(name: string): Promise<boolean> {
+    const found = await this.connectionRepository
+      .createQueryBuilder('cn')
+      .select('cn.id', 'id')
+      .where('cn.name = :name', { name })
+      .getRawOne()
+    return Boolean(found)
   }
 
   /**

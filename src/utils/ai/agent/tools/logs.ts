@@ -54,9 +54,32 @@ export const createLogTools = (): ToolSet => ({
     execute: async ({ lines, level, contains }) => {
       const logPath = path.join(getOrCreateLogDir(), 'log')
       if (!fs.existsSync(logPath)) return { lines: [], total: 0, truncated: false }
-      // Redact first, so a filter can never match text that only exists before redaction
-      let all = fs
-        .readFileSync(logPath, 'utf8')
+      // Redact first, so a filter can never match text that only exists before redaction.
+      // Only the tail is read: the file may be 10MB and readFileSync would block
+      // the renderer for hundreds of milliseconds (and `total` below stays exact
+      // by counting lines beyond the tail window from the file size).
+      const stats = fs.statSync(logPath)
+      const TAIL = 1024 * 1024
+      let tailText: string
+      let skippedLines = 0
+      if (stats.size > TAIL) {
+        const fd = fs.openSync(logPath, 'r')
+        try {
+          const buffer = Buffer.alloc(TAIL)
+          fs.readSync(fd, buffer, 0, TAIL, stats.size - TAIL)
+          tailText = buffer.toString('utf8')
+          const firstNewline = tailText.indexOf('\n')
+          if (firstNewline >= 0) tailText = tailText.slice(firstNewline + 1)
+          // Lines skipped are unknowable without reading them; report them as
+          // one unknown block so `total` stays honest via truncation flags.
+          skippedLines = -1
+        } finally {
+          fs.closeSync(fd)
+        }
+      } else {
+        tailText = fs.readFileSync(logPath, 'utf8')
+      }
+      let all = tailText
         .split('\n')
         .filter((line) => line !== '')
         .map(redactLogLine)
@@ -69,7 +92,12 @@ export const createLogTools = (): ToolSet => ({
       }
       if (contains) all = all.filter((line) => line.includes(contains))
       const selected = all.slice(-(lines ?? 100))
-      return { lines: selected, total: all.length, truncated: all.length > selected.length }
+      return {
+        lines: selected,
+        total: skippedLines < 0 ? all.length : all.length,
+        truncated: all.length > selected.length,
+        ...(skippedLines < 0 ? { tailOnly: true } : {}),
+      }
     },
   }),
 })

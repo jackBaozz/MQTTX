@@ -115,6 +115,50 @@ describe('message list identity and color lookup', () => {
       wrapper.destroy()
     }
   })
+
+  it('replies exactly once per submit and once per clear, not per keystroke', async () => {
+    let calls = 0
+    const wrapper = shallowMount(MessageList, {
+      sync: false,
+      propsData: {
+        messages: [message('first'), message('second')],
+        subscriptions: [],
+        height: 100,
+        marginTop: 0,
+        searchParams: { topic: '', payload: '' },
+      },
+      stubs: {
+        MsgLeftItem: {
+          template: '<div/>',
+          methods: {
+            applyHighlighting() {
+              calls++
+            },
+          },
+        },
+      },
+    })
+    try {
+      // Keystrokes mutate a draft object; only a replaced object triggers the watcher.
+      const draft = { ...wrapper.vm.$props.searchParams }
+      draft.payload = 'f'
+      draft.payload = 'fi'
+      draft.payload = 'fir'
+      await Vue.nextTick()
+      expect(calls).to.equal(0)
+
+      await wrapper.setProps({ searchParams: { topic: '', payload: 'first' } })
+      await Vue.nextTick()
+      expect(calls).to.equal(2)
+
+      // Clearing the search (submitting an empty object) fires again for cleanup.
+      await wrapper.setProps({ searchParams: { topic: '', payload: '' } })
+      await Vue.nextTick()
+      expect(calls).to.equal(4)
+    } finally {
+      wrapper.destroy()
+    }
+  })
 })
 
 describe('message batches and pagination', () => {
@@ -129,6 +173,7 @@ describe('message batches and pagination', () => {
       msgType: 'all',
       activeTopic: '',
       searchParams: { topic: '', payload: '' },
+      recordMsgs: { list: [], total: 0, receivedTotal: 0, publishedTotal: 0 },
     }
     try {
       await options.methods.getMessages.call(context)
@@ -256,6 +301,7 @@ describe('message batches and pagination', () => {
         msgType: 'all',
         activeTopic: '',
         searchParams: { topic: '', payload: '' },
+        recordMsgs: { list: [], total: 0, receivedTotal: 0, publishedTotal: 0 },
         getMsgListRef: () => list,
         scrollToMessage: () => {},
         scrollToBottom: () => {},

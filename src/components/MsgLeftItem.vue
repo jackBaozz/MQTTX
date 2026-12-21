@@ -32,8 +32,9 @@
     <div ref="leftPayload" class="left-payload payload" @contextmenu.prevent="customMenu($event)">
       <p class="left-info">
         <span class="topic" :title="batch && batch.carrier === 'topic' ? topic : undefined"
-          >Topic: <span v-html="highlightedTopic"></span
-        ></span>
+          >Topic: <span v-if="searchParams.topic" v-html="highlightedTopic"></span
+          ><template v-else>{{ displayedTopic }}</template></span
+        >
         <span class="qos">QoS: {{ qos }}</span>
         <el-tag v-if="batch" class="batch-tag" type="info" size="mini">Batch × {{ batch.count || 0 }}</el-tag>
         <el-tag
@@ -46,7 +47,7 @@
         >
         <span v-if="retain" class="retain">{{ $t('connections.retained') }}</span>
       </p>
-      <MqttProperties class="meta" :properties="properties" direction="left" />
+      <MqttProperties v-if="hasProperties" class="meta" :properties="properties" direction="left" />
       <template v-if="batch">
         <div v-if="batch.error" class="batch-error-preview">
           <p class="batch-notice">{{ $t('connections.batchRejectedPreview') }}</p>
@@ -86,9 +87,9 @@
         </div>
       </template>
       <template v-else>
-        <pre v-if="!highlight && !searchParams.payload">{{ highlightedPayload }}</pre>
-        <pre v-else-if="!highlight" v-html="highlightedPayload"></pre>
-        <pre v-else ref="highlightedCode"><code class="language-js">{{ payload }}</code></pre>
+        <pre v-if="!shouldHighlight && !searchParams.payload">{{ highlightedPayload }}</pre>
+        <pre v-else-if="!shouldHighlight" v-html="highlightedPayload"></pre>
+        <pre v-else ref="highlightedCode"><code class="language-json">{{ payload }}</code></pre>
       </template>
     </div>
     <p class="left-time time">{{ createAt }}</p>
@@ -112,9 +113,13 @@ import FullMsgDialog from './FullMsgDialog.vue'
 import BatchItems from './BatchItems.vue'
 import Prism from 'prismjs'
 import { Getter } from 'vuex-class'
-import { SHOW_MAX_LENGTH } from '@/utils/data'
+import { SHOW_MAX_LENGTH, normalizeMaxPayloadDisplaySize } from '@/utils/data'
 import MqttProperties from './MqttProperties.vue'
 import { highlightSearchTerm, highlightInPrismCode, escapeHtml } from '@/utils/highlightSearch'
+
+// Above this size the Prism tokenizer costs more than the highlight is worth;
+// the payload renders as plain (escaped) text instead.
+const PRISM_HIGHLIGHT_MAX_LENGTH = 16 * 1024
 
 @Component({
   components: {
@@ -140,8 +145,21 @@ export default class MsgLeftItem extends Vue {
 
   @Getter('jsonHighlight') private jsonHighlight!: boolean
   @Getter('currentTheme') private theme!: Theme
+  @Getter('maxPayloadDisplaySize') private maxPayloadDisplaySize!: number
 
-  public highlight = false
+  // Rendering-time decision (the old mounted() flip caused a second full
+  // re-render of every JSON bubble) plus a size cap so a large payload never
+  // hits the Prism tokenizer at all.
+  get shouldHighlight(): boolean {
+    return (
+      !this.batch &&
+      this.jsonHighlight !== false &&
+      Boolean(this.payload) &&
+      this.payload.length <= PRISM_HIGHLIGHT_MAX_LENGTH &&
+      ['JSON', 'CBOR', 'MsgPack'].includes(this.msgType ?? '') &&
+      !this.msgError
+    )
+  }
 
   private showFullMsg = false
   private formatBytes = formatBytes
@@ -181,7 +199,16 @@ export default class MsgLeftItem extends Vue {
     if (this.searchParams.payload) {
       return highlightSearchTerm(this.payload, this.searchParams.payload, 'search-highlight')
     }
-    return this.payload
+    if (this.shouldHighlight) {
+      // Direct grammar call: highlightAllUnder rescanned the whole component DOM
+      // and used the heavier language-js grammar for JSON payloads.
+      try {
+        return Prism.highlight(this.payload, Prism.languages.json, 'json')
+      } catch {
+        return escapeHtml(this.payload)
+      }
+    }
+    return this.shouldHighlight ? escapeHtml(this.payload) : this.payload
   }
 
   get highlightedPayloadPreview(): string {
@@ -228,20 +255,34 @@ export default class MsgLeftItem extends Vue {
   }
 
   get isLargeMsg() {
-    return this.meta ? this.parsedMeta.isLargeData : false
+    // Dynamic check covers history rows stored before the current display-size
+    // setting: a stored `isLargeData` flag alone misses older large payloads.
+    return (
+      Boolean(this.meta && this.parsedMeta.isLargeData) ||
+      this.payload.length >= normalizeMaxPayloadDisplaySize(this.maxPayloadDisplaySize)
+    )
   }
 
   get showMaxLen() {
     return SHOW_MAX_LENGTH
   }
 
+  // Most messages carry no MQTT 5 properties: skip mounting the child component.
+  get hasProperties(): boolean {
+    if (!this.properties) return false
+    const props = this.properties as { [key: string]: unknown }
+    return Object.keys(props).some((key) => props[key] != null)
+  }
+
   public applyHighlighting() {
-    if (this.highlight && this.searchParams.payload) {
-      const codeElement = this.$refs.highlightedCode as HTMLElement
-      if (codeElement) {
-        this.clearHighlights(codeElement)
-        highlightInPrismCode(codeElement, this.searchParams.payload, 'search-highlight')
-      }
+    if (!this.shouldHighlight) return
+    const codeElement = this.$refs.highlightedCode as HTMLElement
+    if (!codeElement) return
+    // Always clear first: an emptied search box must remove stale highlights,
+    // not just re-apply new ones.
+    this.clearHighlights(codeElement)
+    if (this.searchParams.payload) {
+      highlightInPrismCode(codeElement, this.searchParams.payload, 'search-highlight')
     }
   }
 
@@ -257,20 +298,8 @@ export default class MsgLeftItem extends Vue {
   }
 
   private highlightJSON() {
-    if (this.batch || this.jsonHighlight === false) {
-      return
-    }
-    try {
-      if (this.payload && ['JSON', 'CBOR', 'MsgPack'].includes(this.msgType) && !this.msgError) {
-        this.highlight = true
-        this.$nextTick(() => {
-          Prism.highlightAllUnder(this.$refs.msgLeftItem as HTMLElement)
-          this.applyHighlighting()
-        })
-      }
-    } catch (e) {
-      this.highlight = false
-    }
+    // Kept for API compatibility: highlighting is now computed synchronously
+    // in `highlightedPayload` / `shouldHighlight`, so no post-mount pass runs.
   }
 
   private handleShowFullMsg() {
@@ -278,7 +307,7 @@ export default class MsgLeftItem extends Vue {
   }
 
   private mounted() {
-    this.highlightJSON()
+    this.applyHighlighting()
   }
 }
 </script>
@@ -313,7 +342,6 @@ export default class MsgLeftItem extends Vue {
   .left-time {
     position: relative;
     right: 0px;
-    animation: leftMsg 0.3s ease-in-out;
   }
 
   .batch-error-preview {

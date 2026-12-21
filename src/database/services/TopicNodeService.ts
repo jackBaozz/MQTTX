@@ -154,18 +154,24 @@ export default class TopicNodeService {
   }
 
   /**
-   * Saves TopicTreeNode models and messages to the database.
+   * Saves TopicTreeNode models (and, only when asked, their messages) to the database.
    *
    * @param topicNodes - An array of TopicTreeNode models to be saved
+   * @param options.skipMessages - Skip the MessageEntity inserts: the main
+   *        connection pipeline already persists every received message, so the
+   *        viewer re-inserting them wrote each row twice with different UUIDs.
    * @returns A promise that resolves to an object containing:
-   *          - savedEntitiesCount: The number of TopicNodeEntity objects saved
-   *          - savedMessagesCount: The number of MessageModel objects saved
+   *          - savedEntitiesCount - The number of TopicNodeEntity objects saved
+   *          - savedMessagesCount - The number of MessageModel objects saved
    */
-  async saveTopicNodesWithMessages(topicNodes: TopicTreeNode[]): Promise<{
+  async saveTopicNodesWithMessages(
+    topicNodes: TopicTreeNode[],
+    { skipMessages = false }: { skipMessages?: boolean } = {},
+  ): Promise<{
     savedEntitiesCount: number
     savedMessagesCount: number
   }> {
-    const groupedMessages = this.groupedMessagesByConnectionID(topicNodes)
+    const groupedMessages = skipMessages ? new Map() : this.groupedMessagesByConnectionID(topicNodes)
     // Keep the last snapshot of each node; Map preserves first-seen (parent-first) order.
     const dedupedNodes = Array.from(new Map(topicNodes.map((node) => [node.id, node])).values())
     const groupedEntities = this.groupedEntitiesByConnectionID(dedupedNodes)

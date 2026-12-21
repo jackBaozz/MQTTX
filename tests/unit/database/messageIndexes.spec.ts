@@ -9,9 +9,14 @@ import WillEntity from '@/database/models/WillEntity'
 import SubscriptionEntity from '@/database/models/SubscriptionEntity'
 import TopicNodeEntity from '@/database/models/TopicNodeEntity'
 import { messageIndexes1796515200000 } from '@/database/migration/1796515200000-messageIndexes'
+import { messageIndexes1797571200000 } from '@/database/migration/1797571200000-messageCompositeIndexes'
 
 const entities = [ConnectionEntity, CollectionEntity, WillEntity, MessageEntity, SubscriptionEntity, TopicNodeEntity]
-const indexNames = ['IDX_MessageEntity_connection_createAt', 'IDX_MessageEntity_connection_topic']
+const indexNames = [
+  'IDX_MessageEntity_connection_createAt_id',
+  'IDX_MessageEntity_connection_out_createAt_id',
+  'IDX_MessageEntity_connection_topic_createAt_id',
+]
 
 describe('Message indexes (SQLite)', () => {
   let database: Connection
@@ -76,7 +81,7 @@ describe('Message indexes (SQLite)', () => {
         index.columns.map((column) => column.databaseName),
       )
     }
-    const migration = new messageIndexes1796515200000()
+    const migration = new messageIndexes1797571200000()
     await migration.up(database.createQueryRunner())
     await migration.down(database.createQueryRunner())
     await migration.down(database.createQueryRunner())
@@ -94,7 +99,7 @@ describe('Message indexes (SQLite)', () => {
     ).not.to.include.members(indexNames)
 
     const applied = await database.runMigrations()
-    expect(applied.map((migration) => migration.name)).to.deep.equal(['messageIndexes1796515200000'])
+    expect(applied.map((migration) => migration.name)).to.deep.equal(['messageIndexes1797571200000'])
     expect(await repository.find({ order: { id: 'ASC' } })).to.deep.equal(before)
     expect(
       (await database.query(`PRAGMA index_list('MessageEntity')`)).map((index: any) => index.name),
@@ -116,12 +121,65 @@ describe('Message indexes (SQLite)', () => {
     expect(queries).to.have.length(7)
     for (const { sql, parameters } of queries) {
       const plan = await database.query(`EXPLAIN QUERY PLAN ${sql}`, parameters)
-      expect(plan.map((row: any) => row.detail).join(' ')).to.match(/IDX_MessageEntity_connection_(createAt|topic)/)
+      expect(plan.map((row: any) => row.detail).join(' ')).to.match(
+        /IDX_MessageEntity_connection_(createAt_id|out_createAt_id|topic_createAt_id)/,
+      )
     }
+    // The paged read and the row-value cursor query use the createAt-id index.
     for (const { sql, parameters } of queries.slice(0, 2)) {
       const plan = await database.query(`EXPLAIN QUERY PLAN ${sql}`, parameters)
-      expect(plan.map((row: any) => row.detail).join(' ')).to.include(indexNames[0])
+      const detail = plan.map((row: any) => row.detail).join(' ')
+      expect(detail).to.satisfy(
+        (d: string) =>
+          d.includes('IDX_MessageEntity_connection_createAt_id') ||
+          d.includes('IDX_MessageEntity_connection_out_createAt_id'),
+        `expected one of the composite indexes, got: ${detail}`,
+      )
     }
+  })
+
+  it('keeps ORDER BY createAt, id and the msgType filter fully on the index', async () => {
+    // The composite (connection_id, createAt, id, out) index must remove the
+    // temporary b-tree sort that the old (connection_id, createAt, out) index
+    // forced for ORDER BY createAt DESC, id DESC.
+    const orderByPlan = await database.query(
+      `EXPLAIN QUERY PLAN SELECT "id" FROM "MessageEntity" WHERE "connection_id" = ? ORDER BY "createAt" DESC, "id" DESC LIMIT 20`,
+      ['conn'],
+    )
+    const detail = orderByPlan.map((row: any) => row.detail).join(' ')
+    expect(detail).to.include('IDX_MessageEntity_connection_createAt_id')
+    expect(detail).to.not.include('USE TEMP B-TREE')
+
+    // The published/received tab must seek on `out` instead of walking the
+    // whole connection.
+    const outPlan = await database.query(
+      `EXPLAIN QUERY PLAN SELECT "id" FROM "MessageEntity" WHERE "connection_id" = ? AND "out" = ? ORDER BY "createAt" DESC, "id" DESC LIMIT 20`,
+      ['conn', 1],
+    )
+    const outDetail = outPlan.map((row: any) => row.detail).join(' ')
+    expect(outDetail).to.include('IDX_MessageEntity_connection_out_createAt_id (connection_id=? AND out=?)')
+    expect(outDetail).to.not.include('USE TEMP B-TREE')
+  })
+
+  it('keeps the export cursor and the published tab query on the index', async () => {
+    // Export batches page with a row-value cursor (see streamMessagesForExport).
+    const exportPlan = await database.query(
+      `EXPLAIN QUERY PLAN SELECT "id" FROM "MessageEntity" WHERE "connection_id" = ? AND ("createAt", "id") > (?, ?) ORDER BY "createAt" ASC, "id" ASC LIMIT 1000`,
+      ['conn', '2026-01-01 00:00:00', 'm0'],
+    )
+    const exportDetail = exportPlan.map((row: any) => row.detail).join(' ')
+    expect(exportDetail).to.include('IDX_MessageEntity_connection_createAt_id')
+    expect(exportDetail).to.not.include('USE TEMP B-TREE')
+
+    // The service-level published/received tab read must never SCAN the table.
+    statements.length = 0
+    await service.get('conn', { msgType: 'publish', includeCounts: false })
+    const tabQueries = statements.filter(({ sql }) => sql.startsWith('SELECT') && sql.includes('"MessageEntity"'))
+    expect(tabQueries).to.have.length(1)
+    const plan = await database.query(`EXPLAIN QUERY PLAN ${tabQueries[0].sql}`, tabQueries[0].parameters)
+    const detail = plan.map((row: any) => row.detail).join(' ')
+    expect(detail).to.not.include('SCAN TABLE')
+    expect(detail).to.include('IDX_MessageEntity_connection_out_createAt_id')
   })
 
   it('preserves the previous topic stats values and order, including ties', async () => {

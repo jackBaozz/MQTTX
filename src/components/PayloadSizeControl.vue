@@ -37,7 +37,8 @@
 
 <script lang="ts">
 import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
-import _ from 'lodash'
+import debounce from 'lodash/debounce'
+import throttle from 'lodash/throttle'
 import { formatBytes } from '@/utils/formatter'
 
 @Component
@@ -53,11 +54,11 @@ export default class PayloadSizeControl extends Vue {
   private unit: 'KB' | 'MB' = 'KB'
   private unitOptions: Array<'KB' | 'MB'> = ['KB', 'MB']
 
-  private throttledSyncFromSlider = _.throttle((value: number) => {
+  private throttledSyncFromSlider = throttle((value: number) => {
     this.syncFromBytes(value)
   }, 100)
 
-  private debouncedEmitChange = _.debounce((value: number) => {
+  private debouncedEmitChange = debounce((value: number) => {
     this.$emit('change', value)
   }, 300)
 

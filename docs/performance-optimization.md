@@ -181,7 +181,7 @@ flowchart LR
 
 ### P0 快赢任务
 
-#### - [ ] T01 搜索输入与高亮链路解耦 + `escapeHtml` 去 DOM 化（对应 P-01）
+#### - [x] T01 搜索输入与高亮链路解耦 + `escapeHtml` 去 DOM 化（对应 P-01）
 
 - **改动**：
   - [src/views/connections/ConnectionsDetail.vue](../src/views/connections/ConnectionsDetail.vue)：拆分输入框绑定的 `searchDraft` 与实际生效的 `searchParams`（仅在回车/点击搜索 `searchContent()` 或关闭清空 `handleSearchClose()` 时生成新的 `searchParams` 对象引用并传给 `MessageList`、DB 查询及 `batchUpdateMsgs`；若产品希望保留输入时实时高亮，则对 `searchDraft → searchParams` 做 300ms debounce）。**禁止**把版本号作为 `MessageList` 的 `:key`（否则会销毁重建全部 40 个子组件）。
@@ -195,7 +195,7 @@ flowchart LR
   - `yarn test:unit` 中 `messageListPerformance.spec.ts` 与 `highlightSearch.spec.ts` 全绿，并补 1~2 个提交/清空高亮用例。
 - **预估**：0.5 天
 
-#### - [ ] T02 消息日志热路径降级与守卫（对应 P-03、P-09）
+#### - [x] T02 消息日志热路径降级与守卫（对应 P-03、P-09）
 
 - **改动**：
   - **保留全局默认 `logLevel = 'info'`**（避免丢失连接/断连/订阅诊断日志及影响 Agent `read_logs` 工具，且仅改 `app.ts:92` 会被 `SettingEntity` 默认值覆盖），改为将**逐条消息日志**精准降级：
@@ -209,7 +209,7 @@ flowchart LR
   - `yarn test:unit` 通过。
 - **预估**：0.5 天
 
-#### - [ ] T03 移除发布框 `@focus="loadMessages"` 重查（对应 P-02）
+#### - [x] T03 移除发布框 `@focus="loadMessages"` 重查（对应 P-02）
 
 - **改动**：
   - [src/views/connections/ConnectionsDetail.vue:353](../src/views/connections/ConnectionsDetail.vue)：移除 `@focus="loadMessages"`（聚焦 Topic 输入框不再触发 DB 查询与列表重置）；仅在连接切换、Topic 过滤、msgType、搜索提交或点击「新消息提示」时查询。
@@ -219,7 +219,7 @@ flowchart LR
   - 实时收发消息与滚动加载行为正常。
 - **预估**：0.25 天
 
-#### - [ ] T04 SQLite PRAGMA 调优（WAL）与重建/退出安全修复（对应 P-10）
+#### - [x] T04 SQLite PRAGMA 调优（WAL）与重建/退出安全修复（对应 P-10）
 
 - **改动**：
   - [src/database/useConnection.ts:11-20](../src/database/useConnection.ts)：TypeORM `0.2.34` SQLite 驱动**没有 `afterConnect` 回调**，改为在 `createConnection(ORMConfig)` 之后、`runMigrations()` 之前显式执行会话/库级 PRAGMA（确保主进程、主渲染进程与 `newWindow` 均生效）：
@@ -239,7 +239,7 @@ flowchart LR
   - 触发「重建数据库」后重启可干净重建无报错；旧库升级与数据备份恢复回归通过。
 - **预估**：0.5~1 天
 
-#### - [ ] T05 补齐 `MessageEntity` 复合索引 + Topic 范围化 + 计数免重复聚合（对应 P-02）
+#### - [x] T05 补齐 `MessageEntity` 复合索引 + Topic 范围化 + 计数免重复聚合（对应 P-02）
 
 - **改动**：
   - 新增 TypeORM migration（同步更新 [src/database/models/MessageEntity.ts](../src/database/models/MessageEntity.ts)）：
@@ -255,7 +255,7 @@ flowchart LR
   - `messageIndexes.spec.ts`、`messageTopicQuery.spec.ts`、`messagePagination.spec.ts` 全部通过。
 - **预估**：1 天
 
-#### - [ ] T06 消息气泡渲染热路径优化（Prism 截断 + 去二次渲染 + 去重复解析与冗余挂载）（对应 P-05）
+#### - [x] T06 消息气泡渲染热路径优化（Prism 截断 + 去二次渲染 + 去重复解析与冗余挂载）（对应 P-05）
 
 - **改动**：
   - [src/components/MsgLeftItem.vue](../src/components/MsgLeftItem.vue)：
@@ -275,7 +275,7 @@ flowchart LR
   - Topic XSS 转义相关单测通过。
 - **预估**：0.5~1 天
 
-#### - [ ] T07 消息接收热路径减负（毫秒级快路径时间、`meta` 单次序列化、`isScrollBottom` 修复）（对应 P-03）
+#### - [x] T07 消息接收热路径减负（毫秒级快路径时间、`meta` 单次序列化、`isScrollBottom` 修复）（对应 P-03）
 
 - **改动**：
   - [src/utils/time.ts:13](../src/utils/time.ts)：保留 **`YYYY-MM-DD HH:mm:ss:SSS` 毫秒级精度**（不可退化为秒级，否则破坏游标排序与单测 `time.spec.ts:8`）！默认 `sqliteDateFormat` 走纯 JS `Date` 快路径——按秒缓存 `YYYY-MM-DD HH:mm:ss` 前缀，再拼接 `:SSS`（3 位补零毫秒）；自定义 `format` 才回退 `moment`。
@@ -287,7 +287,7 @@ flowchart LR
   - 后台连接高频收消息时，前台页面无强制 reflow（Performance 面板验证）。
 - **预估**：0.5 天
 
-#### - [ ] T08 修复切换连接 & 删除单条消息触发的 N+1 重查与全管道重建（对应 P-04）
+#### - [x] T08 修复切换连接 & 删除单条消息触发的 N+1 重查与全管道重建（对应 P-04）
 
 - **改动**：
   - [src/database/services/CollectionService.ts:25-55](../src/database/services/CollectionService.ts)、`:144-170`：消除 `getAll()` 的 N+1 查询——一次性查出全部连接（仅 `select` 列表展示所需字段，不查大字段 `pushMessage` 与 MQTT5 props）并按 `parentId` 在内存 `Map` 分组组装树，将 N+1 次 SQL 降为 2 次。
@@ -301,7 +301,7 @@ flowchart LR
   - 删除单条消息瞬间响应，无全局 reload；`connectionInitialLoad.spec.ts` 与 `messageListPerformance.spec.ts` 全绿。
 - **预估**：1 天
 
-#### - [ ] T09 修复 Monaco `Editor.vue` 切换重建与 Model 泄漏 + 消除每键二次 `getValue()`（对应 P-06）
+#### - [x] T09 修复 Monaco `Editor.vue` 切换重建与 Model 泄漏 + 消除每键二次 `getValue()`（对应 P-06）
 
 - **改动**：
   - [src/components/Editor.vue:78-92](../src/components/Editor.vue)：
@@ -320,7 +320,7 @@ flowchart LR
 
 ### P1 渲染、Viewer 与数据层精细化
 
-#### - [ ] T10 启动路径减负：`AgentPanel` 延迟挂载 + 去启动写库 + 合并 `electron-store` 读取（对应 P-11）
+#### - [x] T10 启动路径减负：`AgentPanel` 延迟挂载 + 去启动写库 + 合并 `electron-store` 读取（对应 P-11）
 
 - **改动**：
   - [src/views/Home.vue:10](../src/views/Home.vue)：参照 `Cloud` 的 `v-if="cloudVisited"` 模式，增加 `agentActivated` 标志——仅当用户首次点击「MQTTX Agent」、按下 `Cmd/Ctrl+J`（全局快捷键监听上移到 `Home.vue`）或路由进入 `/agent` 时才挂载 `<AgentPanel v-if="enableAgent && agentActivated" />`，彻底避免默认启动时加载 `agent-panel` chunk 及执行 `loadConversations()` 查库。
@@ -346,7 +346,7 @@ flowchart LR
   - 设置页 `maxPayloadDisplaySize` 配置项与「查看更多」弹窗行为正常。
 - **预估**：1 天
 
-#### - [ ] T12 日志查看页尾部加载 + Monaco 增量追加（对应 P-08）
+#### - [x] T12 日志查看页尾部加载 + Monaco 增量追加（对应 P-08）
 
 - **改动**：
   - [src/views/log/index.vue:66-102](../src/views/log/index.vue) & [src/components/Editor.vue](../src/components/Editor.vue)：
@@ -358,7 +358,7 @@ flowchart LR
   - 10MB 日志文件下打开 Log 页 < 100ms；在后台持续高频收消息时停留在 Log 页无卡顿、内存不暴涨。
 - **预估**：0.5~1 天
 
-#### - [ ] T13 Viewer 模块性能与双写修复（对应 P-09）
+#### - [x] T13 Viewer 模块性能与双写修复（对应 P-09）
 
 - **改动**：
   - **消除重复双写 `MessageEntity`**：
@@ -378,7 +378,7 @@ flowchart LR
   - `dashboardLiveValues.spec.ts`、`topicNodeSave.spec.ts`、`topicTree.spec.ts` 全绿。
 - **预估**：2 天
 
-#### - [ ] T14 批量数据链路与发布历史优化（对应 P-10）
+#### - [x] T14 批量数据链路与发布历史优化（对应 P-10）
 
 - **改动**：
   - **导出 O(N²) → O(N)**：[src/database/services/MessageService.ts:382-411](../src/database/services/MessageService.ts) `streamMessagesForExport` 将 `.skip(offset).take(batchSize)` 改为行值游标 `(msg.createAt, msg.id) > (:lastCreateAt, :lastId)` + `ORDER BY msg.createAt ASC, msg.id ASC`。
@@ -392,7 +392,7 @@ flowchart LR
   - `exportMessageCount.spec.ts`、`connectionBackup.spec.ts`、`publishHistory.spec.ts` 全绿。
 - **预估**：1.5 天
 
-#### - [ ] T15 `vm2` 脚本沙箱优化（先字节码缓存，再评估独立 Worker 线程）（对应 P-07）
+#### - [x] T15 `vm2` 脚本沙箱优化（先字节码缓存，再评估独立 Worker 线程）（对应 P-07）
 
 - **改动**：
   - **安全约束提醒**：**不可**简单复用同一个 `VM` 上下文直接重复 `vm.run(script)`——否则用户脚本顶层 `const`/`let`/`class` 第二次执行即报 `SyntaxError`，且存在 `globalThis`/原型链污染、`__mqttxError` 脏状态及破坏 `sandbox.spec.ts:17` completion value 语义的风险。
@@ -404,7 +404,7 @@ flowchart LR
   - [tests/unit/utils/sandbox.spec.ts](../tests/unit/utils/sandbox.spec.ts) 全部安全与语义用例通过，并补充 top-level `const` 连续执行、抛错恢复及超时中断用例。
 - **预估**：1~2 天
 
-#### - [ ] T16 连接列表、表单校验与杂项渲染清理（对应 P-12）
+#### - [x] T16 连接列表、表单校验与杂项渲染清理（对应 P-12）
 
 - **改动**：
   - [src/views/connections/ConnectionsList.vue:81](../src/views/connections/ConnectionsList.vue)、`:125`：连接行与分组行去掉逐行 `el-tooltip`，改为原生 `title` 或单例虚拟触发 tooltip。
@@ -419,7 +419,7 @@ flowchart LR
   - 点击断开连接不再查全表连接；`yarn typecheck` + `yarn test:unit` 通过。
 - **预估**：1 天
 
-#### - [ ] T17 依赖瘦身与 Bundle 基线报告（对应 P-11）
+#### - [x] T17 依赖瘦身与 Bundle 基线报告（对应 P-11）
 
 - **改动**：
   - 全仓 12 处 `import _ from 'lodash'` 改为按需具名导入（`import debounce from 'lodash/debounce'` 等）。
@@ -483,14 +483,14 @@ flowchart LR
 
 ### P3 可观测性（防回归）
 
-#### - [ ] T23 渲染层 `longtask` 监控上报
+#### - [x] T23 渲染层 `longtask` 监控上报
 
 - **改动**：渲染层挂 `PerformanceObserver({ entryTypes: ['longtask'] })`，> 50ms 长任务按路由/操作标签采样记录到日志，用于量化每个阶段优化前后的改善并支持生产自诊断。
 - **涉及文件**：`src/main.ts`、新增 `src/utils/perfMonitor.ts`
 - **验收标准**：可输出 P0 修复前后的 longtask 次数与 P95 耗时对比报告。
 - **预估**：0.5 天
 
-#### - [ ] T24 扩展 SQL 索引单测与开发模式性能工具
+#### - [x] T24 扩展 SQL 索引单测与开发模式性能工具
 
 - **改动**：
   - 扩展已有的 [tests/unit/database/messageIndexes.spec.ts](../tests/unit/database/messageIndexes.spec.ts)，为 T05/T18 新增的索引与查询（含 `msgType = 'publish'`、Topic 前缀通配符、行值游标、导出游标）补充 `EXPLAIN QUERY PLAN` 断言（显式断言无 `SCAN TABLE` 与无 `USE TEMP B-TREE`）；

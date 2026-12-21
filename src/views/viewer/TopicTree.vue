@@ -35,6 +35,12 @@ import SyncTopicTreeDialog from '@/widgets/SyncTopicTreeDialog.vue'
 import { ignoreQoS0Message } from '@/utils/mqttUtils'
 import { trackDrag } from '@/utils/trackDrag'
 
+/** Truncate payloads for debug logs: native JSON.stringify plus a 200-char preview. */
+const summarizePayload = (payload: string): string => {
+  const quoted = JSON.stringify(payload)
+  return quoted.length <= 200 ? quoted : `${quoted.slice(0, 200)}…(${payload.length} bytes)`
+}
+
 const MIN_INFO_PANE_RATIO = 0.2
 const MAX_INFO_PANE_RATIO = 0.6
 const INFO_PANE_RATIO_STORAGE_KEY = 'topic-tree-info-pane-ratio'
@@ -97,11 +103,15 @@ export default class TopicTree extends Vue {
       const treeView = this.$refs.treeView as TreeView | undefined
       treeView?.syncChildren(newNodeParentId)
     }
-    this.$log.debug(
-      `Topic Tree: Updated tree data for connection ${connectionInfo.name}@${connectionInfo.host}. Topic: ${
-        packet.topic
-      }, QoS: ${packet.qos}${packet.payload ? `, Payload: ${packet.payload.toString()}` : ''}`,
-    )
+    // Guarded: building the payload string on every packet would otherwise run
+    // at the default `info` level even though the line is only emitted on debug.
+    if (this.$log.isDebugEnabled()) {
+      this.$log.debug(
+        `Topic Tree: Updated tree data for connection ${connectionInfo.name}@${connectionInfo.host}. Topic: ${
+          packet.topic
+        }, QoS: ${packet.qos}${packet.payload ? `, Payload: ${summarizePayload(packet.payload.toString())}` : ''}`,
+      )
+    }
     if (ignoreQoS0Message(packet.qos)) return
     this.messageQueue?.queueMessage(updatedNodes)
   }
@@ -130,10 +140,14 @@ export default class TopicTree extends Vue {
         try {
           const { savedEntitiesCount, savedMessagesCount } = await topicNodeService.saveTopicNodesWithMessages(
             topicNodes,
+            // The main pipeline persists the messages; the tree only owns nodes.
+            { skipMessages: true },
           )
-          this.$log.info(
-            `Topic Tree: Successfully saved ${savedEntitiesCount} topic nodes and ${savedMessagesCount} messages`,
-          )
+          if (this.$log.isDebugEnabled()) {
+            this.$log.debug(
+              `Topic Tree: Successfully saved ${savedEntitiesCount} topic nodes and ${savedMessagesCount} messages`,
+            )
+          }
         } catch (error) {
           this.$log.error(`Topic Tree: Failed to save topic nodes or messages: ${(error as Error).toString()}`)
         }

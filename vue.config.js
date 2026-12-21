@@ -1,4 +1,5 @@
 const MonacoWebpackPlugin = require('monaco-editor-webpack-plugin')
+const webpack = require('webpack')
 const path = require('path')
 
 module.exports = {
@@ -90,6 +91,8 @@ module.exports = {
   },
   configureWebpack: {
     plugins: [
+      // moment pulls every locale (~200KB+) although no code loads one.
+      new webpack.IgnorePlugin(/^\.\/locale$/, /moment$/),
       new MonacoWebpackPlugin({
         output: 'static/',
         languages: ['json', 'javascript'],

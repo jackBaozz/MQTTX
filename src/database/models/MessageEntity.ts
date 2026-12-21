@@ -4,8 +4,15 @@ import ConnectionEntity from './ConnectionEntity'
 type QoS = 0 | 1 | 2
 
 @Entity('MessageEntity')
-@Index('IDX_MessageEntity_connection_createAt', ['connectionId', 'createAt', 'out'])
-@Index('IDX_MessageEntity_connection_topic', ['connectionId', 'topic'])
+// (connectionId, createAt, id, out) covers ORDER BY createAt DESC, id DESC and
+// the row-value (createAt, id) cursor without a temp b-tree, and still serves
+// the COUNT(*)/SUM(out) aggregate as a covering index.
+@Index('IDX_MessageEntity_connection_createAt_id', ['connectionId', 'createAt', 'id', 'out'])
+// (connectionId, out, createAt, id) lets the published/received tabs seek on
+// `out` instead of walking every index entry of the connection.
+@Index('IDX_MessageEntity_connection_out_createAt_id', ['connectionId', 'out', 'createAt', 'id'])
+// (connectionId, topic, createAt, id) serves topic filtering plus its sort.
+@Index('IDX_MessageEntity_connection_topic_createAt_id', ['connectionId', 'topic', 'createAt', 'id'])
 export default class MessageEntity {
   @PrimaryGeneratedColumn('uuid')
   id?: string

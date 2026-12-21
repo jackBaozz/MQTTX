@@ -125,6 +125,17 @@ export default class DashboardCanvas extends Vue {
   private subscription: Subscription | null = null
   private isLoadingHistoricalData = false
   private scriptService = useServices().scriptService
+  // Schemas are immutable while the dashboard is open; caching them turns the
+  // per-message `scriptService.get` (a SQLite read per received payload) into a
+  // Map lookup.
+  private schemaCache = new Map<string, ScriptModel | undefined>()
+
+  private async getSchemaCached(schemaId: string): Promise<ScriptModel | undefined> {
+    if (!this.schemaCache.has(schemaId)) {
+      this.schemaCache.set(schemaId, await this.scriptService.get(schemaId))
+    }
+    return this.schemaCache.get(schemaId)
+  }
 
   // Unified 12px gutter between cards, matching the card radius/spacing scale.
   private gridMargin: [number, number] = [12, 12]
@@ -659,8 +670,9 @@ export default class DashboardCanvas extends Vue {
         throw new Error('Schema ID is required for schema-based extraction')
       }
 
-      const schema = await this.scriptService.get(widget.schemaId)
+      const schema = await this.getSchemaCached(widget.schemaId)
       if (!schema) {
+        this.schemaCache.delete(widget.schemaId)
         throw new Error(`Schema not found: ${widget.schemaId}`)
       }
 
@@ -865,6 +877,11 @@ export default class DashboardCanvas extends Vue {
     error?: string | null,
   ): Promise<void> {
     if (!widget.id) return
+    // Every message used to re-read and re-write the widget row even when the
+    // state never changed; skip identical states to stop the per-message SQL.
+    if (widget.schemaValidationState === state && (widget.schemaValidationError || null) === (error || null)) {
+      return
+    }
     try {
       const { widgetService } = useServices()
       const updatedWidget = await widgetService.get(widget.id)
@@ -887,7 +904,8 @@ export default class DashboardCanvas extends Vue {
     const localWidget = this.widgets.find((w) => w.id === widgetId)
     if (localWidget) {
       Object.assign(localWidget, updates)
-      this.$forceUpdate()
+      // The widgets array is reactive: assigning the fields above already
+      // triggers the re-render $forceUpdate used to force.
     }
   }
 }

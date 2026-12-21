@@ -21,37 +21,28 @@ export default class CollectionService {
     private willRepository: Repository<WillEntity>,
   ) {}
 
-  // travel current layer of tree, composition collection and connection to children
-  private async travelEntity(data: CollectionEntity[], parentId?: string): Promise<ConnectionModelTree[]> {
+  // travel current layer of tree, composition collection and connection to children.
+  // `allConnections` is pre-grouped by parentId: the old implementation issued
+  // one `find({ parentId })` query per collection (N+1 SQL on every sidebar load).
+  private buildTreeLayer(
+    data: CollectionEntity[],
+    allConnections: Map<string, ConnectionModel[]>,
+  ): ConnectionModelTree[] {
     const res: ConnectionModelTree[] = []
-    let connections: ConnectionModel[] = []
-    if (parentId) {
-      // find current collection's connections
-      const query: ConnectionEntity[] = await this.connectionRepository.find({
-        parentId,
-      })
-      if (query && Array.isArray(query) && query.length) {
-        connections = query as ConnectionModel[]
-      }
+    for (const collection of data) {
+      if (!collection) continue
+      const children = this.buildTreeLayer(collection?.children ?? [], allConnections)
+      const connections = allConnections.get(collection.id!) ?? []
+      res.push({
+        id: collection.id,
+        name: collection.name,
+        children: [...children, ...connections],
+        isCollection: true,
+        isEdit: false,
+        orderId: collection.orderId,
+      } as ConnectionModelTree)
     }
-    await Promise.all(
-      data.map(async (collection) => {
-        let children: ConnectionModelTree[] = []
-        if (collection) {
-          const curChildrens = collection?.children ?? []
-          children = await this.travelEntity(curChildrens, collection.id)
-        }
-        res.push({
-          id: collection.id,
-          name: collection.name,
-          children,
-          isCollection: true,
-          isEdit: false,
-          orderId: collection.orderId,
-        } as ConnectionModelTree)
-      }),
-    )
-    return [...res, ...connections] as ConnectionModelTree[]
+    return res
   }
 
   // travel current layer of tree, deconstruct children to collection and connection
@@ -142,31 +133,40 @@ export default class CollectionService {
   }
 
   public async getAll(): Promise<ConnectionModelTree[] | undefined> {
-    // get top connetctions
+    // Two queries total: the collection tree and every connection grouped in
+    // memory by parentId (the old path ran one query per collection).
     const topConnections: ConnectionEntity[] = await this.connectionRepository.find({
       parentId: null,
     })
-    // get top collections
     const query: CollectionEntity[] = await this.collectionRepository.manager
       .getTreeRepository(CollectionEntity)
       .findTrees()
     if (!query) {
       return
     }
-    const collectionTree: ConnectionModelTree[] | undefined = await Promise.all(
-      query.map(async (treeNode) => {
-        const children = await this.travelEntity(treeNode.children, treeNode.id)
-        return {
-          id: treeNode.id,
-          children,
-          name: treeNode.name,
-          isCollection: true,
-          isEdit: false,
-          orderId: treeNode.orderId,
-        } as CollectionModel
-      }),
-    )
-    return [...collectionTree, ...topConnections] as ConnectionModelTree[]
+
+    const connectionsByParent = new Map<string, ConnectionModel[]>()
+    const childConnections: ConnectionEntity[] = await this.connectionRepository.find()
+    for (const connection of childConnections) {
+      if (!connection.parentId) continue
+      const group = connectionsByParent.get(connection.parentId)
+      if (group) {
+        group.push(connection as ConnectionModel)
+      } else {
+        connectionsByParent.set(connection.parentId, [connection as ConnectionModel])
+      }
+    }
+
+    const collectionTree: ConnectionModelTree[] = query.map((treeNode) => ({
+      id: treeNode.id,
+      // buildTreeLayer attaches each collection's own connections at its level.
+      children: this.buildTreeLayer(treeNode.children ?? [], connectionsByParent),
+      name: treeNode.name,
+      isCollection: true,
+      isEdit: false,
+      orderId: treeNode.orderId,
+    }))
+    return [...collectionTree, ...(topConnections as ConnectionModel[])] as ConnectionModelTree[]
   }
 
   public async getCollectionsForExport(connectionId?: string): Promise<CollectionBackup[]> {

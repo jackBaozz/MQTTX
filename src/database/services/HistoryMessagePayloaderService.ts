@@ -31,7 +31,9 @@ export default class HistoryMessagePayloadService {
     if (!query) {
       return
     }
-    return await this.messageRepository.save({ ...query, createAt: time.getNowDate() })
+    // Single UPDATE instead of findOne + save (see HistoryMessageHeaderService).
+    await this.messageRepository.update(id, { createAt: time.getNowDate() })
+    return this.messageRepository.findOne(id)
   }
 
   public async delete(id: string): Promise<HistoryMessagePayloadModel | undefined> {

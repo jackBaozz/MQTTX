@@ -1,5 +1,6 @@
 import useServices from '@/database/useServices'
-import _ from 'lodash'
+import isEqual from 'lodash/isEqual'
+import pick from 'lodash/pick'
 
 // Same order as the history queries (createAt, then id, plain code unit comparison like SQLite BINARY).
 export const compareMessageOrder = (a: MessageModel, b: MessageModel): number => {
@@ -10,7 +11,7 @@ export const compareMessageOrder = (a: MessageModel, b: MessageModel): number =>
 }
 
 export const getMsgHeader = (item: HistoryMessageHeaderModel): HistoryMessageHeaderModel => ({
-  ..._.pick(item, ['qos', 'retain', 'topic']),
+  ...pick(item, ['qos', 'retain', 'topic']),
   batch: Boolean(item.batch),
 })
 
@@ -31,7 +32,7 @@ export const hasMessageHeaderID = async (data: HistoryMessageHeaderModel): Promi
   const headers = await historyMessageHeaderService.getAll(data.connectionId!)
   if (headers) {
     const res = headers.find((el: HistoryMessageHeaderModel) => {
-      return _.isEqual(getMsgHeader(data), getMsgHeader(el))
+      return isEqual(getMsgHeader(data), getMsgHeader(el))
     })
     return res?.id ?? null
   }

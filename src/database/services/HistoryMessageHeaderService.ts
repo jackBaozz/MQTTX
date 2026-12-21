@@ -39,7 +39,10 @@ export default class HistoryMessageHeaderService {
     if (!query) {
       return
     }
-    return await this.messageRepository.save({ ...query, createAt: time.getNowDate() })
+    // Single UPDATE instead of findOne + save: the save round-trip re-read and
+    // rewrote every column on each publish.
+    await this.messageRepository.update(id, { createAt: time.getNowDate() })
+    return this.messageRepository.findOne(id)
   }
 
   public async create(data: HistoryMessageHeaderModel): Promise<HistoryMessageHeaderModel | undefined> {

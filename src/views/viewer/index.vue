@@ -30,7 +30,7 @@ enum ViewerTab {
 export default class Viewer extends Vue {
   private activeTab = ViewerTab.TopicTree
 
-  @Watch('$route.name', { deep: true })
+  @Watch('$route.name')
   private setDefaultTab() {
     this.activeTab = this.$route.name as ViewerTab
   }

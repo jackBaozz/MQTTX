@@ -10,13 +10,39 @@ interface TimeModel {
 
 export const sqliteDateFormat = 'YYYY-MM-DD HH:mm:ss:SSS'
 
-export const getNowDate = (format: string = sqliteDateFormat): string => moment().format(format)
+// Per-second cache of the `YYYY-MM-DD HH:mm:ss` prefix: message ingestion calls
+// getNowDate for every message, so the hot path formats only the milliseconds.
+// Keyed on the full epoch second (not just date.getSeconds()) so dates other
+// than "now" never reuse a stale prefix. Lexicographic order of the output is
+// identical to the moment format, which the (createAt, id) cursor pagination
+// depends on.
+const pad2 = (value: number): string => (value < 10 ? `0${value}` : String(value))
+let cachedPrefix = ''
+let cachedEpochSecond = NaN
 
-export const toFormat = (date: Date | string): string => moment(date).format(sqliteDateFormat)
+const formatSqliteDate = (date: Date): string => {
+  const time = date.getTime()
+  const epochSecond = Math.floor(time / 1000)
+  if (epochSecond !== cachedEpochSecond) {
+    cachedPrefix = `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())} ${pad2(
+      date.getHours(),
+    )}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`
+    cachedEpochSecond = epochSecond
+  }
+  const milliseconds = time - epochSecond * 1000
+  return `${cachedPrefix}:${
+    milliseconds < 10 ? `00${milliseconds}` : milliseconds < 100 ? `0${milliseconds}` : milliseconds
+  }`
+}
+
+export const getNowDate = (format: string = sqliteDateFormat): string =>
+  format === sqliteDateFormat ? formatSqliteDate(new Date()) : moment().format(format)
+
+export const toFormat = (date: Date | string): string => formatSqliteDate(new Date(date))
 
 export const convertSecondsToMs = (seconds: number): number => seconds * 1000
 
-export const getDateBefore = (minutes: number): string => moment().subtract(minutes, 'minutes').format(sqliteDateFormat)
+export const getDateBefore = (minutes: number): string => formatSqliteDate(new Date(Date.now() - minutes * 60000))
 
 const time: TimeModel = {
   getNowDate,

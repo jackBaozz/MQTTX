@@ -63,18 +63,44 @@ export default class Logs extends Vue {
     }
   }
 
+  // Loading the whole file (up to maxLogSize = 10MB) into a reactive string
+  // froze the page; only the tail matters for a log viewer.
+  private static readonly TAIL_BYTES = 512 * 1024
+
   private async loadData(): Promise<void> {
     const LOG_DIR = getOrCreateLogDir()
     const LOG_PATH = path.join(LOG_DIR, 'log')
     // if the log file was removed when the MQTTX running, log4js will not append message to file, so we should do nothing.
     if (!fs.existsSync(LOG_PATH)) return
-    fs.readFile(LOG_PATH, 'utf-8', (error, data) => {
-      if (error) {
-        this.$log.error(error.toString())
-        this.$message.error(error.toString())
+    fs.stat(LOG_PATH, (statError, stats) => {
+      if (statError) {
+        this.onLogReadErrorHandle(statError)
         return
       }
-      this.logValue = data
+      const size = stats.size
+      const start = Math.max(0, size - Logs.TAIL_BYTES)
+      fs.open(LOG_PATH, 'r', (openError, fd) => {
+        if (openError) {
+          this.onLogReadErrorHandle(openError)
+          return
+        }
+        const length = size - start
+        const buffer = Buffer.alloc(length)
+        fs.read(fd, buffer, 0, length, start, (readError, _bytes, result) => {
+          fs.close(fd, () => {})
+          if (readError) {
+            this.onLogReadErrorHandle(readError)
+            return
+          }
+          let text = result.toString('utf-8')
+          if (start > 0) {
+            // Drop the first (partial) line so the view starts on a real entry.
+            const firstNewline = text.indexOf('\n')
+            text = firstNewline >= 0 ? text.slice(firstNewline + 1) : text
+          }
+          this.logValue = text
+        })
+      })
     })
     this.selectedLogLevel = this.logLevel
   }
@@ -86,7 +112,12 @@ export default class Logs extends Vue {
   }
 
   private appendLine(msg: string): void {
+    // Keep the reactive value in sync for v-model consumers, but push the text
+    // into Monaco incrementally: a full `setValue` retokenized the whole tail
+    // buffer on every appended line.
     this.logValue = this.logValue + msg
+    const logEditor: Editor | undefined = this.$refs.logEditor as Editor | undefined
+    logEditor?.appendValue(msg)
   }
 
   private onLogReadErrorHandle(err: NodeJS.ErrnoException): void {

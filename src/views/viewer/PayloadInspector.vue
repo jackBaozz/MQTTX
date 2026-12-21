@@ -162,6 +162,8 @@ export default class PayloadInspector extends Vue {
         msgType: typeToUse,
         topic: this.selectedTopic,
         preserveOrder: true,
+        // The inspector view never shows totals; skip the per-page aggregate.
+        includeCounts: false,
       })
 
       if (append) {

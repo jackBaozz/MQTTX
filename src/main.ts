@@ -57,6 +57,18 @@ ipcRenderer.invoke('db-ready').then(async () => {
 
   Vue.config.productionTip = false
 
+  // Longtask diagnostics: stalls over 250ms surface in the warn log so
+  // performance regressions are traceable from real sessions.
+  try {
+    const perfMonitor = require('./utils/perfMonitor').default
+    const getLogger = require('log4js').getLogger as (() => { warn: (message: string) => void }) | undefined
+    if (typeof getLogger === 'function') {
+      perfMonitor.startLongtaskMonitor({ warn: (message: string) => getLogger().warn(message) })
+    }
+  } catch {
+    // Diagnostics only; never block app startup.
+  }
+
   new Vue({
     router,
     store,

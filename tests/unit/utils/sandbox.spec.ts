@@ -49,4 +49,20 @@ describe('payload script sandbox', () => {
     expect(error).to.be.instanceOf(Error)
     expect((error as Error).message).to.contain('script failure')
   })
+
+  it('should execute the same top-level declaration repeatedly across messages', () => {
+    // High-frequency streams run one script per payload; a shared VM context
+    // would fail on the second run with a const re-declaration error.
+    const script = 'const factor = 2\nexecute((value) => String(Number(value) * factor))'
+    expect(sandbox.executeScript(script, 'Plaintext', '21', 'received')).to.equal('42')
+    expect(sandbox.executeScript(script, 'Plaintext', '21', 'received')).to.equal('42')
+    expect(sandbox.executeScript(script, 'Plaintext', '50', 'received')).to.equal('100')
+  })
+
+  it('should leave no state between executions', () => {
+    // A counter leaking across executions would corrupt every later payload.
+    const script = 'let saved = 0\nexecute((value) => { saved += 1; return `${value}:${saved}` })'
+    expect(sandbox.executeScript(script, 'Plaintext', 'a', 'received')).to.equal('a:1')
+    expect(sandbox.executeScript(script, 'Plaintext', 'b', 'received')).to.equal('b:1')
+  })
 })

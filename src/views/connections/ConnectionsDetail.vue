@@ -220,7 +220,7 @@
         <div v-show="searchVisible" class="connections-search">
           <el-input
             id="searchTopic"
-            v-model="searchParams.topic"
+            v-model="searchDraft.topic"
             size="small"
             :placeholder="$t('connections.inputTopic')"
             @keyup.enter.native="searchContent"
@@ -228,7 +228,7 @@
           >
           </el-input>
           <el-input
-            v-model="searchParams.payload"
+            v-model="searchDraft.payload"
             size="small"
             :placeholder="$t('connections.inputMsgContent')"
             @keyup.enter.native="searchContent"
@@ -320,7 +320,6 @@
           @showContextMenu="handleContextMenu"
           @loadMoreMsg="loadMoreMessages"
           @hideNewMsgsTip="hideNewMsgsTip"
-          @scroll.native.passive="isScrollBottom"
         />
         <MsgTip :count="newMsgsCount" @loadNewMsg="loadNewMsg" />
         <contextmenu :visible.sync="showContextmenu" v-bind="contextmenuConfig">
@@ -350,7 +349,6 @@
           :disabled="sendTimeId !== null"
           :clientConnected="clientConnected"
           :sendTimeId="sendTimeId"
-          @focus="loadMessages"
           @handleSend="throttleSendMessage"
           @handleSendTimedMessage="handleCommand('timedMessage')"
         />
@@ -374,7 +372,8 @@ import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
 import { Getter, Action } from 'vuex-class'
 import { ipcRenderer } from 'electron'
 import { MqttClient, IConnackPacket, IPublishPacket, IClientPublishOptions, IDisconnectPacket, Packet } from 'mqtt'
-import _ from 'lodash'
+import pick from 'lodash/pick'
+import throttle from 'lodash/throttle'
 import { Subject, Subscription, fromEvent, merge, timer } from 'rxjs'
 import { Logger } from 'log4js'
 import { bufferTime, bufferWhen, map, filter, takeUntil, shareReplay, distinctUntilChanged } from 'rxjs/operators'
@@ -423,7 +422,6 @@ import useServices from '@/database/useServices'
 import { getMessageId, getSubscriptionId } from '@/utils/idGenerator'
 import getContextmenuPosition from '@/utils/getContextmenuPosition'
 import { deserializeBufferToProtobuf, printObjectAsString, serializeProtobufToBuffer } from '@/utils/protobuf'
-import { jsonStringify } from '@/utils/jsonUtils'
 import { LeftValues, BodyTopValues, MsgTopValues, DetailLeftValues } from '@/utils/styles'
 import getErrorReason from '@/utils/mqttErrorReason'
 import { isLargeData } from '@/utils/data'
@@ -445,10 +443,19 @@ import {
 // A client can outlive the connection page and still have a receive batch being saved.
 const receiveWrites = new WeakMap<Partial<MqttClient>, { flush: Subject<void>; pending: Set<Promise<void>> }>()
 
+/** Merge window for background unread counters (see renderMessage). */
+const UNREAD_FLUSH_INTERVAL = 250
+
+/** Truncate payloads for debug logs: native JSON.stringify plus a 200-char preview. */
+const summarizePayload = (payload: string): string => {
+  const quoted = JSON.stringify(payload)
+  return quoted.length <= 200 ? quoted : `${quoted.slice(0, 200)}…(${payload.length} bytes)`
+}
+
 /** Keep handshake diagnostics without logging credentials, authentication data or the will payload. */
 const packetForLog = (packet: Packet) =>
   ['connect', 'connack', 'auth', 'disconnect'].includes(packet.cmd)
-    ? _.pick(packet, ['cmd', 'protocolVersion', 'clean', 'keepalive', 'sessionPresent', 'returnCode', 'reasonCode'])
+    ? pick(packet, ['cmd', 'protocolVersion', 'clean', 'keepalive', 'sessionPresent', 'returnCode', 'reasonCode'])
     : packet
 
 type CommandType =
@@ -527,7 +534,7 @@ export default class ConnectionsDetail extends Vue {
    * So when route jump order by `other page` -> `creation page`, we need to operate editor creation and destroy manually by listening on route.
    * relative PR: https://github.com/emqx/MQTTX/pull/518 https://github.com/emqx/MQTTX/pull/446
    */
-  @Watch('$route.path', { immediate: true, deep: true })
+  @Watch('$route.path', { immediate: true })
   private handleIdChanged(to: string, from: string) {
     // Stop reconnection attempts if the page changes, as reconnection only works on the current connection page
     this.forceStopToReconnect()
@@ -586,6 +593,12 @@ export default class ConnectionsDetail extends Vue {
   private moreMsgAfter = true
   private newMsgsCount = 0
   private searchParams = {
+    topic: '',
+    payload: '',
+  }
+  // Typing only updates the draft; `searchParams` (consumed by MessageList and
+  // the live filter) is replaced as a new object only on submit or clear.
+  private searchDraft = {
     topic: '',
     payload: '',
   }
@@ -726,32 +739,6 @@ export default class ConnectionsDetail extends Vue {
     return this.scriptOption && ['all', optionMethod].includes(applyOption) && optionNameExists
   }
 
-  private updateMeta(message: MessageModel, optionName: 'function' | 'schema', optionMethod: 'received' | 'publish') {
-    if (this.checkScriptOption(optionName, optionMethod)) {
-      const metaObj = JSON.parse(message.meta || '{}')
-      metaObj[`${optionName}Name`] = this.scriptOption?.[optionName]?.name
-      message.meta = JSON.stringify(metaObj)
-    }
-  }
-
-  private updateMetaMsgType(message: MessageModel, msgType: PayloadType) {
-    const metaObj = JSON.parse(message.meta || '{}')
-    metaObj['msgType'] = msgType
-    message.meta = JSON.stringify(metaObj)
-  }
-
-  private updateMetaError(message: MessageModel, error: string) {
-    const metaObj = JSON.parse(message.meta || '{}')
-    metaObj['msgError'] = error
-    message.meta = JSON.stringify(metaObj)
-  }
-
-  private updateMetaBigData(message: MessageModel) {
-    const metaObj = JSON.parse(message.meta || '{}')
-    metaObj['isLargeData'] = true
-    message.meta = JSON.stringify(metaObj)
-  }
-
   // Connect
   public async connect(): Promise<boolean | void> {
     if (this.client.connected || this.connectLoading) {
@@ -856,6 +843,18 @@ export default class ConnectionsDetail extends Vue {
 
   // Set messages list height
   public setMessageListHeight() {
+    // Coalesced per animation frame: ResizeObserver and window resize can both
+    // fire many times per second, each reading layout synchronously.
+    if (this.setMessageListHeightFrame !== null) return
+    this.setMessageListHeightFrame = window.requestAnimationFrame(() => {
+      this.setMessageListHeightFrame = null
+      this.applyMessageListHeight()
+    })
+  }
+
+  private setMessageListHeightFrame: number | null = null
+
+  private applyMessageListHeight() {
     const connectionFooter: HTMLElement = this.$refs.connectionFooter as HTMLElement
     const connectionTopbar: HTMLElement = this.$refs.connectionTopbar as HTMLElement
     const filterBar: HTMLElement = this.$refs.filterBar as HTMLElement
@@ -933,11 +932,17 @@ export default class ConnectionsDetail extends Vue {
     if (res) {
       this.showContextmenu = false
       this.$message.success(this.$tc('common.deleteSuccess'))
-      this.$emit('reload')
+      // Local update only: reloading the whole sidebar tree and message list
+      // for one deleted row made the context-menu action visibly janky.
+      this.recordMsgs.list = this.recordMsgs.list.filter((msg) => msg.id !== id)
+      this.recordMsgs.total = Math.max(0, this.recordMsgs.total - 1)
+      if (isOut) {
+        this.recordMsgs.publishedTotal = Math.max(0, this.recordMsgs.publishedTotal - 1)
+      } else {
+        this.recordMsgs.receivedTotal = Math.max(0, this.recordMsgs.receivedTotal - 1)
+      }
       this.$log.info(
-        `Successfully deleted message from ${this.record.name} with ClientID ${
-          this.record.clientId
-        } and payload ${jsonStringify(res.payload)}`,
+        `Successfully deleted message (id: ${id}) from ${this.record.name} with ClientID ${this.record.clientId}`,
       )
     } else {
       this.showContextmenu = false
@@ -956,8 +961,14 @@ export default class ConnectionsDetail extends Vue {
       this.showClientInfo = $clientInfoVisible
     }
     if (currentActiveConnection) {
-      this.client = currentActiveConnection.client
-      this.setClientsMessageListener()
+      const client = currentActiveConnection.client
+      // Rebinding tears down the previous page's pipeline (resetting its buffer
+      // state); only rebind when this page actually holds a different client.
+      // `bindMessagePipeline` inside onMessageArrived keeps the one-listener rule.
+      if (client !== this.client) {
+        this.client = client
+        this.setClientsMessageListener()
+      }
     } else {
       this.client = { connected: false, options: {} }
     }
@@ -1047,14 +1058,28 @@ export default class ConnectionsDetail extends Vue {
     const version = ++this.messageQueryVersion
     this.moreMsgBefore = false
     this.moreMsgAfter = false
+    // In-memory counters (maintained by renderMessage / resetMessages / delete)
+    // are authoritative between full reloads, so refetching them on every
+    // filter/tab/search switch would rescan the whole connection index.
+    const live = this.recordMsgs
+    const countersKnown = Boolean(live) && (live.list?.length > 0 || live.total > 0)
     const messages = await messageService.get(this.curConnectionId, {
       limit,
       msgType: this.msgType,
       topic: this.activeTopic,
       searchParams: { ...this.searchParams },
+      ...(countersKnown ? { includeCounts: false } : {}),
     })
     if (version !== this.messageQueryVersion) return
-    this.recordMsgs = { ...messages, list: messages.list.map((message) => Object.freeze({ ...message })) }
+    // A skipped aggregate must not zero out the live counters.
+    const { total, publishedTotal, receivedTotal } = countersKnown ? live : messages
+    this.recordMsgs = {
+      ...messages,
+      total,
+      publishedTotal,
+      receivedTotal,
+      list: messages.list.map((message) => Object.freeze({ ...message })),
+    }
     this.moreMsgAfter = true
     this.moreMsgBefore = this.recordMsgs.total > limit
   }
@@ -1211,6 +1236,9 @@ export default class ConnectionsDetail extends Vue {
   // Search messages
   private async searchContent() {
     this.searchLoading = true
+    // Submitting publishes the draft as a new `searchParams` object reference,
+    // which is the only trigger for re-querying and re-highlighting.
+    this.searchParams = { ...this.searchDraft }
     await this.loadMessages()
     this.searchLoading = false
   }
@@ -1237,6 +1265,8 @@ export default class ConnectionsDetail extends Vue {
 
   private handleSearchOpen() {
     this.searchVisible = true
+    // Reopening the bar keeps any previously submitted search in the inputs.
+    this.searchDraft = { ...this.searchParams }
     const $el = document.getElementById('searchTopic')
     this.$nextTick(() => {
       if ($el) {
@@ -1248,6 +1278,10 @@ export default class ConnectionsDetail extends Vue {
   // Close search bar
   private handleSearchClose() {
     this.searchVisible = false
+    this.searchDraft = {
+      topic: '',
+      payload: '',
+    }
     this.searchParams = {
       topic: '',
       payload: '',
@@ -1472,6 +1506,10 @@ export default class ConnectionsDetail extends Vue {
 
   private messageScroll?: ReturnType<typeof createMessageScroll>
   private followingBottom = true
+  // Background-connection unread counts, merged before hitting the store so a
+  // busy connection does not re-render the sidebar per message.
+  private unreadPending = new Map<string, number>()
+  private unreadFlushTimer: number | null = null
 
   private scrollToBottom() {
     this.$nextTick(() => this.messageScroll?.request())
@@ -1601,19 +1639,29 @@ export default class ConnectionsDetail extends Vue {
       retain,
       properties,
     }
+    // Collect meta once and serialize a single time; the per-field updateMeta*
+    // helpers used to re-parse and re-stringify up to five times per message.
+    const metaObj: Record<string, any> = {}
     if (gzipDecompressed) {
-      receivedMessage.meta = JSON.stringify({ gzipDecompressed: true })
+      metaObj.gzipDecompressed = true
     }
-    this.updateMeta(receivedMessage, 'function', 'received')
-    this.updateMeta(receivedMessage, 'schema', 'received')
-    this.updateMetaMsgType(receivedMessage, this.receivedMsgType)
+    if (this.checkScriptOption('function', 'received')) {
+      metaObj.functionName = this.scriptOption?.function?.name
+    }
+    if (this.checkScriptOption('schema', 'received')) {
+      metaObj.schemaName = this.scriptOption?.schema?.name
+    }
+    metaObj.msgType = this.receivedMsgType
     if (gzipError) {
-      this.updateMetaError(receivedMessage, gzipError)
+      metaObj.msgError = gzipError
     } else if (['JSON', 'CBOR', 'MsgPack'].includes(this.receivedMsgType) && jsonMsgError) {
-      this.updateMetaError(receivedMessage, jsonMsgError)
+      metaObj.msgError = jsonMsgError
     }
     if (isLargeData(receivedMessage.payload, this.maxPayloadDisplaySize)) {
-      this.updateMetaBigData(receivedMessage)
+      metaObj.isLargeData = true
+    }
+    if (Object.keys(metaObj).length) {
+      receivedMessage.meta = JSON.stringify(metaObj)
     }
 
     return receivedMessage
@@ -1632,9 +1680,13 @@ export default class ConnectionsDetail extends Vue {
   }
 
   // Print message log
+  // Per-message payload logging is debug-gated: at the default `info` level a
+  // stream of messages used to serialize every payload into the log file.
+  // Batch summaries stay on info — they carry no item content and are the
+  // only trace of a rejected/truncated batch.
   private printMessageLog(id: string, message: MessageModel) {
     try {
-      const { topic, retain } = message
+      const { topic } = message
       const meta = message.meta && JSON.parse(message.meta)
       if (meta?.batch) {
         this.$log.info(
@@ -1642,20 +1694,21 @@ export default class ConnectionsDetail extends Vue {
         )
         return
       }
+      const logger = this.$log as Logger
+      if (!logger.isDebugEnabled()) return
       if (id === this.curConnectionId) {
         const isActiveTopicMessages = matchTopicMethod(this.activeTopic, topic)
         const isFromActiveTopic = this.msgType !== 'publish' && this.activeTopic && isActiveTopicMessages
         const isFromNotActiveTopic = this.msgType !== 'publish' && !this.activeTopic
         if (isFromActiveTopic || isFromNotActiveTopic) {
-          let receivedLog = `Message arrived for ${this.record.name}@${
-            this.record.host
-          } with topic: "${topic}". Message ID: "${message.id}", payload: ${jsonStringify(
-            message.payload,
-          )}. MQTT.js onMessageArrived trigger`
-          this.$log.info(receivedLog)
+          logger.debug(
+            `Message arrived for ${this.record.name}@${this.record.host} with topic: "${topic}". Message ID: "${
+              message.id
+            }", payload: ${summarizePayload(message.payload)}. MQTT.js onMessageArrived trigger`,
+          )
         }
       } else {
-        this.$log.info(`Connection with ID: ${id} has received a new, unread message`)
+        logger.debug(`Connection with ID: ${id} has received a new, unread message`)
       }
     } catch (error) {
       this.$log.error((error as Error).toString())
@@ -1712,16 +1765,29 @@ export default class ConnectionsDetail extends Vue {
   // Render message
   private renderMessage(id: string, msgs: MessageModel | MessageModel[], msgType: 'received' | 'publish' = 'received') {
     try {
-      const isScrollBottom = this.isScrollBottom()
       // Convert single message to array if needed
       if (!Array.isArray(msgs)) msgs = [msgs]
 
-      // Handle unread messages for non-current connections
-      const unreadMsgIncrement = (count: number) => this.unreadMessageIncrement({ id, increasedCount: count })
+      // Handle unread messages for non-current connections first: a background
+      // connection must not force a layout read (isScrollBottom) on this page.
       if (id !== this.curConnectionId) {
-        unreadMsgIncrement(msgs.length)
+        // Throttled: a busy background connection used to re-render the whole
+        // sidebar tree once per message through the unread counter.
+        const pending = this.unreadPending.get(id) ?? 0
+        this.unreadPending.set(id, pending + msgs.length)
+        if (!this.unreadFlushTimer) {
+          this.unreadFlushTimer = window.setTimeout(() => {
+            this.unreadFlushTimer = null
+            const entries = Array.from(this.unreadPending.entries())
+            this.unreadPending.clear()
+            entries.forEach(([connectionId, count]) =>
+              this.unreadMessageIncrement({ id: connectionId, increasedCount: count }),
+            )
+          }, UNREAD_FLUSH_INTERVAL)
+        }
         return
       }
+      const isScrollBottom = this.isScrollBottom()
 
       // Increment total message count
       const totalCountIncrement = (count: number) => (this.recordMsgs.total += count)
@@ -1901,7 +1967,7 @@ export default class ConnectionsDetail extends Vue {
     afterCallback?.()
   }
 
-  private throttleSendMessage = _.throttle(this.sendMessage, 200, { leading: true, trailing: false })
+  private throttleSendMessage = throttle(this.sendMessage, 200, { leading: true, trailing: false })
 
   /**
    * Notifies the user about the successful setup of a timed message.
@@ -1931,7 +1997,9 @@ export default class ConnectionsDetail extends Vue {
   }
 
   /**
-   * Inserts the message history into local storage.
+   * Inserts the message history into local storage. Publish waits on it so the
+   * saved draft is never superseded by a failed later step (the batch pipeline
+   * spec asserts this ordering).
    */
   private async insertHistory(payload: HistoryMessagePayloadModel, header: HistoryMessageHeaderModel) {
     const { historyMessagePayloadService, historyMessageHeaderService } = useServices()
@@ -2101,8 +2169,16 @@ export default class ConnectionsDetail extends Vue {
     }
 
     if (!message.batch) {
-      this.updateMeta(publishMessage, 'function', 'publish')
-      this.updateMeta(publishMessage, 'schema', 'publish')
+      const metaObj: Record<string, any> = message.meta ? JSON.parse(message.meta) : {}
+      if (this.checkScriptOption('function', 'publish')) {
+        metaObj.functionName = this.scriptOption?.function?.name
+      }
+      if (this.checkScriptOption('schema', 'publish')) {
+        metaObj.schemaName = this.scriptOption?.schema?.name
+      }
+      if (Object.keys(metaObj).length) {
+        publishMessage.meta = JSON.stringify(metaObj)
+      }
     }
 
     if (this.record.id) {
@@ -2118,14 +2194,18 @@ export default class ConnectionsDetail extends Vue {
    * Logs details of a successfully published message.
    */
   private logSuccessfulPublish(publishMessage: MessageModel) {
+    const logger = this.$log as Logger
+    if (!logger.isDebugEnabled()) return
     const meta = publishMessage.meta && JSON.parse(publishMessage.meta)
     if (meta?.batch) {
-      this.$log.info(`Batch published: count=${meta.batch.count}, bytes=${meta.payloadBytes}`)
+      logger.debug(`Batch published: count=${meta.batch.count}, bytes=${meta.payloadBytes}`)
       return
     }
-    const logPayload = jsonStringify(publishMessage.payload)
-    let pubLog = `Message with payload ${logPayload} was successfully published to topic "${publishMessage.topic}" by ${this.record.name}`
-    this.$log.info(pubLog)
+    logger.debug(
+      `Message with payload ${summarizePayload(publishMessage.payload)} was successfully published to topic "${
+        publishMessage.topic
+      }" by ${this.record.name}`,
+    )
   }
 
   // Show top connection client info
@@ -2413,10 +2493,28 @@ export default class ConnectionsDetail extends Vue {
   }
 
   private toggleAgent() {
+    // Mount-on-demand: activating Home's flag first, then opening next tick,
+    // works even when the panel has never been mounted this session.
+    this.activateAgentPanel()
     const agentRef = this.getAncestorRef('agent') as AgentPanel | null
     if (!agentRef) return null
     agentRef.open('float')
     return agentRef
+  }
+
+  /**
+   * Home lazily mounts the AgentPanel (chunk + DB queries only load when the
+   * user actually opens the Agent), so toggle entries must opt in first.
+   */
+  private activateAgentPanel() {
+    let parent: Vue | null = this.$parent
+    while (parent) {
+      if (typeof (parent as any).agentActivated === 'boolean') {
+        ;(parent as any).agentActivated = true
+        return
+      }
+      parent = parent.$parent
+    }
   }
 
   private handleConnectionSelect(connectionId: string) {
@@ -2525,6 +2623,14 @@ export default class ConnectionsDetail extends Vue {
     this.messageScroll?.dispose()
     this.messageScroll = undefined
     this.topbarResizeObserver?.disconnect()
+    if (this.setMessageListHeightFrame !== null) {
+      window.cancelAnimationFrame(this.setMessageListHeightFrame)
+      this.setMessageListHeightFrame = null
+    }
+    if (this.unreadFlushTimer) {
+      window.clearTimeout(this.unreadFlushTimer)
+      this.unreadFlushTimer = null
+    }
     if (this.connectionView) {
       connectionBridge.unregister(this.connectionView)
       this.connectionView = null

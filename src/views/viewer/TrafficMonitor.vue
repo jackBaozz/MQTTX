@@ -249,6 +249,10 @@ export default class TrafficMonitor extends Vue {
   private handlePacketReceive(packet: Packet, connectionInfo: ConnectionModel) {
     if (packet.cmd !== 'publish') return
     const publishPacket = packet as IPublishPacket
+    // The main pipeline (ConnectionsDetail) already persists every received
+    // message; re-saving here wrote each row twice with different UUIDs.
+    // The monitor only needs the broker metric topics it subscribes to.
+    if (!publishPacket.topic.startsWith('$SYS/brokers/')) return
     const message: MessageModel = this.createMessage(publishPacket)
     this.messageQueue?.queueMessage({ ...message, connectionId: connectionInfo.id as string })
   }
@@ -287,7 +291,9 @@ export default class TrafficMonitor extends Vue {
     for (const [connectionId, messages] of messagesByConnection) {
       try {
         await messageService.pushMsgsToConnection(messages, connectionId)
-        this.$log.info(`Traffic Monitor: Saved ${messages.length} messages for connection ${connectionId}`)
+        if (this.$log.isDebugEnabled()) {
+          this.$log.debug(`Traffic Monitor: Saved ${messages.length} messages for connection ${connectionId}`)
+        }
       } catch (error) {
         this.$log.error(`Traffic Monitor: Failed to save messages for connection ${connectionId}: ${error}`)
       }

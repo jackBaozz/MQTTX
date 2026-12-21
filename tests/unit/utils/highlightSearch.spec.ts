@@ -47,4 +47,21 @@ describe('highlightSearch', () => {
       expect(result).to.equal('sensor/<span class="search-highlight">temp</span>erature')
     })
   })
+
+  describe('pure string escaping parity', () => {
+    it('escapes without allocating DOM nodes (jsdom parity check)', () => {
+      const inputs = [
+        '',
+        'plain/topic',
+        `a & b <c> "d" 'e'`,
+        `poc/<img src=x onerror="alert('xss')">`,
+        'unicode 中文 / emoji 🚀 & <tag>',
+      ]
+      for (const input of inputs) {
+        const div = document.createElement('div')
+        div.textContent = input
+        expect(escapeHtml(input)).to.equal(div.innerHTML)
+      }
+    })
+  })
 })

@@ -689,7 +689,7 @@ import ImportData from '@/components/ImportData.vue'
 import ExportData from '@/components/ExportData.vue'
 import ClearUpHistoryData from '@/components/ClearUpHistoryData.vue'
 import ClickOutside from 'vue-click-outside'
-import _ from 'lodash'
+import throttle from 'lodash/throttle'
 import { AImodelsOptions, AIAPIHostOptions, getModelLabel, getReasoningEfforts } from '@/utils/ai/models'
 import { effectiveReasoning, reasoningLabelKey, reasoningLevelsFor, type AgentReasoning } from '@/utils/ai/reasoning'
 import type { PermissionMode } from '@/utils/ai/agent/approval'
@@ -1131,7 +1131,7 @@ export default class Settings extends Vue {
   private progressValue = 0
 
   private handleInstallCLI() {
-    const throttledUpdate = _.throttle((progress, showProgress) => {
+    const throttledUpdate = throttle((progress, showProgress) => {
       this.progressValue = parseFloat((progress * 100).toFixed(2))
       this.progressVisible = showProgress
     }, 200)
