@@ -42,13 +42,16 @@ const routes: Routes[] = [
         ],
       },
       { path: '/settings', name: 'Settings', component: () => import('@/views/settings/index.vue') },
-      { path: '/cloud', name: 'Cloud', component: () => import('@/views/cloud/Route.vue') },
       { path: '/about', name: 'About', component: () => import('@/views/about/index.vue') },
       { path: '/script', name: 'Script', component: () => import('@/views/script/index.vue') },
       { path: '/agent/:conversationId?', name: 'Agent', component: () => import('@/views/agent/index.vue') },
       { path: '/log', name: 'Log', component: () => import('@/views/log/index.vue') },
       { path: '/new_window/:id', name: 'newWindow', component: () => import('@/views/window/Window.vue') },
-      { path: '/help', name: 'Help', component: () => import('@/views/help/index.vue') },
+      // The Cloud and Help pages were removed from the sidebar; old bookmarks
+      // and typed addresses land on the connections page instead of a blank view.
+      // The redirect resolves before render, so `component` is never mounted.
+      { path: '/cloud', name: 'Cloud', redirect: '/recent_connections', component: Home },
+      { path: '/help', name: 'Help', redirect: '/recent_connections', component: Home },
     ],
   },
 ]

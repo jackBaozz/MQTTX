@@ -51,14 +51,11 @@ export default class Leftbar extends Vue {
     { path: '/recent_connections', icon: 'icon-connections', name: 'Connections' },
     { path: '/recent_connections/0', icon: 'icon-new', query: { oper: 'create' }, name: 'ConnectionDetails' },
     { path: '/viewer', icon: 'icon-tree-view' },
-    { path: '/script', icon: 'icon-script' },
     { path: '/log', icon: 'icon-log' },
-    { path: '/cloud', icon: 'icon-server' },
   ]
 
   private bottomItems: MenuItem[] = [
     { path: '/settings', icon: 'icon-settings' },
-    { path: '/help', icon: 'icon-mqtt' },
     { path: '/about', icon: 'icon-about' },
   ]
 

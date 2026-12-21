@@ -169,7 +169,42 @@
             <el-col :span="2"></el-col>
             <el-col :span="22">
               <el-form-item label-width="93px" :label="$t('connections.password')" prop="password">
-                <el-input type="password" clearable size="mini" v-model.trim="record.password"></el-input>
+                <el-input
+                  :type="passwordVisible ? 'text' : 'password'"
+                  clearable
+                  size="mini"
+                  v-model.trim="record.password"
+                >
+                  <!-- Rendered through the suffix slot so it sits beside the
+                       clear button instead of sharing Element's icon element. -->
+                  <i
+                    slot="suffix"
+                    class="password-eye"
+                    :class="{ 'is-visible': passwordVisible }"
+                    :title="passwordVisible ? $t('connections.hidePassword') : $t('connections.showPassword')"
+                    @click="togglePasswordVisible"
+                  >
+                    <svg v-if="!passwordVisible" class="eye-icon" viewBox="0 0 16 16" aria-hidden="true">
+                      <path
+                        d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8s-2.5 4.5-6.5 4.5S1.5 8 1.5 8z"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.3"
+                      />
+                      <circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.3" />
+                      <path d="M2.5 13.5l11-11" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
+                    </svg>
+                    <svg v-else class="eye-icon" viewBox="0 0 16 16" aria-hidden="true">
+                      <path
+                        d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8s-2.5 4.5-6.5 4.5S1.5 8 1.5 8z"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="1.3"
+                      />
+                      <circle cx="8" cy="8" r="2" fill="currentColor" />
+                    </svg>
+                  </i>
+                </el-input>
               </el-form-item>
             </el-col>
             <el-col :span="2"></el-col>
@@ -701,6 +736,8 @@ export default class ConnectionForm extends Vue {
   private suggestConnections: ConnectionModel[] | [] = []
   private collectionOptions: { id: string; label: string }[] = []
   private oldName = ''
+  // Off by default: the password is masked until the user asks to see it.
+  private passwordVisible = false
 
   private defaultRecord: ConnectionModel = getDefaultRecord()
 
@@ -1016,7 +1053,14 @@ export default class ConnectionForm extends Vue {
     }
   }
 
+  private togglePasswordVisible() {
+    this.passwordVisible = !this.passwordVisible
+  }
+
   private async initRecord() {
+    // The form instance is reused when switching between edit and create, so a
+    // password revealed on the previous connection must not carry over.
+    this.passwordVisible = false
     const { id } = this.$route.params
     if (this.oper === 'create') {
       this.record = cloneDeep(this.defaultRecord)
@@ -1128,6 +1172,30 @@ export default class ConnectionForm extends Vue {
     // icon active
     .icon-oper-active {
       color: var(--color-main-green);
+    }
+    // Password visibility toggle. Shares the suffix with the clear button:
+    // this icon renders first (left), Element's clear icon after it (right).
+    .password-eye {
+      display: inline-flex;
+      align-items: center;
+      height: 100%;
+      margin-right: 2px;
+      color: var(--color-text-default);
+      cursor: pointer;
+      // The suffix wrapper is pointer-events:none by default.
+      pointer-events: auto;
+      transition: 0.2s color ease;
+      .eye-icon {
+        width: 14px;
+        height: 14px;
+      }
+      &:hover {
+        color: var(--color-main-green);
+      }
+      // Revealed state is tinted so the plain-text state is obvious.
+      &.is-visible {
+        color: var(--color-main-green);
+      }
     }
     .el-form-item__error {
       top: 80%;

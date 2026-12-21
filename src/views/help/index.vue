@@ -8,6 +8,7 @@
         <h1 class="titlebar">{{ $t('help.helpMQTT') }}</h1>
         <el-tooltip
           v-if="getterLang === 'zh'"
+          class="ebook-link-wrap"
           placement="bottom"
           :effect="theme !== 'light' ? 'light' : 'dark'"
           content="2023 MQTT 协议入门教程"
@@ -366,6 +367,14 @@ export default class Help extends Vue {
   justify-content: space-between;
   align-items: center;
   margin-bottom: 24px;
+  // The header is a flex row, so the h1 alone only covered the title text.
+  // Drag the whole strip and keep the link clickable.
+  -webkit-app-region: drag;
+
+  .ebook-link-wrap,
+  .ebook-link {
+    -webkit-app-region: no-drag;
+  }
 
   .ebook-link {
     display: block;

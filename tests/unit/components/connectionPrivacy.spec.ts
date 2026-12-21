@@ -1,6 +1,8 @@
 import '../mocks/browserStorage'
 import { expect } from 'chai'
 import ConnectionsDetail from '@/views/connections/ConnectionsDetail.vue'
+import ConnectionForm from '@/views/connections/ConnectionForm.vue'
+import ConnectionInfo from '@/views/connections/ConnectionInfo.vue'
 
 const methods = (ConnectionsDetail as any).options.methods
 
@@ -56,5 +58,38 @@ describe('Connection diagnostics', () => {
     ])
     expect(packet.password.toString()).to.equal('secret')
     expect(properties.authenticationData.toString()).to.equal('token')
+  })
+})
+
+describe('Password visibility toggle', () => {
+  const form = (ConnectionForm as any).options.methods
+
+  it('masks the password by default and toggles only on an explicit click', () => {
+    const context = { passwordVisible: false }
+    form.togglePasswordVisible.call(context)
+    expect(context.passwordVisible).to.equal(true)
+    form.togglePasswordVisible.call(context)
+    expect(context.passwordVisible).to.equal(false)
+  })
+
+  it('re-masks a revealed password when the form switches to another connection', async () => {
+    // The form instance is reused between edit and create; a revealed password
+    // must not carry over to the next record the user opens.
+    const context = {
+      passwordVisible: true,
+      oper: 'create',
+      defaultRecord: {},
+      $route: { params: {}, query: {} },
+      handleDefaultCollectionChange: () => {},
+    }
+    await form.initRecord.call(context)
+    expect(context.passwordVisible).to.equal(false)
+  })
+
+  it('re-masks a revealed password when the info panel switches connection', () => {
+    const info = (ConnectionInfo as any).options.methods
+    const context = { passwordVisible: true, oldName: '' }
+    info.handleNameChange.call(context, 'another-connection')
+    expect(context.passwordVisible).to.equal(false)
   })
 })

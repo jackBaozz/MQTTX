@@ -375,6 +375,22 @@ export default {
     hu: 'Jelszó',
     ko: '비밀번호',
   },
+  showPassword: {
+    zh: '显示密码',
+    en: 'Show password',
+    tr: 'Parolayı göster',
+    ja: 'パスワードを表示',
+    hu: 'Jelszó megjelenítése',
+    ko: '비밀번호 표시',
+  },
+  hidePassword: {
+    zh: '隐藏密码',
+    en: 'Hide password',
+    tr: 'Parolayı gizle',
+    ja: 'パスワードを隠す',
+    hu: 'Jelszó elrejtése',
+    ko: '비밀번호 숨기기',
+  },
   ca: {
     zh: 'CA 文件',
     en: 'CA File',

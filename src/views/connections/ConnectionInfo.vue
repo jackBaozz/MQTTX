@@ -47,10 +47,39 @@
           <el-form-item :label="$t('connections.password')">
             <el-input
               size="mini"
-              type="password"
+              :type="passwordVisible ? 'text' : 'password'"
               v-model="connection.password"
               :disabled="isClientConnected"
-            ></el-input>
+            >
+              <i
+                slot="suffix"
+                class="password-eye"
+                :class="{ 'is-visible': passwordVisible }"
+                :title="passwordVisible ? $t('connections.hidePassword') : $t('connections.showPassword')"
+                @click="togglePasswordVisible"
+              >
+                <!-- Closed eye (default) is the open eye with a slash through it. -->
+                <svg v-if="!passwordVisible" class="eye-icon" viewBox="0 0 16 16" aria-hidden="true">
+                  <path
+                    d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8s-2.5 4.5-6.5 4.5S1.5 8 1.5 8z"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.3"
+                  />
+                  <circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.3" />
+                  <path d="M2.5 13.5l11-11" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
+                </svg>
+                <svg v-else class="eye-icon" viewBox="0 0 16 16" aria-hidden="true">
+                  <path
+                    d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8s-2.5 4.5-6.5 4.5S1.5 8 1.5 8z"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.3"
+                  />
+                  <circle cx="8" cy="8" r="2" fill="currentColor" />
+                </svg>
+              </i>
+            </el-input>
           </el-form-item>
         </el-col>
         <el-col :span="8">
@@ -136,10 +165,21 @@ export default class ConnectionInfo extends Vue {
   @Getter('currentTheme') private theme!: Theme
 
   private oldName = ''
+  // Off by default: the password is masked until the user asks to see it.
+  private passwordVisible = false
 
   @Watch('titleName', { immediate: true })
   private handleNameChange(titleName: string) {
     this.oldName = titleName
+    // The info panel is reused across connections: never carry a revealed
+    // password over to the next connection the user switches to.
+    this.passwordVisible = false
+  }
+
+  private togglePasswordVisible() {
+    // Suffix icons do not inherit the input's `disabled`, so gate it here.
+    if (this.isClientConnected) return
+    this.passwordVisible = !this.passwordVisible
   }
 
   // Return the status of client connection
@@ -265,6 +305,30 @@ export default class ConnectionInfo extends Vue {
       // icon disable
       .icon-oper-disable {
         color: var(--color-text-default);
+      }
+      // Password visibility toggle: same palette as the other suffix icons,
+      // green while the password is revealed so the state is obvious.
+      .password-eye {
+        color: var(--color-text-tips);
+        cursor: pointer;
+        // The suffix wrapper is pointer-events:none by default.
+        pointer-events: auto;
+        transition: 0.2s color ease;
+        .eye-icon {
+          width: 14px;
+          height: 14px;
+          vertical-align: -2px;
+        }
+        &:hover {
+          color: var(--color-text-default);
+        }
+        &.is-visible {
+          color: var(--color-main-green);
+        }
+      }
+      .is-disabled .password-eye {
+        color: var(--color-text-default);
+        cursor: not-allowed;
       }
       // input disable
       .is-disabled > input {

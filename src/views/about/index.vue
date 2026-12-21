@@ -2,10 +2,6 @@
   <div class="about-view rightbar">
     <div class="about-topbar">
       <h1 class="titlebar">{{ $t('about.about') }}</h1>
-      <button type="button" class="sign-in-btn" @click="goToLink(signInLink)">
-        <i class="el-icon-user"></i>
-        <span>{{ $t('about.signIn') }}</span>
-      </button>
     </div>
     <div class="about-container" :class="{ 'is-light': getterTheme === 'light' }">
       <!-- Background Grid Effect -->
@@ -84,47 +80,6 @@
                 <path d="M7 17L17 7M17 7H7M17 7V17" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
             </button>
-          </div>
-
-          <!-- EMQ Messages -->
-          <div class="emq-messages">
-            <p class="emq-messages-head">
-              <span class="live-dot"></span>
-              {{ $t('about.messagesFromEMQ') }}
-              <code>emqx/#</code>
-            </p>
-            <template v-for="item in emqMessages">
-              <div v-if="item.ask" :key="`${item.type}-ask`" class="emq-msg is-sent">
-                <span class="emq-msg-meta">Topic: {{ item.ask.topic }}<span>QoS: 1</span></span>
-                <span class="emq-msg-body">{{ item.ask.text }}</span>
-              </div>
-              <div :key="item.type" class="emq-msg-row">
-                <span v-if="item.ask" class="emq-msg-typing" aria-hidden="true"><i></i><i></i><i></i></span>
-                <button
-                  type="button"
-                  :class="['emq-msg', 'is-received', `is-${item.type}`]"
-                  @click="goToLink(item.link)"
-                >
-                  <span class="emq-msg-meta">Topic: {{ item.topic }}<span>QoS: 1</span></span>
-                  <span class="emq-msg-body">
-                    <b>{{ item.name }}</b>
-                    <span v-if="item.badge" class="emq-msg-badge">{{ item.badge }}</span>
-                    <span class="emq-msg-text" :title="item.text">{{ item.text }}</span>
-                    <span class="emq-msg-cta">
-                      {{ item.cta }}
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
-                        <path
-                          d="M5 12H19M19 12L12 5M19 12L12 19"
-                          stroke-width="2.4"
-                          stroke-linecap="round"
-                          stroke-linejoin="round"
-                        />
-                      </svg>
-                    </span>
-                  </span>
-                </button>
-              </div>
-            </template>
           </div>
 
           <!-- Footer -->
@@ -219,42 +174,6 @@ export default class About extends Vue {
     return gaCustomLinks(this.getterLang).about.EMQ
   }
 
-  get emqMessages() {
-    const links = gaCustomLinks(this.getterLang).about
-    return [
-      {
-        type: 'platform',
-        topic: 'emqx/platform',
-        name: 'EMQX Platform',
-        text: this.$t('about.platformTitle'),
-        cta: this.$t('about.learnMore'),
-        link: links.EMQXPlatform,
-      },
-      {
-        type: 'cloud',
-        topic: 'emqx/cloud',
-        name: 'EMQX Cloud',
-        text: this.$t('about.cloudDesc'),
-        cta: this.$t('about.freeTrial'),
-        link: links.EMQXCloud,
-      },
-      {
-        type: 'agent',
-        topic: 'emqx/device-agent',
-        name: 'Device Agent',
-        text: this.$t('about.deviceAgentReply'),
-        cta: this.$t('about.learnMore'),
-        link: links.deviceAgent,
-        badge: this.$t('about.deviceAgentBadge'),
-        ask: { topic: 'devices/+/status', text: this.$t('about.deviceAgentAsk') },
-      },
-    ]
-  }
-
-  get signInLink(): string {
-    return gaCustomLinks(this.getterLang).about.signIn
-  }
-
   get mqttxWebsite(): string {
     return gaCustomLinks(this.getterLang).about.MQTTX
   }
@@ -295,37 +214,13 @@ export default class About extends Vue {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  // The whole strip drags the window. The h1 inside is a flex item that
+  // shrinks to its text, so relying on `.titlebar` alone left everything
+  // right of the title undraggable.
+  -webkit-app-region: drag;
 
   .titlebar {
     margin: 0;
-  }
-}
-
-.sign-in-btn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 14px;
-  background: linear-gradient(135deg, #7c3aed 0%, #3b82f6 100%);
-  border: none;
-  border-radius: 6px;
-  color: #fff;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.25s ease;
-
-  i {
-    font-size: 13px;
-  }
-
-  &:hover {
-    transform: translateY(-1px);
-    box-shadow: 0 4px 12px rgba(124, 58, 237, 0.35);
-  }
-
-  &:active {
-    transform: translateY(0);
   }
 }
 
@@ -414,10 +309,6 @@ export default class About extends Vue {
   .description-card {
     background: #fff;
     box-shadow: 0 2px 12px rgba(0, 0, 0, 0.06);
-  }
-
-  .emq-msg.is-received:hover {
-    box-shadow: 0 8px 24px color-mix(in srgb, var(--color-main-green) 15%, transparent);
   }
 
   .link-btn {
@@ -663,255 +554,6 @@ export default class About extends Vue {
   }
 }
 
-/* EMQ Messages: promotions rendered like MQTTX received/sent messages */
-.emq-messages {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  margin-bottom: 24px;
-}
-
-.emq-messages-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  color: var(--color-text-light);
-  font-size: 12px;
-
-  code {
-    padding: 1px 6px;
-    border-radius: 4px;
-    background: var(--color-bg-messagebox);
-    color: var(--color-text-default);
-    font-size: 11px;
-  }
-}
-
-.live-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--color-main-green);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-main-green) 20%, transparent);
-}
-
-.emq-msg-row {
-  position: relative;
-  padding-left: 4px;
-}
-
-.emq-msg {
-  position: relative;
-  display: block;
-  width: 100%;
-  padding: 9px 16px 10px;
-  border: none;
-  font: inherit;
-  text-align: left;
-  animation: emq-msg-in 0.35s ease both;
-
-  &.is-received {
-    background: var(--color-bg-messagebox);
-    border-radius: 0 10px 10px 10px;
-    box-shadow: 0 1px 3px var(--color-shadow-message);
-    cursor: pointer;
-    transition: transform 0.25s ease, box-shadow 0.25s ease;
-
-    // Topic colour bar, same geometry as MsgLeftItem's .topic-color
-    &::before {
-      content: '';
-      position: absolute;
-      top: 1px;
-      bottom: 5px;
-      left: -4px;
-      width: 4px;
-      border-radius: 8px;
-      background: var(--topic-color);
-    }
-
-    &:hover {
-      transform: translateY(-2px);
-      box-shadow: 0 8px 24px var(--color-shadow-card);
-
-      .emq-msg-cta {
-        background: var(--color-action-green);
-        color: var(--color-action-foreground);
-      }
-    }
-
-    &:focus-visible {
-      outline: 2px solid var(--color-main-green);
-      outline-offset: 2px;
-    }
-  }
-
-  &.is-platform {
-    --topic-color: var(--color-main-green);
-    animation-delay: 0.3s;
-  }
-
-  &.is-cloud {
-    --topic-color: #5b8cff;
-    animation-delay: 0.8s;
-  }
-
-  &.is-sent {
-    align-self: flex-end;
-    width: auto;
-    background: var(--color-text-right_block);
-    border-radius: 10px 0 10px 10px;
-    box-shadow: 0 1px 3px var(--color-shadow-sendbtn);
-    animation-delay: 1.5s;
-
-    .emq-msg-meta {
-      color: var(--color-text-right_info);
-    }
-  }
-
-  &.is-agent {
-    --topic-color: #a970ff;
-    animation-delay: 3s;
-  }
-}
-
-.emq-msg-meta {
-  display: flex;
-  gap: 14px;
-  margin-bottom: 4px;
-  color: var(--color-text-light);
-  font-family: Menlo, Monaco, Consolas, monospace;
-  font-size: 11px;
-  white-space: nowrap;
-}
-
-.emq-msg-body {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--color-text-default);
-
-  b {
-    color: var(--color-text-title);
-    font-weight: 600;
-    white-space: nowrap;
-  }
-
-  .is-sent & {
-    color: var(--color-text-active);
-  }
-}
-
-.emq-msg-text {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.emq-msg-badge {
-  margin-left: -4px;
-  padding: 1px 6px;
-  border-radius: 100px;
-  background: linear-gradient(90deg, var(--color-action-green), #6953d5);
-  color: var(--color-action-foreground);
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 16px;
-  white-space: nowrap;
-}
-
-.emq-msg-cta {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-  padding: 3px 10px;
-  border-radius: 100px;
-  background: color-mix(in srgb, var(--color-main-green) 12%, transparent);
-  color: var(--color-minor-green);
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-  transition: background-color 0.2s ease, color 0.2s ease;
-
-  svg {
-    width: 12px;
-    height: 12px;
-  }
-}
-
-// "Typing…" shown between the question and the Device Agent reply
-.emq-msg-typing {
-  position: absolute;
-  top: 0;
-  left: 4px;
-  display: flex;
-  gap: 4px;
-  padding: 12px 14px;
-  border-radius: 0 10px 10px 10px;
-  background: var(--color-bg-messagebox);
-  box-shadow: 0 1px 3px var(--color-shadow-message);
-  animation: emq-typing 1s ease 2s both;
-
-  i {
-    width: 5px;
-    height: 5px;
-    border-radius: 50%;
-    background: var(--color-text-light);
-    // Blink only while the typing bubble is visible
-    animation: emq-blink 1s 2s;
-
-    &:nth-child(2) {
-      animation-delay: 2.15s;
-    }
-
-    &:nth-child(3) {
-      animation-delay: 2.3s;
-    }
-  }
-}
-
-@keyframes emq-msg-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@keyframes emq-typing {
-  0%,
-  100% {
-    opacity: 0;
-  }
-  15%,
-  85% {
-    opacity: 1;
-  }
-}
-
-@keyframes emq-blink {
-  50% {
-    opacity: 0.2;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .emq-msg {
-    animation: none;
-  }
-
-  .emq-msg-typing {
-    display: none;
-  }
-}
 /* Footer */
 .about-footer {
   display: flex;
