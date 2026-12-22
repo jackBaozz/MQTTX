@@ -11,9 +11,11 @@ import { exec } from 'child_process'
 import { compareVersions } from 'compare-versions'
 import { getCurrentLang } from './updateChecker'
 import { pathReady } from './pathReady'
+import { upstreamVersion } from '@/utils/appVersion'
 
 const STORE_PATH = getUnifiedAppDataPath('MQTTX')
-const MQTTX_VERSION = `v${version}`
+const BASE_VERSION = upstreamVersion(version)
+const MQTTX_VERSION = `v${BASE_VERSION}`
 
 /**
  * Checks if the MQTTX CLI is installed and up to date.
@@ -293,7 +295,7 @@ export default async function installCLI(win: BrowserWindow): Promise<void> {
   const suffix = isWindows ? 'win' : isMacOS ? 'macos' : 'linux'
   const archSuffix = getArchSuffix(arch, isWindows)
   const fileName = `mqttx-cli-${suffix}-${archSuffix}`
-  const downloadUrl = `https://www.emqx.com/${lang}/downloads/MQTTX/${version}/${fileName}`
+  const downloadUrl = `https://www.emqx.com/${lang}/downloads/MQTTX/${BASE_VERSION}/${fileName}`
   const defaultOutputPath = path.join(STORE_PATH, fileName)
 
   try {

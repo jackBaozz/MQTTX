@@ -2,6 +2,7 @@ import axios from 'axios'
 import version from '@/version'
 import useServices from '@/database/useServices'
 import { compareVersions } from 'compare-versions'
+import { isForkVersion } from '@/utils/appVersion'
 
 const Store = require('electron-store')
 const electronStore = new Store()
@@ -54,6 +55,10 @@ const getUpdateDtail = async (current: string): Promise<versionDetail | null> =>
 }
 
 export const updateChecker = async (isAuto = true): Promise<void | versionDetail | boolean> => {
+  // Upstream only publishes official tags; offering one as an update would replace the fork.
+  if (isForkVersion(version)) {
+    return false
+  }
   const currentVersion = `v${version}`
   const updateDetail: versionDetail | null = await getUpdateDtail(currentVersion)
   const language: string = await getCurrentLang()
