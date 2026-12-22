@@ -45,6 +45,8 @@ describe('shared settings across renderer lifetimes', () => {
       ),
       {
         ipcMain: { on: (channel: string, handler: (event: any) => void) => handlers.set(channel, handler) },
+        // `lowGraphicsMode` is detected after `ready` and published on `global`
+        // alongside `sharedData`; absent means "hardware accelerated" (false).
         global: { sharedData },
       },
     )
@@ -105,6 +107,10 @@ describe('shared settings across renderer lifetimes', () => {
     expect(reads).to.equal(1)
     expect(remoteReads).to.equal(0)
     expect(first.state.currentTheme).to.equal('light')
+    // Without a detected software GPU the renderer initializes in normal (non
+    // low-graphics) mode, and the shared object itself is not mutated by the merge.
+    expect(first.state.lowGraphicsMode).to.equal(false)
+    expect(sharedData).to.not.have.property('lowGraphicsMode')
     const commit = (name: string, value: unknown) => first.mutations[name](first.state, value)
     await first.actions.TOGGLE_THEME({ commit }, { currentTheme: 'dark' })
     await first.actions.TOGGLE_LANG({ commit }, { currentLang: 'zh' })

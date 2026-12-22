@@ -132,6 +132,8 @@ declare global {
     batchMaxBytes: number
     maxPayloadDisplaySize: number
     enableHardwareAcceleration: boolean
+    /** Rendering on a software GPU or without hardware acceleration; strips GPU-heavy visuals. */
+    lowGraphicsMode: boolean
   }
 
   interface State {

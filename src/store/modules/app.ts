@@ -99,6 +99,9 @@ const app = {
       electronStore.get('settings.maxPayloadDisplaySize', DEFAULT_MAX_PAYLOAD_DISPLAY_SIZE),
     ),
     enableHardwareAcceleration: getEnableHardwareAcceleration(),
+    // Detected in the main process after `ready`: true when rendering runs on a
+    // software GPU (or hardware acceleration is off), see background.ts.
+    lowGraphicsMode: initialSettings.lowGraphicsMode === true,
     agentPermissionMode: electronStore.get('settings.agentPermissionMode', 'ask'),
     agentMaxSteps: normalizeAgentMaxSteps(electronStore.get('settings.agentMaxSteps', DEFAULT_AGENT_MAX_STEPS)),
     agentReasoning: normalizeAgentReasoning(electronStore.get('settings.agentReasoning', DEFAULT_AGENT_REASONING)),

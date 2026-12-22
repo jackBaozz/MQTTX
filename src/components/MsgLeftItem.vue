@@ -320,6 +320,10 @@ export default class MsgLeftItem extends Vue {
   @include search-highlight;
   text-align: left;
   position: relative;
+  // `layout style` (no `paint`): isolates each bubble's layout/style recalculation
+  // from its siblings, while still letting the -4px topic color bar and the
+  // shadow paint outside this box.
+  contain: layout style;
   .msg-tag:nth-child(2) {
     margin-top: 2px;
   }

@@ -2795,7 +2795,8 @@ export default class ConnectionsDetail extends Vue {
 
   .connections-detail-main {
     height: 100%;
-    transition: all 0.5s;
+    // No transition: padding/margin change here when the sidebar toggles, and
+    // animating layout forces a full re-layout of the message list every frame.
     .connections-body {
       position: relative;
       .filter-bar {
@@ -2806,7 +2807,8 @@ export default class ConnectionsDetail extends Vue {
         position: fixed;
         right: 0;
         z-index: 1;
-        transition: all 0.4s;
+        // Repositions with top/left inline styles; animating them re-lays out the
+        // message list on every frame (very costly without a GPU).
         .topic-filter {
           display: flex;
           flex: 1;
@@ -2873,7 +2875,8 @@ export default class ConnectionsDetail extends Vue {
       }
     }
     .connections-footer {
-      transition: all 0.4s ease;
+      // Moves via margin-left when the sidebar toggles; a layout transition here
+      // re-lays out the Monaco editor on every frame.
       position: fixed;
       width: inherit;
       bottom: 0;

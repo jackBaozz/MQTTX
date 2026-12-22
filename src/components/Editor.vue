@@ -42,6 +42,7 @@ export default class Editor extends Vue {
 
   @Getter('currentTheme') private theme!: Theme
   @Getter('showConnectionList') private showConnectionList!: boolean
+  @Getter('lowGraphicsMode') private lowGraphicsMode!: boolean
 
   private editor: monaco.editor.IStandaloneCodeEditor | monaco.editor.IStandaloneDiffEditor | null = null
   // The value last emitted from within the editor. `@Watch('value')` short-circuits
@@ -171,6 +172,49 @@ export default class Editor extends Vue {
     }
   }
 
+  /**
+   * Options that depend on the rendering mode. Under software rendering / remote
+   * desktops, smooth scrolling renders dozens of interpolated frames per wheel
+   * tick, the scrollbar shadow and a blinking caret force repaints even when idle,
+   * and occurrence highlighting re-decorates on every keystroke.
+   * Always returns the full set (not just the changed subset) so toggling the
+   * mode off restores the defaults.
+   */
+  get modeOptions(): monaco.editor.IStandaloneEditorConstructionOptions {
+    const low = this.lowGraphicsMode
+    // Outside low-graphics mode Monaco's own defaults apply for the caret,
+    // whitespace and occurrence highlighting: only spell them out when reducing.
+    return low
+      ? {
+          smoothScrolling: false,
+          cursorBlinking: 'solid',
+          // Booleans in Monaco 0.25 (the string unions arrived in later versions).
+          cursorSmoothCaretAnimation: false,
+          renderWhitespace: 'none',
+          occurrencesHighlight: false,
+          scrollbar: { useShadows: false },
+        }
+      : {
+          smoothScrolling: true,
+          cursorBlinking: 'blink',
+          scrollbar: { useShadows: this.useShadows },
+        }
+  }
+
+  @Watch('lowGraphicsMode')
+  private handleLowGraphicsChanged() {
+    // `updateOptions` merges, so switching back must spell out the defaults again
+    // instead of omitting the keys (otherwise occurrences would stay unhighlighted).
+    const options = this.lowGraphicsMode
+      ? this.modeOptions
+      : { ...this.modeOptions, cursorSmoothCaretAnimation: false, occurrencesHighlight: true }
+    if (this.mode === 'diff') {
+      ;(this.editor as monaco.editor.IStandaloneDiffEditor | null)?.updateOptions(options)
+    } else {
+      ;(this.editor as monaco.editor.IStandaloneCodeEditor | null)?.updateOptions(options)
+    }
+  }
+
   private getBaseOptions() {
     return {
       readOnly: this.disabled,
@@ -186,7 +230,6 @@ export default class Editor extends Vue {
         horizontalScrollbarSize: 8,
         vertical: this.scrollbarStatus,
         verticalScrollbarSize: 8,
-        useShadows: this.useShadows,
         alwaysConsumeMouseWheel: false,
       },
       minimap: {
@@ -195,7 +238,7 @@ export default class Editor extends Vue {
       lightbulb: {
         enabled: false,
       },
-      smoothScrolling: true,
+      ...this.modeOptions,
     }
   }
 

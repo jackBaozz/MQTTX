@@ -901,7 +901,8 @@ export default class MsgPublish extends Vue {
 .msg-publish {
   position: relative;
   background: var(--color-bg-normal);
-  transition: 0.3s height;
+  // No height transition: during a resize drag the height changes every frame, and
+  // a transition makes it lag behind the pointer while re-laying out Monaco.
   border-top: 1px solid var(--color-border-default);
   box-shadow: #00000010 0px -1px 4px;
   z-index: 10;

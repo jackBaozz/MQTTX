@@ -219,3 +219,42 @@ body.night {
     color: var(--color-text-title);
   }
 }
+
+/*
+ * Low-graphics mode (software GPU / no hardware acceleration / remote desktop).
+ * Flagged by Home.vue on <html> as data-low-graphics="true".
+ *
+ * 0.01ms rather than 0s: Vue <transition> and Element UI dialogs/dropdowns wait
+ * for `transitionend` / `animationend` to finish their leave hooks. A truly zero
+ * duration never fires those events, which would leave modal masks stuck on screen.
+ * Animations also stop after one iteration so infinite pulse/shimmer loops end.
+ */
+:root[data-low-graphics='true'] {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/*
+ * Same mode: box-shadow is a per-frame Gaussian blur on the CPU rasterizer, and
+ * the surfaces below are large or repaint on every message. A 1px border keeps
+ * the edges readable in all three themes at a fraction of the cost.
+ */
+:root[data-low-graphics='true'] {
+  .left-payload,
+  .right-payload {
+    box-shadow: none !important;
+    border: 1px solid var(--color-border-default);
+  }
+  // These keep the single edge they already have; only the shadow goes.
+  .msg-publish,
+  .filter-bar,
+  .left-list {
+    box-shadow: none !important;
+  }
+}

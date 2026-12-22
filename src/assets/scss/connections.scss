@@ -10,7 +10,8 @@
   z-index: 1000;
   border-right: 1px solid var(--color-border-default);
   background-color: var(--color-bg-normal);
-  transition: all 0.3s ease-in-out;
+  // The open/close animation is the `.slide-*` transform below; transitioning
+  // every property here would also animate layout during the slide.
 
   .no-data {
     text-align: center;
@@ -36,7 +37,9 @@
 
 .slide-enter-active,
 .slide-leave-active {
-  transition: all 0.3s ease;
+  // Transform only: a compositor-only property, so the slide never re-lays out
+  // the connection list (expensive under software rasterization).
+  transition: transform 0.3s ease;
 }
 .slide-enter {
   transform: translateX(-100%);

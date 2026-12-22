@@ -42,6 +42,7 @@ export default class Home extends Vue {
   @Getter('syncOsTheme') private syncOsTheme!: boolean
   @Getter('connectDatabaseFailMessage') private connectDatabaseFailMessage!: string
   @Getter('enableAgent') private enableAgent!: boolean
+  @Getter('lowGraphicsMode') private lowGraphicsMode!: boolean
   @Action('TOGGLE_THEME') private actionTheme!: (payload: { currentTheme: string }) => void
   @Action('TOGGLE_LANG') private actionLang!: (payload: { currentLang: string }) => void
   private updateActive = false
@@ -77,6 +78,10 @@ export default class Home extends Vue {
   }
 
   private created() {
+    // Lives on <html>, not <body>: setTheme() rewrites body.className wholesale,
+    // so a class there would be dropped on every theme switch.
+    // CSS hooks: `:root[data-low-graphics='true']`.
+    document.documentElement.dataset.lowGraphics = String(this.lowGraphicsMode)
     this.setTheme(this.getterTheme, false)
     this.setLang(this.getterLang, false)
     // Cmd/Ctrl+J must work before the lazily mounted AgentPanel exists.
@@ -118,7 +123,8 @@ export default class Home extends Vue {
     // No backdrop-filter: the child containers cover this bar with opaque
     // backgrounds, so the blur was invisible while still costing a compositing
     // layer over the scrolling message area (expensive without GPU accel).
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    // No transition either: nothing on this bar changes, so it only forced a
+    // transition-ready layer.
     border-bottom: 1px solid var(--color-border-default);
   }
   ::v-deep .rightbar {

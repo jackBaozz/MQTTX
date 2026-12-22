@@ -21,6 +21,7 @@ import version from '@/version'
 import { initialize } from '@electron/remote/main'
 import { initMCPHandlers, cleanupMCPConnections } from './main/ai/mcp/MCPManager'
 import { getEnableHardwareAccelerationSetting } from '@/utils/settings'
+import { lowGraphicsOverride, resolveLowGraphicsMode } from '@/utils/lowGraphics'
 import { decryptAPIKey, encryptAPIKey, migrateAPIKey } from '@/utils/apiKey'
 import { initializeCloud } from './main/cloud'
 import './main/pathReady'
@@ -44,6 +45,31 @@ const getHardwareAccelerationSetting = (): boolean => {
 
 const enableHardwareAccelerationBySetting = getHardwareAccelerationSetting()
 
+/**
+ * Low-graphics mode (see utils/lowGraphics.ts for the rules). `app.getGPUFeatureStatus()`
+ * and `getGPUInfo()` are only accurate after `ready`, so detection runs there and the
+ * renderer reads the result through `get-shared-data` when it boots.
+ *
+ * The value lives on `global` (like `sharedData`) so the IPC handler only depends
+ * on globals and every window — main and newWindow — sees the detected value.
+ * All writes go through `setLowGraphicsMode` so the two can never drift apart.
+ */
+const setLowGraphicsMode = (enabled: boolean): void => {
+  // @ts-ignore - attached at runtime, mirrors global.sharedData
+  global.lowGraphicsMode = enabled
+}
+setLowGraphicsMode(!enableHardwareAccelerationBySetting || lowGraphicsOverride() === true)
+
+const detectLowGraphicsMode = async (): Promise<void> => {
+  const enabled = await resolveLowGraphicsMode({
+    hardwareAccelerationEnabled: enableHardwareAccelerationBySetting,
+    getGPUInfo: () => app.getGPUInfo('basic'),
+    getGPUFeatureStatus: () => app.getGPUFeatureStatus(),
+  })
+  setLowGraphicsMode(enabled)
+  console.log(`[GPU] Low-graphics mode: ${enabled}`)
+}
+
 // Hardware acceleration must be configured before the app is ready, so this
 // setting is read from electron-store instead of the database settings table.
 // Call app.disableHardwareAcceleration() when enableHardwareAcceleration is false
@@ -52,6 +78,12 @@ if (!enableHardwareAccelerationBySetting) {
   console.log('[GPU] Hardware acceleration disabled')
 } else {
   console.log('[GPU] Hardware acceleration enabled')
+}
+// Server/operator escape hatch: drop GPU compositing even when the setting is
+// on (e.g. a VM whose GPU is reported as hardware but is really emulated).
+if (process.env.MQTTX_DISABLE_GPU === '1') {
+  app.commandLine.appendSwitch('disable-gpu-compositing')
+  setLowGraphicsMode(true)
 }
 
 // Keep a global reference of the window object, if you don't, the window will
@@ -63,7 +95,9 @@ let dbReady: Promise<void>
 ipcMain.handle('db-ready', () => dbReady)
 ipcMain.on('get-shared-data', (event) => {
   // @ts-ignore - global.sharedData is attached during database initialization.
-  event.returnValue = { ...global.sharedData }
+  // `lowGraphicsMode` is read from `global` too, so this handler only depends on
+  // globals and every window sees the value detected after `ready`.
+  event.returnValue = { ...global.sharedData, lowGraphicsMode: global.lowGraphicsMode === true }
 })
 
 // Scheme must be registered before the app is ready
@@ -358,6 +392,9 @@ app.on('ready', async () => {
   dbReady = initializeDatabase()
   handleIpcMessages()
   initializeCloud()
+  // GPU detection only needs the app to be ready; run it alongside the Devtools
+  // install so neither delays window creation more than necessary.
+  const gpuDetection = detectLowGraphicsMode()
   // Install Vue Devtools on development mode
   if (isDevelopment && !process.env.IS_TEST) {
     try {
@@ -368,6 +405,7 @@ app.on('ready', async () => {
       console.error('Vue Devtools failed to install:', e)
     }
   }
+  await gpuDetection
   createWindow()
 })
 

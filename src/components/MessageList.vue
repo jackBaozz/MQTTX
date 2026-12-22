@@ -148,6 +148,10 @@ export default class MessageList extends Vue {
   padding: 0 16px;
   overflow-y: scroll;
   overflow-x: hidden;
+  // Fixed-height scroller: strict containment keeps a new message or a scroll from
+  // re-laying out / repainting anything outside this box (the topbar, sidebar,
+  // footer). Requires a definite size, which the inline `height` style provides.
+  contain: strict;
 
   .loading-icon {
     position: absolute;

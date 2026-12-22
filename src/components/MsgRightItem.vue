@@ -164,6 +164,8 @@ export default class MsgRightItem extends Vue {
 .msg-right-item {
   text-align: right;
   @include msg-item;
+  // Same isolation as received bubbles; `paint` is left out so the shadow shows.
+  contain: layout style;
   .right-payload {
     color: var(--color-text-active);
     background: var(--color-text-right_block);
