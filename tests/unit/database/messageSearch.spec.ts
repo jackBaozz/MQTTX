@@ -76,6 +76,54 @@ describe('MessageService subscription and search intersection', () => {
     expect(result.list.map((message) => message.topic)).to.deep.equal(['a/temp/older', 'a/temp/newer'])
   })
 
+  describe('literal search terms', () => {
+    // LIKE treats % and _ as wildcards; a search must match them literally.
+    const wildcardPayloads = ['battery 100%', 'battery 100x', 'status a_b', 'status axb', 'path a\\b', 'plain']
+    beforeEach(async () => {
+      await repository.clear()
+      await repository.save(
+        wildcardPayloads.map((payload, i) => ({
+          id: `w${i}`,
+          connectionId: 'wild',
+          topic: 'w/topic',
+          payload,
+          createAt: `2026-01-01 00:00:0${i}:000`,
+          out: false,
+        })),
+      )
+    })
+
+    const search = async (payload: string, method: 'get' | 'loadMore' = 'get') => {
+      const options = { searchParams: { topic: '', payload } }
+      if (method === 'get') return (await service.get('wild', options)).list.map((m) => m.payload).sort()
+      const first = await service.get('wild', { limit: 1 })
+      return (
+        await service.loadMore('wild', first.list[0].createAt, 'before', { ...options, cursorId: first.list[0].id })
+      ).list
+        .map((m) => m.payload)
+        .sort()
+    }
+
+    it('does not treat % as a wildcard', async () => {
+      expect(await search('100%')).to.deep.equal(['battery 100%'])
+      expect(await search('100%', 'loadMore')).to.deep.equal(['battery 100%'])
+    })
+
+    it('does not treat _ as a single-character wildcard', async () => {
+      expect(await search('a_b')).to.deep.equal(['status a_b'])
+      expect(await search('a_b', 'loadMore')).to.deep.equal(['status a_b'])
+    })
+
+    it('matches a term that itself contains the escape character', async () => {
+      expect(await search('a\\b')).to.deep.equal(['path a\\b'])
+    })
+
+    it('still finds plain terms', async () => {
+      expect(await search('plain')).to.deep.equal(['plain'])
+      expect(await search('battery')).to.deep.equal(['battery 100%', 'battery 100x'])
+    })
+  })
+
   it('still permits a topic search without a subscription filter', async () => {
     const result = await service.get('connection', { searchParams: { topic: 'temp' }, limit: 10 })
     expect(result.list.map((message) => message.topic)).to.include('b/temp')

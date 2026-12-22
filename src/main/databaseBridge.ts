@@ -1,5 +1,19 @@
 import { ipcMain } from 'electron'
 import useServices from '@/database/useServices'
+import ConnectionService from '@/database/services/ConnectionService'
+import WillService from '@/database/services/WillService'
+import SettingService from '@/database/services/SettingService'
+import CollectionService from '@/database/services/CollectionService'
+import SubscriptionService from '@/database/services/SubscriptionService'
+import HistoryMessageHeaderService from '@/database/services/HistoryMessageHeaderService'
+import HistoryMessagePayloadService from '@/database/services/HistoryMessagePayloaderService'
+import MessageService from '@/database/services/MessageService'
+import ScriptService from '@/database/services/ScriptService'
+import AgentMessageService from '@/database/services/AgentMessageService'
+import AgentConversationService from '@/database/services/AgentConversationService'
+import TopicNodeService from '@/database/services/TopicNodeService'
+import DashboardService from '@/database/services/DashboardService'
+import WidgetService from '@/database/services/WidgetService'
 
 /**
  * Database bridge. The main process is the only one holding a TypeORM connection
@@ -27,8 +41,8 @@ const CALLBACK_POSITIONS: Partial<Record<ServiceName, Record<string, number>>> =
   connectionService: { import: 1 },
 }
 
-const isCallbackToken = (value: unknown): value is { [CALLBACK_TOKEN]: true } =>
-  typeof value === 'object' && value !== null && CALLBACK_TOKEN in value
+const isCallbackToken = (value: unknown): value is { [CALLBACK_TOKEN]: number } =>
+  typeof value === 'object' && value !== null && typeof (value as Record<string, unknown>)[CALLBACK_TOKEN] === 'number'
 
 type Services = ReturnType<typeof useServices>
 type ServiceName = keyof Services
@@ -58,15 +72,34 @@ const BLOCKED_METHODS: Partial<Record<ServiceName, readonly string[]>> = {
  * so a method added to a service later is not exposed to windows until it is
  * reachable through `useServices()` and not private.
  */
+/**
+ * Built from the service *classes*, not instances: the prototype already carries
+ * the method names, so the allow list can reject a call before any service is
+ * constructed (and before a database connection has to exist).
+ */
 const buildAllowList = (): Map<ServiceName, Set<string>> => {
   const allow = new Map<ServiceName, Set<string>>()
-  const services = useServices()
-  for (const name of Object.keys(services) as ServiceName[]) {
-    const instance = services[name] as unknown as Record<string, unknown>
-    const proto = Object.getPrototypeOf(instance)
+  const classes = {
+    connectionService: ConnectionService,
+    willService: WillService,
+    settingService: SettingService,
+    collectionService: CollectionService,
+    subscriptionService: SubscriptionService,
+    historyMessageHeaderService: HistoryMessageHeaderService,
+    historyMessagePayloadService: HistoryMessagePayloadService,
+    messageService: MessageService,
+    scriptService: ScriptService,
+    agentMessageService: AgentMessageService,
+    agentConversationService: AgentConversationService,
+    topicNodeService: TopicNodeService,
+    dashboardService: DashboardService,
+    widgetService: WidgetService,
+  } as const
+  for (const name of Object.keys(classes) as ServiceName[]) {
+    const proto = classes[name].prototype as unknown as Record<string, unknown>
     const blocked = BLOCKED_METHODS[name] ?? []
     const methods = Object.getOwnPropertyNames(proto).filter(
-      (method) => method !== 'constructor' && !blocked.includes(method) && isFunction(instance[method]),
+      (method) => method !== 'constructor' && !blocked.includes(method) && typeof proto[method] === 'function',
     )
     allow.set(name, new Set(methods))
   }
@@ -74,6 +107,25 @@ const buildAllowList = (): Map<ServiceName, Set<string>> => {
 }
 
 let allowList: Map<ServiceName, Set<string>> | undefined
+
+/**
+ * Methods that run inside a transaction on the one SQLite connection. SQLite
+ * (through TypeORM's shared query runner) cannot run two of them at once, so
+ * calls to the same method are queued rather than allowed to overlap. Windows
+ * cannot coordinate this among themselves; main is the single point that can.
+ */
+const SERIALIZED_METHODS = new Set(['connectionService.import'])
+
+const inFlight = new Map<string, Promise<unknown>>()
+
+/** Runs `task` only after the previous call to the same key has settled. */
+const serialized = <T>(key: string, task: () => Promise<T>): Promise<T> => {
+  const previous = inFlight.get(key) ?? Promise.resolve()
+  const next = previous.catch(() => undefined).then(task)
+  inFlight.set(key, next)
+  next.finally(() => inFlight.get(key) === next && inFlight.delete(key)).catch(() => undefined)
+  return next
+}
 
 /** Installs the `db:call` handler. Register once; a second registration throws. */
 export const registerDatabaseBridge = (): void => {
@@ -88,15 +140,25 @@ export const registerDatabaseBridge = (): void => {
     if (!isFunction(target)) {
       throw new Error(`Unknown database method: ${String(serviceName)}.${method}`)
     }
-    const sender = event.sender
+    // `sender` is the calling window. Guard it: a callback that cannot reach its
+    // window must not turn a successful database operation into a rejection.
+    const sender = event?.sender
+    const notify = (progress: unknown, id: number): void => {
+      try {
+        if (sender && !sender.isDestroyed()) sender.send(PROGRESS_CHANNEL, id, progress)
+      } catch {
+        // The window went away mid-call; the operation itself still completes.
+      }
+    }
     const callbackPosition = CALLBACK_POSITIONS[serviceName as ServiceName]?.[method]
     const callArgs = args.map((arg, index) =>
       index === callbackPosition && isCallbackToken(arg)
-        ? (progress: unknown) => {
-            if (!sender.isDestroyed()) sender.send(PROGRESS_CHANNEL, progress)
-          }
+        ? // Echo the call's own id so overlapping imports each update their own progress.
+          (progress: unknown) => notify(progress, arg[CALLBACK_TOKEN])
         : arg,
     )
-    return target.apply(service, callArgs)
+    const invoke = () => target.apply(service, callArgs) as Promise<unknown>
+    const key = `${String(serviceName)}.${method}`
+    return SERIALIZED_METHODS.has(key) ? serialized(key, invoke) : invoke()
   })
 }

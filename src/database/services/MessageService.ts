@@ -9,6 +9,13 @@ import ConnectionService from './ConnectionService'
 // Keep each query within SQLite's 999 bind-parameter limit.
 const SQLITE_MAX_PARAMETERS = 999
 
+/**
+ * Wraps a search term as a LIKE pattern that matches the term literally.
+ * `%` and `_` are wildcards in LIKE, so without escaping a search for "100%"
+ * also matched "100x" and "a_b" matched "axb". Used with `ESCAPE '\\'`.
+ */
+const containsPattern = (term: string): string => `%${term.replace(/[\\%_]/g, (char) => `\\${char}`)}%`
+
 @Service()
 export default class MessageService {
   constructor(
@@ -173,10 +180,10 @@ export default class MessageService {
     if (options.searchParams) {
       const { topic, payload } = options.searchParams
       if (topic) {
-        query.andWhere('msg.topic LIKE :searchTopic', { searchTopic: `%${topic}%` })
+        query.andWhere(`msg.topic LIKE :searchTopic ESCAPE '\\'`, { searchTopic: containsPattern(topic) })
       }
       if (payload) {
-        query.andWhere('msg.payload LIKE :payload', { payload: `%${payload}%` })
+        query.andWhere(`msg.payload LIKE :payload ESCAPE '\\'`, { payload: containsPattern(payload) })
       }
     }
 
@@ -229,10 +236,10 @@ export default class MessageService {
     if (options.searchParams) {
       const { topic, payload } = options.searchParams
       if (topic) {
-        query.andWhere('msg.topic LIKE :searchTopic', { searchTopic: `%${topic}%` })
+        query.andWhere(`msg.topic LIKE :searchTopic ESCAPE '\\'`, { searchTopic: containsPattern(topic) })
       }
       if (payload) {
-        query.andWhere('msg.payload LIKE :payload', { payload: `%${payload}%` })
+        query.andWhere(`msg.payload LIKE :payload ESCAPE '\\'`, { payload: containsPattern(payload) })
       }
     }
 
