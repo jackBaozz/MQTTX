@@ -21,7 +21,8 @@ import version from '@/version'
 import { initialize } from '@electron/remote/main'
 import { initMCPHandlers, cleanupMCPConnections } from './main/ai/mcp/MCPManager'
 import { getEnableHardwareAccelerationSetting, getLowGraphicsPreferenceSetting } from '@/utils/settings'
-import { effectiveLowGraphicsMode, lowGraphicsOverride, resolveLowGraphicsMode } from '@/utils/lowGraphics'
+import { registerDatabaseBridge } from './main/databaseBridge'
+import { lowGraphicsOverride } from '@/utils/lowGraphics'
 import { decryptAPIKey, encryptAPIKey, migrateAPIKey } from '@/utils/apiKey'
 import { initializeCloud } from './main/cloud'
 import './main/pathReady'
@@ -44,47 +45,46 @@ const getHardwareAccelerationSetting = (): boolean => {
 }
 
 const enableHardwareAccelerationBySetting = getHardwareAccelerationSetting()
+const lowGraphicsPreference = getLowGraphicsPreferenceSetting(electronStore)
+// Server/operator escape hatch: drop GPU compositing even when the setting is on.
 const disableGPUByEnv = process.env.MQTTX_DISABLE_GPU === '1'
-
 /**
- * Low-graphics mode (see utils/lowGraphics.ts for the rules). `app.getGPUFeatureStatus()`
- * and `getGPUInfo()` are only accurate after `ready`, so detection runs there and the
- * renderer reads the result through `get-shared-data` when it boots.
+ * Low-graphics mode (see utils/lowGraphics.ts).
  *
- * The value lives on `global` (like `sharedData`) so the IPC handler only depends
- * on globals and every window — main and newWindow — sees the detected value.
- * All writes go through `setLowGraphicsMode` so the two can never drift apart.
+ * Main only knows what is certain: the hardware-acceleration setting and the
+ * command-line / environment overrides. Whether a window ends up on a software
+ * GPU is detected inside the renderer (from the WebGL renderer string, see
+ * detectSoftwareRenderer) and reported back through `setting: lowGraphicsDetected`,
+ * because `app.getGPUFeatureStatus()` in main describes the in-process GPU and
+ * not what the windows render with.
+ *
+ * The effective value lives on `global` (like `sharedData`) so the IPC handler
+ * only depends on globals and every window sees the same value. All writes go
+ * through `setLowGraphicsMode` so the two can never drift apart.
  */
 const setLowGraphicsMode = (enabled: boolean, detected = enabled): void => {
   // Attached at runtime, like global.sharedData. `lowGraphicsMode` is what the app
-  // renders with; `lowGraphicsDetected` is the raw GPU result, so a renderer can
-  // recompute when its preference returns to 'auto'.
+  // renders with; `lowGraphicsDetected` is the renderer-reported GPU result, so a
+  // window can recompute when its preference returns to 'auto'.
   // @ts-ignore - see above
   Object.assign(global, { lowGraphicsMode: enabled, lowGraphicsDetected: detected })
 }
-const lowGraphicsPreference = getLowGraphicsPreferenceSetting(electronStore)
-// A forced preference decides before detection runs (the user chose it explicitly).
 const forcedByPreference = lowGraphicsPreference === 'on' ? true : lowGraphicsPreference === 'off' ? false : undefined
-setLowGraphicsMode(
-  disableGPUByEnv || forcedByPreference || lowGraphicsOverride() === true || !enableHardwareAccelerationBySetting,
-)
+// Before any window reports in: a forced preference or the hardware-acceleration
+// setting decides; otherwise assume a GPU until the renderer says otherwise.
+const forcedLowGraphics = disableGPUByEnv || lowGraphicsOverride() || forcedByPreference
+setLowGraphicsMode(forcedLowGraphics ?? !enableHardwareAccelerationBySetting)
 
-const detectLowGraphicsMode = async (): Promise<void> => {
-  // 1. What the GPU actually is. `undefined` override = pure detection.
-  const detected = await resolveLowGraphicsMode(
-    {
-      hardwareAccelerationEnabled: enableHardwareAccelerationBySetting,
-      getGPUInfo: () => app.getGPUInfo('basic'),
-      getGPUFeatureStatus: () => app.getGPUFeatureStatus(),
-    },
-    undefined,
-  )
-  // 2. What the user asked for. Command line / env beats the saved preference,
-  //    an explicit 'on' / 'off' beats detection, 'auto' follows detection.
-  const forced = disableGPUByEnv || lowGraphicsOverride() || forcedByPreference
-  const enabled = forced ?? effectiveLowGraphicsMode('auto', detected)
-  setLowGraphicsMode(enabled, detected)
-  console.log(`[GPU] Low-graphics mode: ${enabled} (software GPU detected: ${detected})`)
+/** Applies a renderer's GPU detection result: the effective value follows it unless forced. */
+const applyDetectedLowGraphics = (detected: boolean): void => {
+  // @ts-ignore - attached at runtime, see setLowGraphicsMode
+  global.lowGraphicsDetected = detected
+  // @ts-ignore - attached at runtime
+  const current = global.lowGraphicsMode as boolean
+  const next = forcedLowGraphics ?? detected
+  if (next === current) return
+  setLowGraphicsMode(next, detected)
+  console.log(`[GPU] Low-graphics mode: ${next} (software GPU detected: ${detected})`)
 }
 
 // Hardware acceleration must be configured before the app is ready, so this
@@ -139,6 +139,8 @@ const { ConnectionInit, ConnectionDestroy } = useConnection()
 let connectionsDestroyed = false
 
 function handleIpcMessages() {
+  // Renderers call the database services through this; main keeps the only connection.
+  registerDatabaseBridge()
   ipcMain.on('setting', (event: Electron.IpcMainEvent, ...args: any[]) => {
     // Broadcast to every window: theme, language and low-graphics are app-wide
     // settings, so all open windows (main + newWindow) must follow together.
@@ -146,8 +148,8 @@ function handleIpcMessages() {
     const [settingType, value, effective] = args
     // 'lowGraphics' carries the preference (for the renderers) and the effective
     // value (for main, which only needs to know whether the mode is on).
-    if (settingType === 'lowGraphics') {
-      setLowGraphicsMode(effective === true)
+    if (settingType === 'lowGraphicsDetected') {
+      applyDetectedLowGraphics(value === true)
     }
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed()) window.webContents.send('setting', ...args)
@@ -432,9 +434,6 @@ app.on('ready', async () => {
   dbReady = initializeDatabase()
   handleIpcMessages()
   initializeCloud()
-  // GPU detection only needs the app to be ready; run it alongside the Devtools
-  // install so neither delays window creation more than necessary.
-  const gpuDetection = detectLowGraphicsMode()
   // Install Vue Devtools on development mode
   if (isDevelopment && !process.env.IS_TEST) {
     try {
@@ -445,7 +444,6 @@ app.on('ready', async () => {
       console.error('Vue Devtools failed to install:', e)
     }
   }
-  await gpuDetection
   createWindow()
 })
 

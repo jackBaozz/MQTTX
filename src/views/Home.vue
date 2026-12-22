@@ -5,7 +5,12 @@
     <!-- Keep the iframe attached: removing it would reload the extension on return. -->
     <Cloud v-if="cloudVisited" v-show="$route.name === 'Cloud'" />
     <RouterView />
-    <Ipc @setTheme="setTheme" @setLang="setLang" @setLowGraphicsPreference="setLowGraphicsPreference" />
+    <Ipc
+      @setTheme="setTheme"
+      @setLang="setLang"
+      @setLowGraphicsPreference="setLowGraphicsPreference"
+      @setLowGraphicsDetected="setLowGraphicsDetected"
+    />
     <Update v-if="updateActive" />
     <!--
       Lazy like `cloudVisited`: mounting on startup would download and parse the
@@ -20,12 +25,13 @@
 import { Component, Vue, Watch } from 'vue-property-decorator'
 import { Getter, Action } from 'vuex-class'
 import { nativeTheme } from '@electron/remote'
+import { ipcRenderer } from 'electron'
 import Ipc from '@/components/Ipc.vue'
 import Leftbar from '@/components/Leftbar.vue'
 import DatabaseError from '@/components/DatabaseError.vue'
 import { isAgentRoute } from '@/utils/ai/agent/agentRoute'
 import type AgentPanel from '@/components/agent/AgentPanel.vue'
-import { normalizeLowGraphicsPreference } from '@/utils/lowGraphics'
+import { detectSoftwareRenderer, normalizeLowGraphicsPreference, readWebGLRenderer } from '@/utils/lowGraphics'
 import type { LowGraphicsPreference } from '@/utils/lowGraphics'
 
 @Component({
@@ -104,7 +110,25 @@ export default class Home extends Vue {
     this.$store.commit('SET_LOW_GRAPHICS_PREFERENCE', normalizeLowGraphicsPreference(preference))
   }
 
+  // Another window's GPU verdict, relayed by main. Commit only; no IPC back.
+  private setLowGraphicsDetected(detected: boolean) {
+    this.$store.commit('SET_LOW_GRAPHICS_DETECTED', detected === true)
+  }
+
+  /**
+   * Detects a software GPU from what this window actually renders with (the WebGL
+   * renderer string) and reports it to main, which decides for every window.
+   * Runs once per window: the renderer does not change while the app is open.
+   */
+  private detectLowGraphics() {
+    const software = detectSoftwareRenderer(readWebGLRenderer)
+    if (software === null) return
+    this.$store.commit('SET_LOW_GRAPHICS_DETECTED', software)
+    ipcRenderer.send('setting', 'lowGraphicsDetected', software)
+  }
+
   private created() {
+    this.detectLowGraphics()
     this.setTheme(this.getterTheme, false)
     this.setLang(this.getterLang, false)
     // Cmd/Ctrl+J must work before the lazily mounted AgentPanel exists.

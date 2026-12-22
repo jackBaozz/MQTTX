@@ -257,12 +257,16 @@ flowchart LR
   - 最小化窗口时高流量收消息不丢包、不断连，但渲染进程 CPU 占比大幅下降；恢复窗口时立刻呈现最新消息。
 - **预估**：0.5~1 天（前置可见性暂停方案）
 
-#### - [ ] V2-T10 DB 与 MQTT 移入 `utilityProcess`（承接 V1 `T19` / `T20`，利用服务器多核）
+#### - [x] V2-T10 DB 与 MQTT 移入 `utilityProcess`（承接 V1 `T19` / `T20`，利用服务器多核）
 
 - **说明**：服务器硬件的典型特点是**“单核主频不如个人电脑，但 CPU 核数充裕（8~64 核）”**。目前 SQLite 写事务、MQTT 编解码、GZIP 解压、Vue 渲染全挤在单核渲染主线程，无法发挥服务器多核优势。
 - **改动**：按 [performance-optimization.md](./performance-optimization.md) 中 `T19`（TypeORM + SQLite 迁入 Electron `utilityProcess`）与 `T20`（MQTT client 与解码管线迁出渲染进程）分阶段推进，使「UI 软件光栅化」「MQTT 编解码」「SQLite 事务」分布在 3 个独立进程/CPU 核上并行运行。
 - **验收标准**：10 万+ 消息库 + 高频流量下，低主频无 GPU 服务器 UI 交互依然无长任务阻塞。
-- **预估**：2~3 周（与 V1 `T19` / `T20` 合并排期）
+- **落地记录**：
+- ✅ **阶段一（已完成）**：主进程成为唯一的 TypeORM 连接持有者。渲染进程的 `useServices()` 改为返回 IPC 代理（`db:call`），**所有调用点零改动**；渲染进程不再 `ConnectionInit`，消除了「主进程 + 每个窗口各开一个 SQLite 连接抢同一个文件」的问题。主进程内部调用（导出、更新检查）保持直连。IPC 往返实测约 0.7ms/次。
+- ⏳ **阶段二（未做）**：MQTT client 与解码管线移出渲染进程（对应 V1 `T20`）。它依赖 `connectionBridge` 与页面组件的耦合，需要单独一轮。
+
+**预估**：2~3 周（与 V1 `T19` / `T20` 合并排期）
 
 ---
 

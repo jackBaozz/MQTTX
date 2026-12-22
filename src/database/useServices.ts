@@ -14,7 +14,34 @@ import TopicNodeService from './services/TopicNodeService'
 import DashboardService from './services/DashboardService'
 import WidgetService from './services/WidgetService'
 
-export default function useServices() {
+type Services = {
+  connectionService: ConnectionService
+  willService: WillService
+  settingService: SettingService
+  collectionService: CollectionService
+  subscriptionService: SubscriptionService
+  historyMessageHeaderService: HistoryMessageHeaderService
+  historyMessagePayloadService: HistoryMessagePayloadService
+  messageService: MessageService
+  scriptService: ScriptService
+  agentMessageService: AgentMessageService
+  agentConversationService: AgentConversationService
+  topicNodeService: TopicNodeService
+  dashboardService: DashboardService
+  widgetService: WidgetService
+}
+
+export default function useServices(): Services {
+  // Renderers reach the services through the main process (the only one with a
+  // TypeORM connection); see main/databaseBridge.ts. Main-process callers (export,
+  // update check) and the unit-test runtime (where process.type is undefined)
+  // keep using the instances directly.
+  if (process.type === 'renderer') {
+    // Required lazily so the main-process bundle never runs the renderer module
+    // (it touches `ipcRenderer`, which does not exist there).
+    const { createServiceProxy } = require('./rendererServices') as typeof import('./rendererServices')
+    return createRendererServices(createServiceProxy)
+  }
   const connectionService = Container.get(ConnectionService)
   const willService = Container.get(WillService)
   const settingService = Container.get(SettingService)
@@ -46,4 +73,28 @@ export default function useServices() {
     dashboardService,
     widgetService,
   }
+}
+
+/** One proxy per service, built once: the proxies are lazy and hold no state. */
+let rendererServices: Services | undefined
+const createRendererServices = (
+  createServiceProxy: typeof import('./rendererServices').createServiceProxy,
+): Services => {
+  rendererServices ??= {
+    connectionService: createServiceProxy<ConnectionService>('connectionService'),
+    willService: createServiceProxy<WillService>('willService'),
+    settingService: createServiceProxy<SettingService>('settingService'),
+    collectionService: createServiceProxy<CollectionService>('collectionService'),
+    subscriptionService: createServiceProxy<SubscriptionService>('subscriptionService'),
+    historyMessageHeaderService: createServiceProxy<HistoryMessageHeaderService>('historyMessageHeaderService'),
+    historyMessagePayloadService: createServiceProxy<HistoryMessagePayloadService>('historyMessagePayloadService'),
+    messageService: createServiceProxy<MessageService>('messageService'),
+    scriptService: createServiceProxy<ScriptService>('scriptService'),
+    agentMessageService: createServiceProxy<AgentMessageService>('agentMessageService'),
+    agentConversationService: createServiceProxy<AgentConversationService>('agentConversationService'),
+    topicNodeService: createServiceProxy<TopicNodeService>('topicNodeService'),
+    dashboardService: createServiceProxy<DashboardService>('dashboardService'),
+    widgetService: createServiceProxy<WidgetService>('widgetService'),
+  }
+  return rendererServices
 }

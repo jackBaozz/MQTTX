@@ -9,7 +9,7 @@ const source = ts.transpileModule(readFileSync(resolve('src/main.ts'), 'utf8'), 
 }).outputText
 
 describe('renderer database readiness', () => {
-  it('waits for main before opening SQLite or importing settings consumers', async () => {
+  it('waits for main before importing settings consumers, without opening its own database', async () => {
     let releaseMain!: () => void
     let releaseRenderer!: () => void
     const mainReady = new Promise<void>((resolve) => (releaseMain = resolve))
@@ -36,12 +36,11 @@ describe('renderer database readiness', () => {
           },
         },
       },
-      './database/useConnection': () => ({
-        ConnectionInit() {
-          events.push('renderer-db')
-          return rendererReady
-        },
-      }),
+      // Imported only if the renderer still tried to open its own connection.
+      './database/useConnection': () => {
+        events.push('renderer-db')
+        return { ConnectionInit: () => rendererReady }
+      },
       './store': { default: { state: { app: { currentLang: 'en' } }, dispatch: async () => {} } },
       './utils/logger': { getOrCreateLogDir: () => '/logs' },
       './plugins/logPlugin/logConfig.json': { appenders: { fileOutput: {} } },
@@ -59,10 +58,9 @@ describe('renderer database readiness', () => {
     })
     expect(events).to.deep.equal([])
     releaseMain()
-    await Promise.resolve()
-    expect(events).to.deep.equal(['renderer-db'])
-    releaseRenderer()
     await mounting
-    expect(events).to.include.members(['./store', './router', './App.vue', './plugins/logPlugin', 'mount'])
+    // The renderer never touches the ORM: settings consumers load straight after
+    // main reports the database ready, and the services are reached over IPC.
+    expect(events).to.deep.equal(['./store', './router', './App.vue', './plugins/logPlugin', 'mount'])
   })
 })

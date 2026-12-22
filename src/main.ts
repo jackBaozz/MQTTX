@@ -13,12 +13,10 @@ import Lang from './lang'
 import element from './utils/element'
 import { getOrCreateLogDir } from './utils/logger'
 import logConfig from './plugins/logPlugin/logConfig.json'
-import useConnection, { initOptionModel } from './database/useConnection'
-
-const { ConnectionInit } = useConnection()
-// Init typeORM connection before Vue APP start, after this DI services are available.
+// `db-ready` resolves once main has opened the database and run its migrations.
+// Main keeps the only TypeORM connection; the renderer reaches the services
+// through IPC (see database/rendererServices.ts), so it opens none of its own.
 ipcRenderer.invoke('db-ready').then(async () => {
-  await ConnectionInit({ doMigrations: false, undoMigrations: false } as initOptionModel)
   // Store and route imports read settings, so load them only after main is ready.
   const store = require('./store').default
   const router = require('./router').default

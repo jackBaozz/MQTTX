@@ -51,6 +51,11 @@ export default class Ipc extends Vue {
         // Broadcast from main after another window changed the preference.
         this.$emit('setLowGraphicsPreference', value)
         break
+      case 'lowGraphicsDetected':
+        // Echoed to every window so they share one GPU verdict (the first to
+        // report wins in main; the rest adopt it).
+        this.$emit('setLowGraphicsDetected', value)
+        break
       default:
         return
     }
