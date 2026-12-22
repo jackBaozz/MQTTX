@@ -4,6 +4,7 @@ import {
   isSoftwareRenderer,
   lowGraphicsOverride,
   normalizeLowGraphicsPreference,
+  detectSoftwareRenderer,
   resolveLowGraphicsMode,
 } from '@/utils/lowGraphics'
 
@@ -141,6 +142,49 @@ describe('low-graphics detection', () => {
       expect(effectiveLowGraphicsMode('auto', false)).to.equal(false)
       expect(effectiveLowGraphicsMode('on', false)).to.equal(true)
       expect(effectiveLowGraphicsMode('off', true)).to.equal(false)
+    })
+  })
+  describe('detectSoftwareRenderer (WebGL renderer string)', () => {
+    it('recognises the real GPU string a window reports on a Mac', () => {
+      const renderer = 'ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)'
+      // Regression: main-process getGPUFeatureStatus() says "disabled_software" here
+      // and wrongly flagged GPU-equipped Macs for the reduced mode.
+      expect(detectSoftwareRenderer(() => renderer)).to.equal(false)
+    })
+
+    it('recognises common hardware strings on other platforms', () => {
+      for (const renderer of [
+        'ANGLE (NVIDIA, NVIDIA GeForce RTX 4090 Direct3D11 vs_5_0 ps_5_0)',
+        'ANGLE (Intel, Mesa Intel(R) UHD Graphics 630 (CFL GT2), OpenGL 4.6)',
+      ]) {
+        expect(
+          detectSoftwareRenderer(() => renderer),
+          renderer,
+        ).to.equal(false)
+      }
+    })
+
+    it('flags CPU-emulated adapters by name', () => {
+      for (const renderer of [
+        'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)',
+        'ANGLE (Unknown, llvmpipe (LLVM 15.0.7, 256 bits))',
+        'Mesa OffScreen',
+        'Microsoft Basic Render Driver',
+        'VMware SVGA II Adapter',
+        'VirtualBox Graphics Adapter',
+        'QXL virtual GPU',
+        'Cirrus Logic GD 5446',
+      ]) {
+        expect(
+          detectSoftwareRenderer(() => renderer),
+          renderer,
+        ).to.equal(true)
+      }
+    })
+
+    it('returns null instead of guessing when WebGL is unavailable', () => {
+      // E.g. hardware acceleration is off: no context, so no verdict from here.
+      expect(detectSoftwareRenderer(() => null)).to.equal(null)
     })
   })
 })

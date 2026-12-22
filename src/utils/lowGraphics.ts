@@ -8,8 +8,12 @@
  * Electron's GPU APIs (which are only accurate after `ready`).
  */
 
+// CPU-emulated adapters, matched against the WebGL renderer string:
+// SwiftShader (Chromium's fallback), llvmpipe/softpipe (Mesa), "Mesa OffScreen"
+// (Mesa with no display server: cloud hosts and containers), Microsoft Basic
+// Render Driver (Windows Server / no driver), and the VM graphics adapters.
 const SOFTWARE_GPU_PATTERN =
-  /swiftshader|llvmpipe|softpipe|basic render driver|vmware svga|virtualbox|qxl|cirrus|software/i
+  /swiftshader|llvmpipe|softpipe|mesa offscreen|basic render driver|vmware svga|virtualbox|qxl|cirrus|software/i
 
 /** The slice of `app.getGPUInfo('basic')` this check needs (Electron types it as unknown). */
 interface BasicGPUInfo {
@@ -19,6 +23,8 @@ interface BasicGPUInfo {
 export interface GPUFeatureStatusLike {
   gpu_compositing?: string
   rasterization?: string
+  webgl?: string
+  '2d_canvas'?: string
 }
 
 /**
@@ -86,3 +92,40 @@ export const normalizeLowGraphicsPreference = (value: unknown): LowGraphicsPrefe
  */
 export const effectiveLowGraphicsMode = (preference: LowGraphicsPreference, detected: boolean): boolean =>
   preference === 'on' || (preference === 'auto' && detected)
+
+/**
+ * Detects a CPU-emulated GPU from inside a renderer, via the WebGL renderer string.
+ *
+ * `app.getGPUFeatureStatus()` in the main process is not usable for this: on macOS
+ * it reports the in-process GPU (`gpu_compositing: disabled_software`, no GL) while
+ * every window renders through a separate GPU process on Metal, so it flagged
+ * GPU-equipped Macs as software rendering. The WebGL string is what the window
+ * actually renders with, and on a GPU-less server it names the software adapter.
+ *
+ * `null` means "no answer" (WebGL unavailable, or a hardware GPU not in the
+ * software list), in which case the caller falls back to the hardware-acceleration
+ * setting instead of guessing.
+ */
+export const detectSoftwareRenderer = (webglRenderer: () => string | null): boolean | null => {
+  const renderer = webglRenderer()
+  if (renderer === null) return null
+  return SOFTWARE_GPU_PATTERN.test(renderer)
+}
+
+/** Reads the renderer string of a fresh WebGL context in the current window. */
+export const readWebGLRenderer = (): string | null => {
+  try {
+    const canvas = document.createElement('canvas')
+    const gl = (canvas.getContext('webgl') || canvas.getContext('experimental-webgl')) as WebGLRenderingContext | null
+    if (!gl) return null
+    const info = gl.getExtension('WEBGL_debug_renderer_info')
+    const renderer = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)
+    // Free the context right away; it is only needed for this one string.
+    gl.getExtension('WEBGL_lose_context')?.loseContext()
+    return typeof renderer === 'string' ? renderer : null
+  } catch {
+    return null
+  }
+}
+
+/** User-facing preference from the settings page. `auto` follows the GPU detection. */
