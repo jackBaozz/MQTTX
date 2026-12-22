@@ -1,5 +1,11 @@
 import { expect } from 'chai'
-import { isSoftwareRenderer, lowGraphicsOverride, resolveLowGraphicsMode } from '@/utils/lowGraphics'
+import {
+  effectiveLowGraphicsMode,
+  isSoftwareRenderer,
+  lowGraphicsOverride,
+  normalizeLowGraphicsPreference,
+  resolveLowGraphicsMode,
+} from '@/utils/lowGraphics'
 
 const hardwareStatus = { gpu_compositing: 'enabled', rasterization: 'enabled' }
 const hardwareGPU = { gpuDevice: [{ vendorString: 'Apple', deviceString: 'Apple M2' }] }
@@ -119,6 +125,22 @@ describe('low-graphics detection', () => {
       const software = detectors({ gpuDevice: [{ deviceString: 'llvmpipe' }] })
       expect(await resolveLowGraphicsMode(software, false)).to.equal(false)
       expect(await resolveLowGraphicsMode(detectors(hardwareGPU), true)).to.equal(true)
+    })
+  })
+
+  describe('low-graphics preference', () => {
+    it('falls back to auto for anything unsaved or unknown', () => {
+      expect(normalizeLowGraphicsPreference(undefined)).to.equal('auto')
+      expect(normalizeLowGraphicsPreference('yes')).to.equal('auto')
+      expect(normalizeLowGraphicsPreference('on')).to.equal('on')
+      expect(normalizeLowGraphicsPreference('off')).to.equal('off')
+    })
+
+    it('auto follows detection while on / off ignore it', () => {
+      expect(effectiveLowGraphicsMode('auto', true)).to.equal(true)
+      expect(effectiveLowGraphicsMode('auto', false)).to.equal(false)
+      expect(effectiveLowGraphicsMode('on', false)).to.equal(true)
+      expect(effectiveLowGraphicsMode('off', true)).to.equal(false)
     })
   })
 })

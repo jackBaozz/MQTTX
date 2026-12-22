@@ -82,3 +82,17 @@ export const attachChartResize = (container: HTMLElement | null, onResize: () =>
     resize.cancel()
   }
 }
+
+/**
+ * Disables every ECharts animation (option-level and series-level) when rendering
+ * runs without a GPU. Each animated frame is a full canvas repaint done on the CPU,
+ * and a tree expand or a live gauge keeps redrawing for the whole duration.
+ * Returns the same object untouched when animations may stay on.
+ */
+export const withoutAnimationWhenLowGraphics = <T extends Record<string, unknown>>(
+  option: T,
+  lowGraphicsMode: boolean,
+): T => {
+  if (!lowGraphicsMode) return option
+  return { ...option, animation: false, animationDuration: 0, animationDurationUpdate: 0 }
+}

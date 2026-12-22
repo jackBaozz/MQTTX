@@ -252,27 +252,40 @@ export default class About extends Vue {
   -webkit-mask-image: radial-gradient(ellipse at center, black 0%, transparent 70%);
 }
 
+/*
+ * The orbs are a flat color blurred by 100px, i.e. a soft falloff from the center
+ * out to ~100px past the edge. A radial gradient draws exactly that falloff without
+ * a Gaussian blur, which the CPU rasterizer recomputes on every animated frame.
+ * Each orb is enlarged by the blur diameter so the fade covers the same area the
+ * blur used to spill into.
+ */
 .gradient-orb {
   position: absolute;
   border-radius: 50%;
-  filter: blur(100px);
   opacity: 0.12;
   animation: float 8s ease-in-out infinite;
 }
 
 .gradient-orb--1 {
-  width: 350px;
-  height: 350px;
-  background: var(--color-main-green);
+  --orb-size: 350px;
+  width: calc(var(--orb-size) + 200px);
+  height: calc(var(--orb-size) + 200px);
+  // Solid across the original disc (175px), fading out over the 100px blur radius.
+  background: radial-gradient(circle, var(--color-main-green) 0, var(--color-main-green) 175px, transparent 275px);
+  // Anchored by top/left: shift back by the blur radius to keep the center in place.
+  margin: -100px 0 0 -100px;
   top: 10%;
   left: 20%;
   animation-delay: 0s;
 }
 
 .gradient-orb--2 {
-  width: 280px;
-  height: 280px;
-  background: var(--color-minor-green);
+  --orb-size: 280px;
+  width: calc(var(--orb-size) + 200px);
+  height: calc(var(--orb-size) + 200px);
+  background: radial-gradient(circle, var(--color-minor-green) 0, var(--color-minor-green) 140px, transparent 240px);
+  // Anchored by bottom/right: the same recentering in the opposite direction.
+  margin: 0 -100px -100px 0;
   bottom: 20%;
   right: 15%;
   animation-delay: -4s;
@@ -373,9 +386,10 @@ export default class About extends Vue {
   position: absolute;
   width: 140px;
   height: 140px;
-  background: radial-gradient(circle, var(--color-main-green) 0%, transparent 70%);
+  // Already a soft falloff; the gradient now reaches the edge so it reads the
+  // same without a 30px blur filter running under the breathe animation.
+  background: radial-gradient(circle, var(--color-main-green) 0%, transparent 100%);
   border-radius: 50%;
-  filter: blur(30px);
   opacity: 0.3;
   animation: breathe 4s ease-in-out infinite;
 }

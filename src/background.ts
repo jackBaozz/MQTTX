@@ -20,8 +20,8 @@ import ORMConfig from './database/database.config'
 import version from '@/version'
 import { initialize } from '@electron/remote/main'
 import { initMCPHandlers, cleanupMCPConnections } from './main/ai/mcp/MCPManager'
-import { getEnableHardwareAccelerationSetting } from '@/utils/settings'
-import { lowGraphicsOverride, resolveLowGraphicsMode } from '@/utils/lowGraphics'
+import { getEnableHardwareAccelerationSetting, getLowGraphicsPreferenceSetting } from '@/utils/settings'
+import { effectiveLowGraphicsMode, lowGraphicsOverride, resolveLowGraphicsMode } from '@/utils/lowGraphics'
 import { decryptAPIKey, encryptAPIKey, migrateAPIKey } from '@/utils/apiKey'
 import { initializeCloud } from './main/cloud'
 import './main/pathReady'
@@ -44,6 +44,7 @@ const getHardwareAccelerationSetting = (): boolean => {
 }
 
 const enableHardwareAccelerationBySetting = getHardwareAccelerationSetting()
+const disableGPUByEnv = process.env.MQTTX_DISABLE_GPU === '1'
 
 /**
  * Low-graphics mode (see utils/lowGraphics.ts for the rules). `app.getGPUFeatureStatus()`
@@ -54,20 +55,36 @@ const enableHardwareAccelerationBySetting = getHardwareAccelerationSetting()
  * on globals and every window — main and newWindow — sees the detected value.
  * All writes go through `setLowGraphicsMode` so the two can never drift apart.
  */
-const setLowGraphicsMode = (enabled: boolean): void => {
-  // @ts-ignore - attached at runtime, mirrors global.sharedData
-  global.lowGraphicsMode = enabled
+const setLowGraphicsMode = (enabled: boolean, detected = enabled): void => {
+  // Attached at runtime, like global.sharedData. `lowGraphicsMode` is what the app
+  // renders with; `lowGraphicsDetected` is the raw GPU result, so a renderer can
+  // recompute when its preference returns to 'auto'.
+  // @ts-ignore - see above
+  Object.assign(global, { lowGraphicsMode: enabled, lowGraphicsDetected: detected })
 }
-setLowGraphicsMode(!enableHardwareAccelerationBySetting || lowGraphicsOverride() === true)
+const lowGraphicsPreference = getLowGraphicsPreferenceSetting(electronStore)
+// A forced preference decides before detection runs (the user chose it explicitly).
+const forcedByPreference = lowGraphicsPreference === 'on' ? true : lowGraphicsPreference === 'off' ? false : undefined
+setLowGraphicsMode(
+  disableGPUByEnv || forcedByPreference || lowGraphicsOverride() === true || !enableHardwareAccelerationBySetting,
+)
 
 const detectLowGraphicsMode = async (): Promise<void> => {
-  const enabled = await resolveLowGraphicsMode({
-    hardwareAccelerationEnabled: enableHardwareAccelerationBySetting,
-    getGPUInfo: () => app.getGPUInfo('basic'),
-    getGPUFeatureStatus: () => app.getGPUFeatureStatus(),
-  })
-  setLowGraphicsMode(enabled)
-  console.log(`[GPU] Low-graphics mode: ${enabled}`)
+  // 1. What the GPU actually is. `undefined` override = pure detection.
+  const detected = await resolveLowGraphicsMode(
+    {
+      hardwareAccelerationEnabled: enableHardwareAccelerationBySetting,
+      getGPUInfo: () => app.getGPUInfo('basic'),
+      getGPUFeatureStatus: () => app.getGPUFeatureStatus(),
+    },
+    undefined,
+  )
+  // 2. What the user asked for. Command line / env beats the saved preference,
+  //    an explicit 'on' / 'off' beats detection, 'auto' follows detection.
+  const forced = disableGPUByEnv || lowGraphicsOverride() || forcedByPreference
+  const enabled = forced ?? effectiveLowGraphicsMode('auto', detected)
+  setLowGraphicsMode(enabled, detected)
+  console.log(`[GPU] Low-graphics mode: ${enabled} (software GPU detected: ${detected})`)
 }
 
 // Hardware acceleration must be configured before the app is ready, so this
@@ -81,9 +98,15 @@ if (!enableHardwareAccelerationBySetting) {
 }
 // Server/operator escape hatch: drop GPU compositing even when the setting is
 // on (e.g. a VM whose GPU is reported as hardware but is really emulated).
-if (process.env.MQTTX_DISABLE_GPU === '1') {
+// Part of the same precedence chain as the other switches, so detection cannot
+// turn it back off.
+if (disableGPUByEnv) {
   app.commandLine.appendSwitch('disable-gpu-compositing')
-  setLowGraphicsMode(true)
+}
+// Linux containers often mount /dev/shm as a tiny tmpfs; Chromium crashes there
+// unless it falls back to /tmp. Opt-in: it slows rendering slightly.
+if (process.env.MQTTX_DISABLE_DEV_SHM_USAGE === '1') {
+  app.commandLine.appendSwitch('disable-dev-shm-usage')
 }
 
 // Keep a global reference of the window object, if you don't, the window will
@@ -95,9 +118,16 @@ let dbReady: Promise<void>
 ipcMain.handle('db-ready', () => dbReady)
 ipcMain.on('get-shared-data', (event) => {
   // @ts-ignore - global.sharedData is attached during database initialization.
-  // `lowGraphicsMode` is read from `global` too, so this handler only depends on
-  // globals and every window sees the value detected after `ready`.
-  event.returnValue = { ...global.sharedData, lowGraphicsMode: global.lowGraphicsMode === true }
+  const shared = global.sharedData
+  // @ts-ignore - attached at runtime by setLowGraphicsMode
+  const { lowGraphicsMode, lowGraphicsDetected } = global
+  // Reading both from `global` keeps this handler dependent on globals only, and
+  // every window (main and newWindow) sees the values detected after `ready`.
+  event.returnValue = {
+    ...shared,
+    lowGraphicsMode: lowGraphicsMode === true,
+    lowGraphicsDetected: lowGraphicsDetected === true,
+  }
 })
 
 // Scheme must be registered before the app is ready
@@ -110,10 +140,20 @@ let connectionsDestroyed = false
 
 function handleIpcMessages() {
   ipcMain.on('setting', (event: Electron.IpcMainEvent, ...args: any[]) => {
-    event.sender.send('setting', ...args)
-    const [settingType, lang] = args
+    // Broadcast to every window: theme, language and low-graphics are app-wide
+    // settings, so all open windows (main + newWindow) must follow together.
+    // Sending to the sender alone is included, so the previous behaviour is kept.
+    const [settingType, value, effective] = args
+    // 'lowGraphics' carries the preference (for the renderers) and the effective
+    // value (for main, which only needs to know whether the mode is on).
+    if (settingType === 'lowGraphics') {
+      setLowGraphicsMode(effective === true)
+    }
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (!window.isDestroyed()) window.webContents.send('setting', ...args)
+    }
     if (settingType === 'lang' && win) {
-      menu = Menu.buildFromTemplate(getMenuTemplate(win, lang))
+      menu = Menu.buildFromTemplate(getMenuTemplate(win, value))
       Menu.setApplicationMenu(menu)
     }
   })

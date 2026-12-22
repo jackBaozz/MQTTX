@@ -8,6 +8,11 @@ import { DEFAULT_MAX_PAYLOAD_DISPLAY_SIZE, normalizeMaxPayloadDisplaySize } from
 import { DEFAULT_AGENT_MAX_STEPS, normalizeAgentMaxSteps } from '@/utils/data'
 import { DEFAULT_AGENT_REASONING, migrateLegacyThinkingModel, normalizeAgentReasoning } from '@/utils/ai/reasoning'
 import type { AgentReasoning } from '@/utils/ai/reasoning'
+import {
+  effectiveLowGraphicsMode,
+  normalizeLowGraphicsPreference,
+  type LowGraphicsPreference,
+} from '@/utils/lowGraphics'
 import { ENABLE_HARDWARE_ACCELERATION_SETTING_KEY, getEnableHardwareAccelerationSetting } from '@/utils/settings'
 
 const Store = require('electron-store')
@@ -50,6 +55,8 @@ const SET_BATCH_PUBLISH_ENABLED = 'SET_BATCH_PUBLISH_ENABLED'
 const SET_BATCH_STORAGE_MODE = 'SET_BATCH_STORAGE_MODE'
 const SET_BATCH_MAX_ITEMS = 'SET_BATCH_MAX_ITEMS'
 const SET_BATCH_MAX_BYTES = 'SET_BATCH_MAX_BYTES'
+const SET_LOW_GRAPHICS_PREFERENCE = 'SET_LOW_GRAPHICS_PREFERENCE'
+const SET_LOW_GRAPHICS_DETECTED = 'SET_LOW_GRAPHICS_DETECTED'
 
 const getShowConnectionList = (): boolean => {
   const _showConnectionList: string | null = localStorage.getItem('showConnectionList')
@@ -99,9 +106,10 @@ const app = {
       electronStore.get('settings.maxPayloadDisplaySize', DEFAULT_MAX_PAYLOAD_DISPLAY_SIZE),
     ),
     enableHardwareAcceleration: getEnableHardwareAcceleration(),
-    // Detected in the main process after `ready`: true when rendering runs on a
-    // software GPU (or hardware acceleration is off), see background.ts.
-    lowGraphicsMode: initialSettings.lowGraphicsMode === true,
+    // What the main process detected at `ready` (software GPU / hardware acceleration off).
+    lowGraphicsDetected: initialSettings.lowGraphicsDetected === true,
+    // User preference: 'auto' follows the detection, 'on' / 'off' force it (no restart).
+    lowGraphicsPreference: normalizeLowGraphicsPreference(electronStore.get('settings.lowGraphicsPreference')),
     agentPermissionMode: electronStore.get('settings.agentPermissionMode', 'ask'),
     agentMaxSteps: normalizeAgentMaxSteps(electronStore.get('settings.agentMaxSteps', DEFAULT_AGENT_MAX_STEPS)),
     agentReasoning: normalizeAgentReasoning(electronStore.get('settings.agentReasoning', DEFAULT_AGENT_REASONING)),
@@ -255,6 +263,12 @@ const app = {
     },
     [SET_BATCH_MAX_ITEMS](state: App, value: number): void {
       state.batchMaxItems = value
+    },
+    [SET_LOW_GRAPHICS_PREFERENCE](state: App, value: LowGraphicsPreference): void {
+      state.lowGraphicsPreference = value
+    },
+    [SET_LOW_GRAPHICS_DETECTED](state: App, value: boolean): void {
+      state.lowGraphicsDetected = value
     },
     [SET_BATCH_MAX_BYTES](state: App, value: number): void {
       state.batchMaxBytes = value
@@ -449,6 +463,18 @@ const app = {
       electronStore.set('settings.batchMaxItems', normalizedValue)
     },
     // eslint-disable-next-line @typescript-eslint/explicit-module-boundary-types
+    [SET_LOW_GRAPHICS_PREFERENCE]({ commit, state }: any, payload: { preference: LowGraphicsPreference }): void {
+      commit(SET_LOW_GRAPHICS_PREFERENCE, payload.preference)
+      electronStore.set('settings.lowGraphicsPreference', payload.preference)
+      // Main stores the effective value for windows opened later, and broadcasts
+      // the *preference* so open windows recompute it against their own detection.
+      ipcRenderer.send(
+        'setting',
+        'lowGraphics',
+        payload.preference,
+        effectiveLowGraphicsMode(payload.preference, state.app.lowGraphicsDetected),
+      )
+    },
     [SET_BATCH_MAX_BYTES]({ commit }: any, payload: App): void {
       const normalizedValue = normalizeBatchMaxBytes(payload.batchMaxBytes)
       if (normalizedValue !== payload.batchMaxBytes) return

@@ -71,3 +71,18 @@ export const resolveLowGraphicsMode = async (
   ])
   return isSoftwareRenderer(gpuInfo, featureStatus)
 }
+
+/** User-facing preference from the settings page. `auto` follows the GPU detection. */
+export type LowGraphicsPreference = 'auto' | 'on' | 'off'
+
+export const normalizeLowGraphicsPreference = (value: unknown): LowGraphicsPreference => {
+  if (value === 'on' || value === 'off') return value
+  return 'auto'
+}
+
+/**
+ * The effective mode: forced on/off wins, otherwise the detected software-GPU result.
+ * `detected` is what the main process reported at startup (and on later changes).
+ */
+export const effectiveLowGraphicsMode = (preference: LowGraphicsPreference, detected: boolean): boolean =>
+  preference === 'on' || (preference === 'auto' && detected)

@@ -7,6 +7,7 @@ import Vue from 'vue'
 import * as data from '@/utils/data'
 import * as reasoning from '@/utils/ai/reasoning'
 import * as settings from '@/utils/settings'
+import * as lowGraphics from '@/utils/lowGraphics'
 
 const ts = __non_webpack_require__(resolve('node_modules/typescript'))
 const compile = (text: string) =>
@@ -70,6 +71,7 @@ describe('shared settings across renderer lifetimes', () => {
       '@/utils/data': data,
       '@/utils/ai/reasoning': reasoning,
       '@/utils/settings': settings,
+      '@/utils/lowGraphics': lowGraphics,
       '@/database/useServices': () => ({
         settingService: { update: async (payload: unknown) => persisted.push(payload) },
       }),
@@ -108,8 +110,10 @@ describe('shared settings across renderer lifetimes', () => {
     expect(remoteReads).to.equal(0)
     expect(first.state.currentTheme).to.equal('light')
     // Without a detected software GPU the renderer initializes in normal (non
-    // low-graphics) mode, and the shared object itself is not mutated by the merge.
-    expect(first.state.lowGraphicsMode).to.equal(false)
+    // low-graphics) mode, the preference follows detection, and the shared object
+    // itself is not mutated by the handler's merge.
+    expect(first.state.lowGraphicsDetected).to.equal(false)
+    expect(first.state.lowGraphicsPreference).to.equal('auto')
     expect(sharedData).to.not.have.property('lowGraphicsMode')
     const commit = (name: string, value: unknown) => first.mutations[name](first.state, value)
     await first.actions.TOGGLE_THEME({ commit }, { currentTheme: 'dark' })

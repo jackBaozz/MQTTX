@@ -5,7 +5,7 @@
     <!-- Keep the iframe attached: removing it would reload the extension on return. -->
     <Cloud v-if="cloudVisited" v-show="$route.name === 'Cloud'" />
     <RouterView />
-    <Ipc @setTheme="setTheme" @setLang="setLang" />
+    <Ipc @setTheme="setTheme" @setLang="setLang" @setLowGraphicsPreference="setLowGraphicsPreference" />
     <Update v-if="updateActive" />
     <!--
       Lazy like `cloudVisited`: mounting on startup would download and parse the
@@ -25,6 +25,8 @@ import Leftbar from '@/components/Leftbar.vue'
 import DatabaseError from '@/components/DatabaseError.vue'
 import { isAgentRoute } from '@/utils/ai/agent/agentRoute'
 import type AgentPanel from '@/components/agent/AgentPanel.vue'
+import { normalizeLowGraphicsPreference } from '@/utils/lowGraphics'
+import type { LowGraphicsPreference } from '@/utils/lowGraphics'
 
 @Component({
   components: {
@@ -45,6 +47,8 @@ export default class Home extends Vue {
   @Getter('lowGraphicsMode') private lowGraphicsMode!: boolean
   @Action('TOGGLE_THEME') private actionTheme!: (payload: { currentTheme: string }) => void
   @Action('TOGGLE_LANG') private actionLang!: (payload: { currentLang: string }) => void
+  @Action('SET_LOW_GRAPHICS_PREFERENCE')
+  private actionSetLowGraphicsPreference!: (payload: { preference: LowGraphicsPreference }) => void
   private updateActive = false
   private cloudVisited = false
   private agentActivated = false
@@ -77,11 +81,30 @@ export default class Home extends Vue {
     if (persist) this.actionLang({ currentLang })
   }
 
-  private created() {
-    // Lives on <html>, not <body>: setTheme() rewrites body.className wholesale,
-    // so a class there would be dropped on every theme switch.
-    // CSS hooks: `:root[data-low-graphics='true']`.
+  /**
+   * Lives on <html>, not <body>: setTheme() rewrites body.className wholesale, so
+   * a class there would be dropped on every theme switch. CSS hooks: the
+   * `:root[data-low-graphics='true']` blocks in base.scss.
+   */
+  private applyLowGraphicsFlag(): void {
     document.documentElement.dataset.lowGraphics = String(this.lowGraphicsMode)
+  }
+
+  // Follows the getter so flipping the setting (this window or another one) takes
+  // effect immediately, without a reload or restart.
+  @Watch('lowGraphicsMode', { immediate: true })
+  private onLowGraphicsModeChanged() {
+    this.applyLowGraphicsFlag()
+  }
+
+  // A preference changed in another window arrives through Ipc.
+  // A preference changed in another window arrives through Ipc. Commit only: the
+  // action also broadcasts to main, which would echo back here and loop forever.
+  private setLowGraphicsPreference(preference: string) {
+    this.$store.commit('SET_LOW_GRAPHICS_PREFERENCE', normalizeLowGraphicsPreference(preference))
+  }
+
+  private created() {
     this.setTheme(this.getterTheme, false)
     this.setLang(this.getterLang, false)
     // Cmd/Ctrl+J must work before the lazily mounted AgentPanel exists.

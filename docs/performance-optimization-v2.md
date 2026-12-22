@@ -198,7 +198,7 @@ flowchart LR
 
 ### P1 全页面一致性与服务器开箱体验
 
-#### - [ ] V2-T05 消除 About 页大半径高斯模糊与各处无限循环动画（对应 G-05）
+#### - [x] V2-T05 消除 About 页大半径高斯模糊与各处无限循环动画（对应 G-05）
 
 - **改动**：
   - [src/views/about/index.vue:255-288](../src/views/about/index.vue)、`:372-380`：
@@ -209,7 +209,7 @@ flowchart LR
   - 暗色主题下打开 About 页、EmptyPage 时，纯 CPU 环境渲染进程 CPU 占用从持续飙高降为 ~0%。
 - **预估**：0.5 天
 
-#### - [ ] V2-T06 ECharts 图表轻量模式禁用动画（对应 G-06）
+#### - [x] V2-T06 ECharts 图表轻量模式禁用动画（对应 G-06）
 
 - **改动**：
   - [src/components/charts/TreeVisual.vue:67-68](../src/components/charts/TreeVisual.vue)、[src/components/charts/Gauge.vue](../src/components/charts/Gauge.vue)、[src/components/charts/LineChartExtent.vue](../src/components/charts/LineChartExtent.vue)：在 `lowGraphicsMode` 下将 ECharts option 的 `animation: false`、`animationDuration: 0`、`animationDurationUpdate: 0`，避免无 GPU 时 Canvas 连续 60fps 补间重绘。
@@ -218,7 +218,7 @@ flowchart LR
   - 无 GPU 环境下展开大型 TopicTree 可视化树、实时刷新 Gauge/TrafficMonitor 折线图时不掉帧。
 - **预估**：0.5 天
 
-#### - [ ] V2-T07 服务器/无 GPU 启动参数加固与“硬件加速 / 精简渲染”设置联动（对应 G-01）
+#### - [x] V2-T07 服务器/无 GPU 启动参数加固与“硬件加速 / 精简渲染”设置联动（对应 G-01）
 
 - **改动**：
   - **命令行/环境变量支持**（方便运维在 Linux/Windows 服务器通过启动脚本一键配置）：支持 `--disable-gpu` / `--low-graphics` 或环境变量 `MQTTX_DISABLE_GPU=1` / `MQTTX_LOW_GRAPHICS=1`，在 [src/background.ts:45-55](../src/background.ts) `app.ready` 前生效。

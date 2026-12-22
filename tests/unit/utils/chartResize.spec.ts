@@ -1,5 +1,5 @@
 import { expect } from 'chai'
-import { attachChartResize, CHART_RESIZE_DEBOUNCE_MS } from '@/utils/chartTheme'
+import { attachChartResize, CHART_RESIZE_DEBOUNCE_MS, withoutAnimationWhenLowGraphics } from '@/utils/chartTheme'
 
 class FakeResizeObserver {
   public static instances: FakeResizeObserver[] = []
@@ -84,5 +84,22 @@ describe('attachChartResize', () => {
     })
 
     expect(() => detach()).to.not.throw()
+  })
+})
+
+describe('withoutAnimationWhenLowGraphics', () => {
+  const option = { animationDuration: 550, series: [{ type: 'tree' }] }
+
+  it('leaves the option untouched when animations may stay on', () => {
+    const result = withoutAnimationWhenLowGraphics(option, false)
+    expect(result).to.equal(option)
+    expect(result).to.not.have.property('animation')
+  })
+
+  it('turns every animation off in low-graphics mode without mutating the input', () => {
+    const result = withoutAnimationWhenLowGraphics(option, true)
+    expect(result).to.include({ animation: false, animationDuration: 0, animationDurationUpdate: 0 })
+    expect(result.series).to.deep.equal(option.series)
+    expect(option.animationDuration).to.equal(550)
   })
 })

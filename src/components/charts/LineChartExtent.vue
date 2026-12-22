@@ -10,7 +10,7 @@ import { TitleComponent, ToolboxComponent, TooltipComponent, GridComponent, Lege
 import { LineChart } from 'echarts/charts'
 import { UniversalTransition } from 'echarts/features'
 import { CanvasRenderer } from 'echarts/renderers'
-import { getChartThemeColors } from '@/utils/chartTheme'
+import { getChartThemeColors, withoutAnimationWhenLowGraphics } from '@/utils/chartTheme'
 
 echarts.use([
   TitleComponent,
@@ -41,6 +41,7 @@ export default class LineChartExtent extends Vue {
   public chartData!: AreaLineSeriesData
 
   @Getter('currentTheme') private theme!: Theme
+  @Getter('lowGraphicsMode') private lowGraphicsMode!: boolean
 
   @Watch('chartData', { deep: true })
   onChartDataChanged(val: any) {
@@ -171,7 +172,7 @@ export default class LineChartExtent extends Vue {
 
   updateChart() {
     if (this.areaLineChart) {
-      const option = this.generateChartOption()
+      const option = withoutAnimationWhenLowGraphics(this.generateChartOption(), this.lowGraphicsMode)
       this.areaLineChart.setOption(option)
     }
   }

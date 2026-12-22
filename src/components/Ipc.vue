@@ -47,6 +47,10 @@ export default class Ipc extends Vue {
       case 'lang':
         this.$emit('setLang', value)
         break
+      case 'lowGraphics':
+        // Broadcast from main after another window changed the preference.
+        this.$emit('setLowGraphicsPreference', value)
+        break
       default:
         return
     }

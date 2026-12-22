@@ -10,6 +10,7 @@ import { TooltipComponent, LegendComponent, DataZoomComponent } from 'echarts/co
 import { TreeChart } from 'echarts/charts'
 import { CanvasRenderer } from 'echarts/renderers'
 import { stringifySubtree } from '@/utils/jsonUtils'
+import { withoutAnimationWhenLowGraphics } from '@/utils/chartTheme'
 
 echarts.use([TooltipComponent, LegendComponent, DataZoomComponent, TreeChart, CanvasRenderer])
 
@@ -28,6 +29,7 @@ export default class TreeVisual extends Vue {
   @Prop({ default: false }) public enableZoom!: boolean
 
   @Getter('currentTheme') private theme!: string
+  @Getter('lowGraphicsMode') private lowGraphicsMode!: boolean
 
   // Leave undefined so vue-class-component excludes the mutable instance from reactive data.
   private chart?: echarts.ECharts
@@ -247,7 +249,7 @@ export default class TreeVisual extends Vue {
 
   public updateChart() {
     if (this.chart) {
-      const option = this.generateChartOption()
+      const option = withoutAnimationWhenLowGraphics(this.generateChartOption(), this.lowGraphicsMode)
       this.chart.setOption(option, true)
 
       // Auto-fit for JSON mode

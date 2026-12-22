@@ -522,6 +522,35 @@
       </el-row>
       <el-divider></el-divider>
 
+      <el-row class="settings-item" type="flex" justify="space-between">
+        <el-col :span="20">
+          <label>{{ $t('settings.lowGraphicsMode') }}</label>
+          <el-tooltip
+            placement="top"
+            :effect="currentTheme !== 'light' ? 'light' : 'dark'"
+            :open-delay="500"
+            :content="$t('settings.lowGraphicsModeDesc')"
+          >
+            <span class="icon-oper" role="button" tabindex="0">
+              <i class="el-icon-warning-outline"></i>
+            </span>
+          </el-tooltip>
+        </el-col>
+        <el-col :span="4">
+          <el-select
+            class="settings-options"
+            :value="lowGraphicsPreference"
+            size="mini"
+            @change="handleLowGraphicsPreferenceChange"
+          >
+            <el-option :label="$t('settings.lowGraphicsAuto')" value="auto"></el-option>
+            <el-option :label="$t('settings.lowGraphicsOn')" value="on"></el-option>
+            <el-option :label="$t('settings.lowGraphicsOff')" value="off"></el-option>
+          </el-select>
+        </el-col>
+      </el-row>
+      <el-divider></el-divider>
+
       <ImportData :visible.sync="showImportData" />
       <ExportData :visible.sync="showExportData" />
       <ClearUpHistoryData :visible.sync="showHistoryData" />
@@ -682,6 +711,7 @@
 
 <script lang="ts">
 import { Component, Vue } from 'vue-property-decorator'
+import type { LowGraphicsPreference } from '@/utils/lowGraphics'
 import { Getter, Action } from 'vuex-class'
 import { ipcRenderer } from 'electron'
 import { app as remoteApp } from '@electron/remote'
@@ -749,6 +779,8 @@ export default class Settings extends Vue {
   @Action('TOGGLE_ENABLE_HARDWARE_ACCELERATION') private actionToggleEnableHardwareAcceleration!: (payload: {
     enableHardwareAcceleration: boolean
   }) => void
+  @Action('SET_LOW_GRAPHICS_PREFERENCE')
+  private actionSetLowGraphicsPreference!: (payload: { preference: LowGraphicsPreference }) => void
 
   @Action('SET_AGENT_PERMISSION_MODE') private actionSetAgentPermissionMode!: (payload: {
     agentPermissionMode: PermissionMode
@@ -786,6 +818,7 @@ export default class Settings extends Vue {
   @Getter('decompressGzip') private decompressGzip!: boolean
   @Getter('maxPayloadDisplaySize') private maxPayloadDisplaySize!: number
   @Getter('enableHardwareAcceleration') private enableHardwareAcceleration!: boolean
+  @Getter('lowGraphicsPreference') private lowGraphicsPreference!: LowGraphicsPreference
   @Getter('batchPublishEnabled') private batchPublishEnabled!: boolean
   @Getter('batchStorageMode') private batchStorageMode!: App['batchStorageMode']
   @Getter('batchMaxItems') private batchMaxItems!: number
@@ -925,6 +958,11 @@ export default class Settings extends Vue {
   private handleEnableHardwareAccelerationChange(value: boolean) {
     this.actionToggleEnableHardwareAcceleration({ enableHardwareAcceleration: value })
     this.promptAppRestart()
+  }
+
+  // Applies immediately (Home.vue mirrors the getter onto <html>), so no restart prompt.
+  private handleLowGraphicsPreferenceChange(value: LowGraphicsPreference) {
+    this.actionSetLowGraphicsPreference({ preference: value })
   }
 
   private handleInputChanged(value: number) {

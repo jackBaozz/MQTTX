@@ -13,7 +13,7 @@ import { TitleComponent, TooltipComponent, GridComponent } from 'echarts/compone
 import { GaugeChart as EChartsGaugeChart } from 'echarts/charts'
 import { UniversalTransition } from 'echarts/features'
 import { CanvasRenderer } from 'echarts/renderers'
-import { attachChartResize, getChartThemeColors } from '@/utils/chartTheme'
+import { attachChartResize, getChartThemeColors, withoutAnimationWhenLowGraphics } from '@/utils/chartTheme'
 
 echarts.use([TitleComponent, TooltipComponent, GridComponent, EChartsGaugeChart, CanvasRenderer, UniversalTransition])
 
@@ -47,6 +47,7 @@ export default class GaugeChart extends Vue {
   private readonly charWidthRatio = 0.56
 
   @Getter('currentTheme') private theme!: Theme
+  @Getter('lowGraphicsMode') private lowGraphicsMode!: boolean
 
   private get hasData(): boolean {
     return this.data.value !== null
@@ -320,7 +321,7 @@ export default class GaugeChart extends Vue {
 
   private updateChart(): void {
     if (this.myChart) {
-      this.myChart.setOption(this.getChartOption(), true)
+      this.myChart.setOption(withoutAnimationWhenLowGraphics(this.getChartOption(), this.lowGraphicsMode), true)
     }
   }
 
