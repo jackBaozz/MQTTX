@@ -447,6 +447,18 @@ const receiveWrites = new WeakMap<Partial<MqttClient>, { flush: Subject<void>; p
 /** Merge window for background unread counters (see renderMessage). */
 const UNREAD_FLUSH_INTERVAL = 250
 
+/** mqtt.js waits for the socket to close without any timeout, so a graceful disconnect gets this long. */
+const DISCONNECT_TIMEOUT = 3000
+
+/** mqtt.js keeps its socket on the untyped `client.stream`; destroying it is the only way to force a close. */
+const destroyClientTransport = (client: Partial<MqttClient> | undefined): void => {
+  if (!client) return
+  const stream = (client as Partial<MqttClient> & { stream?: { destroyed?: boolean; destroy?: () => void } }).stream
+  if (stream && !stream.destroyed && typeof stream.destroy === 'function') {
+    stream.destroy()
+  }
+}
+
 /** Truncate payloads for debug logs: native JSON.stringify plus a 200-char preview. */
 const summarizePayload = (payload: string): string => {
   const quoted = JSON.stringify(payload)
@@ -561,6 +573,9 @@ export default class ConnectionsDetail extends Vue {
   private connectLoading = false
   private connectionView: ConnectionView | null = null
   private disconnectLoding = false
+  private disconnectTimer: number | null = null
+  /** A graceful disconnect that takes longer than this is treated as a dead link (see disconnect). */
+  private disconnectTimeout = DISCONNECT_TIMEOUT
   private searchVisible = false
   private searchLoading = false
 
@@ -1304,15 +1319,43 @@ export default class ConnectionsDetail extends Vue {
     }
     this.stopTimedSend()
     this.disconnectLoding = true
-    this.client.end!(false, () => {
-      tearDownMessagePipeline(this.client)
+    const client = this.client
+    // Captured: the user may switch to another connection before the socket closes
+    const connectionId = this.curConnectionId
+    let settled = false
+    const finish = (timedOut: boolean) => {
+      if (settled) return
+      settled = true
+      if (this.disconnectTimer !== null) {
+        window.clearTimeout(this.disconnectTimer)
+        this.disconnectTimer = null
+      }
+      // mqtt.js waits for a socket `close` that a dead link never delivers, and a second `end(true)`
+      // is a no-op while it is disconnecting, so the transport has to be dropped here.
+      if (timedOut && !client.disconnecting && client.end) {
+        // Only when the graceful call never started: mqtt.js must know the user asked to end,
+        // otherwise its close handler schedules an automatic reconnect.
+        try {
+          client.end(true)
+        } catch (error) {
+          this.$log.error(
+            `Failed to force close ${this.record.name}@${this.record.host}: ${(error as Error).toString()}`,
+          )
+        }
+      }
+      destroyClientTransport(client)
+      tearDownMessagePipeline(client)
       this.disconnectLoding = false
       this.reTryConnectTimes = 0
 
       this.changeActiveConnection({
-        id: this.curConnectionId,
-        client: this.client,
+        id: connectionId,
+        client,
+        connected: false,
       })
+      // The page can be gone (route change) by the time the socket closes: no UI work then
+      const vm = this as unknown as { _isDestroyed?: boolean; _isBeingDestroyed?: boolean }
+      if (vm._isDestroyed || vm._isBeingDestroyed) return
       this.$notify({
         title: this.$tc('connections.disconnected'),
         message: '',
@@ -1324,8 +1367,22 @@ export default class ConnectionsDetail extends Vue {
         this.setShowClientInfo(true)
       }
       this.$emit('reload')
-      this.$log.info(`MQTTX client named ${this.record.name} with client ID ${this.record.clientId} disconnected`)
-    })
+      if (timedOut) {
+        this.$log.warn(
+          `Graceful disconnect for ${this.record.name}@${this.record.host} timed out after ${this.disconnectTimeout}ms, the connection was force closed`,
+        )
+      } else {
+        this.$log.info(`MQTTX client named ${this.record.name} with client ID ${this.record.clientId} disconnected`)
+      }
+    }
+    // Without this the button spins forever when the broker never closes the socket
+    this.disconnectTimer = window.setTimeout(() => finish(true), this.disconnectTimeout)
+    try {
+      client.end!(false, () => finish(false))
+    } catch (error) {
+      this.$log.error(`Failed to disconnect ${this.record.name}@${this.record.host}: ${(error as Error).toString()}`)
+      finish(true)
+    }
   }
 
   // Connect callback
@@ -2654,6 +2711,12 @@ export default class ConnectionsDetail extends Vue {
     if (this.unreadFlushTimer) {
       window.clearTimeout(this.unreadFlushTimer)
       this.unreadFlushTimer = null
+    }
+    if (this.disconnectTimer !== null) {
+      // Leaving the page must not leave a graceful disconnect waiting on a socket that never closes
+      window.clearTimeout(this.disconnectTimer)
+      this.disconnectTimer = null
+      destroyClientTransport(this.client)
     }
     if (this.connectionView) {
       connectionBridge.unregister(this.connectionView)
