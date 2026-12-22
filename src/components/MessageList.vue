@@ -1,7 +1,7 @@
 <template>
   <div
     ref="messageListBox"
-    :class="['message-list', 'messages-display', isScrolling ? 'scrolling' : 'still']"
+    class="message-list messages-display"
     :style="{ height: `${height}px`, marginTop: `${marginTop}px` }"
   >
     <span v-show="showBeforeLoadingIcon" class="loading-icon"><i class="el-icon-loading"></i></span>
@@ -62,8 +62,6 @@ export default class MessageList extends Vue {
     offset: Number.MAX_SAFE_INTEGER,
     mode: 'before',
   }
-  private isScrolling = false
-  private timeout: undefined | number = undefined
   private throttledGetScrollOffset = throttle(this.getScrollOffset, 200)
 
   // Shallow watch: `searchParams` is only ever replaced as a new object on
@@ -108,9 +106,6 @@ export default class MessageList extends Vue {
   }
 
   private getScrollOffset() {
-    this.isScrolling = true
-    window.clearTimeout(this.timeout)
-    this.timeout = undefined
     const { scrollTop, scrollHeight, clientHeight } = this.getScrollBox()
     const scrollBottom = scrollHeight - scrollTop - clientHeight
     if (scrollTop <= SCROLL_OFFSET_MAX_NUM) {
@@ -118,13 +113,6 @@ export default class MessageList extends Vue {
     } else if (scrollBottom <= SCROLL_OFFSET_MAX_NUM) {
       this.scrollOffset = { offset: scrollBottom, mode: 'after' }
       this.$emit('hideNewMsgsTip')
-    }
-    if (this.timeout === undefined) {
-      this.timeout = window.setTimeout(() => {
-        this.isScrolling = false
-        window.clearTimeout(this.timeout)
-        this.timeout = undefined
-      }, 3000)
     }
   }
 
@@ -138,7 +126,6 @@ export default class MessageList extends Vue {
   private beforeDestroy() {
     this.getScrollBox()?.removeEventListener('scroll', this.throttledGetScrollOffset)
     this.throttledGetScrollOffset.cancel()
-    window.clearTimeout(this.timeout)
   }
 }
 </script>

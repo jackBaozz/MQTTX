@@ -220,6 +220,40 @@ describe('Desktop message ingest', () => {
     }
   })
 
+  it('batches rendering sooner in low-graphics mode', async function () {
+    this.timeout(6000)
+    // 13 messages in one window: below the default threshold of 30, so under
+    // normal rendering every one is rendered on its own; in low-graphics mode the
+    // threshold drops to 12 and the batched path takes over.
+    const rendered: number[] = []
+    const context: any = {
+      ...contextFor(),
+      curConnectionId: 'conn0',
+      activeTopic: '',
+      msgType: 'received',
+      lowGraphicsMode: true,
+      renderMessage: (_id: string, msgs: MessageModel | MessageModel[]) => {
+        rendered.push(Array.isArray(msgs) ? msgs.length : 1)
+      },
+    }
+    const client: any = new EventEmitter()
+    try {
+      methods.onMessageArrived.call(context, client, 'conn0')
+      for (let i = 0; i < 13; i++) client.emit('message', 'a', Buffer.from('hello'), {})
+      // Before the rate window closes, messages still render one by one.
+      expect(rendered).to.deep.equal(Array(13).fill(1))
+      rendered.length = 0
+      await new Promise((resolve) => setTimeout(resolve, 1050))
+      for (let i = 0; i < 13; i++) client.emit('message', 'a', Buffer.from('hello'), {})
+      // The rate check flagged the previous window: now they arrive as one batch.
+      expect(rendered).to.deep.equal([])
+      await new Promise((resolve) => setTimeout(resolve, 1050))
+      expect(rendered).to.deep.equal([13])
+    } finally {
+      tearDownMessagePipeline(client)
+    }
+  })
+
   it('skips per-message logging entirely when debug is disabled', async function () {
     this.timeout(6000)
     const info: string[] = []

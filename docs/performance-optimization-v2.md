@@ -232,7 +232,7 @@ flowchart LR
   - 设置页切换「精简视觉效果」无需重启立即生效，跨窗口同步。
 - **预估**：1 天
 
-#### - [ ] V2-T08 远程桌面高帧率滚动与消息列表渲染节流调优（对应 G-03、G-07）
+#### - [x] V2-T08 远程桌面高帧率滚动与消息列表渲染节流调优（对应 G-03、G-07）
 
 - **改动**：
   - [src/views/connections/ConnectionsDetail.vue](../src/views/connections/ConnectionsDetail.vue) & [src/utils/constant.ts](../src/utils/constant.ts)：在 `lowGraphicsMode` 下，可适度收紧高频流量缓冲阈值与刷新周期（例如在软件渲染下将非缓冲阈值 `MESSAGE_RATE_THRESHOLD` 从 30 条/s 降至 10~15 条/s，或对高频连续渲染合并至 rAF / 150ms~300ms 批量刷新），显著减少纯 CPU 重绘次数与远程桌面带宽占用；

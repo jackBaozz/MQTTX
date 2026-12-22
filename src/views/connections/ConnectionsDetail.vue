@@ -436,6 +436,7 @@ import {
   SCROLL_BOTTOM_THRESHOLD,
   SCROLL_HEIGHT_COMPENSATION,
   MESSAGE_RATE_THRESHOLD,
+  LOW_GRAPHICS_MESSAGE_RATE_THRESHOLD,
   MESSAGES_BUFFER_TIME,
   mqttVersionDict,
 } from '@/utils/constant'
@@ -510,6 +511,7 @@ export default class ConnectionsDetail extends Vue {
   @Getter('enableAgent') private enableAgent!: boolean
   @Getter('showConnectionList') private showConnectionList!: boolean
   @Getter('maxPayloadDisplaySize') private maxPayloadDisplaySize!: number
+  @Getter('lowGraphicsMode') private lowGraphicsMode!: boolean
   @Getter('decompressGzip') private decompressGzip!: boolean
   @Getter('batchPublishEnabled') private batchPublishEnabled!: boolean
   @Getter('batchMaxItems') private batchMaxItems!: number
@@ -1824,6 +1826,9 @@ export default class ConnectionsDetail extends Vue {
     const messageBuffer$ = new Subject<MessageModel>()
     const subscriptions = new Subscription()
     let isBufferEnabled = false
+    // Each render costs more without a GPU, so batch rendering kicks in sooner.
+    // Read defensively: tests call this method with a bare context.
+    const rateThreshold = this.lowGraphicsMode ? LOW_GRAPHICS_MESSAGE_RATE_THRESHOLD : MESSAGE_RATE_THRESHOLD
     let receivedCount = 0
     let receivedBytes = 0
     const receivedTopics = new Set<string>()
@@ -1887,7 +1892,7 @@ export default class ConnectionsDetail extends Vue {
         }
         return messages.length
       }),
-      map((rate) => rate > MESSAGE_RATE_THRESHOLD),
+      map((rate) => rate > rateThreshold),
       distinctUntilChanged(),
     )
 
@@ -1896,7 +1901,7 @@ export default class ConnectionsDetail extends Vue {
       rateCheck$.subscribe((shouldEnableBuffer) => {
         isBufferEnabled = shouldEnableBuffer
         if (isBufferEnabled) {
-          this.$log.info(`Message buffer mode enabled (> ${MESSAGE_RATE_THRESHOLD}/s)`)
+          this.$log.info(`Message buffer mode enabled (> ${rateThreshold}/s)`)
         }
       }),
     )

@@ -1,6 +1,10 @@
 // Message rate threshold (messages/second) for enabling buffering
 export const MESSAGE_RATE_THRESHOLD = 30
 
+// Lower threshold under software rendering: each rendered message costs more CPU,
+// so messages are batched sooner instead of being rendered one by one.
+export const LOW_GRAPHICS_MESSAGE_RATE_THRESHOLD = 12
+
 // Threshold in pixels from bottom to determine if scrolled to bottom
 export const SCROLL_BOTTOM_THRESHOLD = 500
 
