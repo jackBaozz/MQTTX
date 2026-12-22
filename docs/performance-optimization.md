@@ -76,14 +76,14 @@ flowchart LR
 
 非缓冲模式（< 30 条/s）及部分缓冲模式下，**每条消息**都要在渲染进程主线程同步执行：
 
-| 操作 | 位置 | 成本与问题 |
-|---|---|---|
-| `printMessageLog` 用 `jsonStringify` 序列化完整 payload 写 `info` 日志 | [src/views/connections/ConnectionsDetail.vue:1635-1659](../src/views/connections/ConnectionsDetail.vue) | `json-bigint` 比原生 `JSON.stringify` 慢 5~20 倍，且 [logConfig.json:19](../src/plugins/logPlugin/logConfig.json) 默认 `fileOutput + consoleOutput` 双输出；512KB payload 直接卡死主线程 |
-| `logSuccessfulPublish` 同样用 `jsonStringify` 写 `info` 日志（定时发送也会高频触发） | [src/views/connections/ConnectionsDetail.vue:2120-2129](../src/views/connections/ConnectionsDetail.vue) | 同上（删除消息 `:940` 也调了 `jsonStringify`） |
-| `meta` 连续多次 `JSON.parse` + `JSON.stringify` | [src/views/connections/ConnectionsDetail.vue:729-753](../src/views/connections/ConnectionsDetail.vue)、`:1604-1617` | 单条消息构建 `meta` 最多反复 parse + stringify **5 次**，`printMessageLog:1638` 又 parse 1 次 |
-| `time.getNowDate()` 每次走 `moment().format()` | [src/utils/time.ts:13](../src/utils/time.ts)（调用点 `:1519`、`:1597`、`:2094`） | 每条消息构造一次 moment 实例格式化毫秒字符串 `YYYY-MM-DD HH:mm:ss:SSS` |
-| `isScrollBottom()` 读 `scrollHeight` 强制 reflow | [src/views/connections/ConnectionsDetail.vue:1670-1681](../src/views/connections/ConnectionsDetail.vue)、`:1715`、`:323` | (1) `renderMessage` 在判断 `id !== curConnectionId` **之前**调用，后台连接收消息也会触发当前页 reflow；(2) `scrollToBottom()` 把 `messageScroll.request()` 包在 `$nextTick` 里，同 tick 多消息仍重复读 DOM；(3) `:323` 绑定未节流的 `@scroll.native.passive="isScrollBottom"` 与 `MessageList` 重复 |
-| `zlib.gunzipSync` / schema / function 解码管线 | [src/views/connections/ConnectionsDetail.vue:1504-1620](../src/views/connections/ConnectionsDetail.vue)、[src/utils/gzip.ts:5](../src/utils/gzip.ts) | 同步执行且即便进入 buffer 模式仍逐条阻塞 UI 线程 |
+| 操作                                                                                 | 位置                                                                                                                                                 | 成本与问题                                                                                                                                                                                                                                                                                          |
+| ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `printMessageLog` 用 `jsonStringify` 序列化完整 payload 写 `info` 日志               | [src/views/connections/ConnectionsDetail.vue:1635-1659](../src/views/connections/ConnectionsDetail.vue)                                              | `json-bigint` 比原生 `JSON.stringify` 慢 5~20 倍，且 [logConfig.json:19](../src/plugins/logPlugin/logConfig.json) 默认 `fileOutput + consoleOutput` 双输出；512KB payload 直接卡死主线程                                                                                                            |
+| `logSuccessfulPublish` 同样用 `jsonStringify` 写 `info` 日志（定时发送也会高频触发） | [src/views/connections/ConnectionsDetail.vue:2120-2129](../src/views/connections/ConnectionsDetail.vue)                                              | 同上（删除消息 `:940` 也调了 `jsonStringify`）                                                                                                                                                                                                                                                      |
+| `meta` 连续多次 `JSON.parse` + `JSON.stringify`                                      | [src/views/connections/ConnectionsDetail.vue:729-753](../src/views/connections/ConnectionsDetail.vue)、`:1604-1617`                                  | 单条消息构建 `meta` 最多反复 parse + stringify **5 次**，`printMessageLog:1638` 又 parse 1 次                                                                                                                                                                                                       |
+| `time.getNowDate()` 每次走 `moment().format()`                                       | [src/utils/time.ts:13](../src/utils/time.ts)（调用点 `:1519`、`:1597`、`:2094`）                                                                     | 每条消息构造一次 moment 实例格式化毫秒字符串 `YYYY-MM-DD HH:mm:ss:SSS`                                                                                                                                                                                                                              |
+| `isScrollBottom()` 读 `scrollHeight` 强制 reflow                                     | [src/views/connections/ConnectionsDetail.vue:1670-1681](../src/views/connections/ConnectionsDetail.vue)、`:1715`、`:323`                             | (1) `renderMessage` 在判断 `id !== curConnectionId` **之前**调用，后台连接收消息也会触发当前页 reflow；(2) `scrollToBottom()` 把 `messageScroll.request()` 包在 `$nextTick` 里，同 tick 多消息仍重复读 DOM；(3) `:323` 绑定未节流的 `@scroll.native.passive="isScrollBottom"` 与 `MessageList` 重复 |
+| `zlib.gunzipSync` / schema / function 解码管线                                       | [src/views/connections/ConnectionsDetail.vue:1504-1620](../src/views/connections/ConnectionsDetail.vue)、[src/utils/gzip.ts:5](../src/utils/gzip.ts) | 同步执行且即便进入 buffer 模式仍逐条阻塞 UI 线程                                                                                                                                                                                                                                                    |
 
 - **放大器注意**：默认日志级别为 `info`（实际由数据库表 [src/database/models/SettingEntity.ts:50](../src/database/models/SettingEntity.ts) 与 [src/database/migration/1704941582350-logLevel.ts:23](../src/database/migration/1704941582350-logLevel.ts) 的 `DEFAULT 'info'` 决定，而非仅 `app.ts:92`），导致上述逐条 payload 日志在生产环境全部生效。
 
@@ -155,7 +155,7 @@ flowchart LR
   - 6 种语言 i18n 字典 + Element locale 启动时全量加载（[src/lang/index.ts](../src/lang/index.ts)）；
   - `babel.config.js:12-34` 静态打包了 22 种 Prism 语言；
   - `src/utils/ai/agent/tools/logs.ts:58` 同步 `fs.readFileSync` 读整个日志文件。
-  - *(注：MCP SDK 仅在主进程，`vm2` 已 external，`echarts` 已模块化裁剪，渲染端 `xlsx` 已动态 import，无需重复排查)*。
+  - _(注：MCP SDK 仅在主进程，`vm2` 已 external，`echarts` 已模块化裁剪，渲染端 `xlsx` 已动态 import，无需重复排查)_。
 
 ### 🟠 P-12 连接列表、表单校验与杂项渲染开销
 
@@ -175,6 +175,7 @@ flowchart LR
 ## 3. 任务清单（可勾选跟踪）
 
 优先级说明：
+
 - **P0 快赢**（2~3 天，不动进程架构，预计消除 70%+ 用户直接感知的交互与消息卡顿）；
 - **P1 精细化与专项修复**（约 1~1.5 周，覆盖启动速度、大消息、日志页、Viewer 双写与批量 DB）；
 - **P2 进程架构级**（彻底将 DB / MQTT 移出渲染主线程）；
@@ -475,6 +476,14 @@ flowchart LR
   - 结论：「MQTT 编解码挤占渲染线程」这一前提在数据上不成立。真正的瓶颈在渲染（见 V2），不在协议处理。
   - 而迁移成本极高：MQTT client 被渲染进程里 **10 个文件**直接持有，与 UI 深度耦合（`ConnectionsDetail` 的收发管线、Agent 的 `connectionBridge` 实时 client、Vuex 中的 client 引用），需要重新设计跨进程事件流。
   - **不到 1% 的 CPU 收益换一次高耦合重构，是负收益**，不做。
+  - **补充测量（2026-12-22，评估 T10 阶段二时）**——三种进程化路径全部否定：
+    | 路径 | 实测 | 结论 |
+    |---|---|---|
+    | 只搬 client，`message` 事件逐条 IPC 转发给渲染进程 | 跨进程 **38 µs/条**（小消息）~ 55 µs/条（16KB），含 drain 等待 | 比进程内解析（3.1 µs）**慢 12 倍** |
+    | 整条收发管线搬主进程，按批转发 | 40 条/批时 18 µs/条；**非缓冲模式逐条时 687 µs/批** | 用户最常处于的低流量场景下**慢约 200 倍**，除非同时把非缓冲模式也改为 rAF 合并 |
+    | 把 `MqttClient` 对象直接暴露给渲染进程 | 含 `EventEmitter`/`TLSSocket`/`Buffer` 流，**不可结构化克隆** | 物理上不存在 |
+  - 另有一个独立于性能的时序回归风险：现在 `renderMessage` 在收到消息的同一 tick 读 `isScrollBottom()` 决定是否自动滚动；经主进程转发后该判断晚一拍，用户已开始上滚时窗口仍可能自动滚到底。
+  - **进程化真正的价值不在 CPU，而在连接生命周期与窗口解耦**（去掉 `bindMessagePipeline` 那套保活逻辑、多窗口共享连接）。若要为此做，应作为独立架构议题、配合「非缓冲模式 rAF 合并」与「滚动判断前移到主进程」一并设计，而不是作为性能优化推进。
 
 #### - [~] T21 AI Agent 执行引擎隔离至主进程/独立进程（可选，依赖 T19/T20 或工具 RPC 桥）
 
@@ -542,6 +551,7 @@ gantt
 ```
 
 **如果只做四件事（最小投入最大体感）**：
+
 1. **T01（搜索解耦）**——消除“搜东西打字卡死”；
 2. **T02（日志降级 + 守卫）**——消除“有大消息/流量时持续掉帧”；
 3. **T04 + T05（WAL + 索引补齐 + 免重复聚合）**——消除“切 Tab / 过滤 / 翻历史顿一下”；
@@ -553,16 +563,16 @@ gantt
 
 ## 5. 统一验证方法
 
-| 验证项 | 命令 / 方法 |
-|---|---|
-| 类型检查 | `yarn typecheck` |
-| Lint | `yarn lint:check` |
-| 单元测试 | `yarn test:unit` |
-| 构建冒烟 | `yarn build`（配合 `--report` 观察 chunk 体积） |
-| SQL 行为 | `yarn electron:serve:sql_debug` + `messageIndexes.spec.ts` 断言 `EXPLAIN QUERY PLAN` |
-| 交互帧率 | DevTools Performance 录制：搜索输入 / 高频收消息 / 切换连接 / 滚动历史 / 打开日志页五个场景，对比 longtask 数量与 FPS |
-| 内存与泄漏 | DevTools Memory 堆快照：反复切换 Editor 格式/禁用态、拖拽连接树，确认无 TextModel 与 IPC 监听泄漏 |
-| 数据兼容 | 用旧版本产生的 `MQTTX.db` 启动新版本，验证 WAL 切换、索引迁移、消息分页、重建数据库及备份导入导出全部正常 |
+| 验证项     | 命令 / 方法                                                                                                           |
+| ---------- | --------------------------------------------------------------------------------------------------------------------- |
+| 类型检查   | `yarn typecheck`                                                                                                      |
+| Lint       | `yarn lint:check`                                                                                                     |
+| 单元测试   | `yarn test:unit`                                                                                                      |
+| 构建冒烟   | `yarn build`（配合 `--report` 观察 chunk 体积）                                                                       |
+| SQL 行为   | `yarn electron:serve:sql_debug` + `messageIndexes.spec.ts` 断言 `EXPLAIN QUERY PLAN`                                  |
+| 交互帧率   | DevTools Performance 录制：搜索输入 / 高频收消息 / 切换连接 / 滚动历史 / 打开日志页五个场景，对比 longtask 数量与 FPS |
+| 内存与泄漏 | DevTools Memory 堆快照：反复切换 Editor 格式/禁用态、拖拽连接树，确认无 TextModel 与 IPC 监听泄漏                     |
+| 数据兼容   | 用旧版本产生的 `MQTTX.db` 启动新版本，验证 WAL 切换、索引迁移、消息分页、重建数据库及备份导入导出全部正常             |
 
 ---
 
