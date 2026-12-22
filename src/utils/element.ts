@@ -2,6 +2,8 @@
 import '@/assets/scss/element/element-variables.scss'
 import '@/assets/scss/element/element-reset.scss'
 import CollapseTransition from 'element-ui/lib/transitions/collapse-transition'
+import Message from 'element-ui/lib/message'
+import Notification from 'element-ui/lib/notification'
 import _Vue from 'vue'
 import { withDefaultToastDuration } from '@/utils/toast'
 
@@ -74,8 +76,6 @@ import {
   // Footer,
   Loading,
   MessageBox,
-  Message,
-  Notification,
   Divider,
 } from 'element-ui'
 
