@@ -1511,6 +1511,8 @@ export default class ConnectionsDetail extends Vue {
   // Background-connection unread counts, merged before hitting the store so a
   // busy connection does not re-render the sidebar per message.
   private unreadPending = new Map<string, number>()
+  // Set while hidden; the message list is refreshed once the window is shown.
+  private reloadOnVisible = false
   private unreadFlushTimer: number | null = null
 
   private scrollToBottom() {
@@ -1789,7 +1791,6 @@ export default class ConnectionsDetail extends Vue {
         }
         return
       }
-      const isScrollBottom = this.isScrollBottom()
 
       // Increment total message count
       const totalCountIncrement = (count: number) => (this.recordMsgs.total += count)
@@ -1804,6 +1805,16 @@ export default class ConnectionsDetail extends Vue {
       const publishedTotalIncrement = (count: number) => (this.recordMsgs.publishedTotal += count)
       const publishedMsgs = msgs.filter((msg: MessageModel) => msg.out)
       publishedTotalIncrement(publishedMsgs.length)
+
+      // Hidden window (minimized / another tab in front): keep the counters above
+      // exact but skip the DOM work. Messages are still received and persisted by
+      // the pipeline, so the list is simply reloaded from the database when the
+      // window becomes visible again (see the visibilitychange listener in mounted).
+      if (document.hidden) {
+        this.reloadOnVisible = true
+        return
+      }
+      const isScrollBottom = this.isScrollBottom()
 
       // Check scroll position and handle new message notifications
       const newMsgsCountIncrement = (count: number) => (this.newMsgsCount += count)
@@ -2601,6 +2612,13 @@ export default class ConnectionsDetail extends Vue {
     }
   }
 
+  /** Catches the message list up after the window was hidden while messages kept arriving. */
+  private handleVisibilityChange() {
+    if (document.hidden || !this.reloadOnVisible) return
+    this.reloadOnVisible = false
+    this.loadMessages()
+  }
+
   private mounted() {
     this.messageScroll = createMessageScroll(
       () => {
@@ -2622,6 +2640,7 @@ export default class ConnectionsDetail extends Vue {
     this.topbarResizeObserver.observe(this.$refs.connectionTopbar as HTMLElement)
     this.setMessageListHeight()
     window.addEventListener('resize', this.setMessageListHeight)
+    document.addEventListener('visibilitychange', this.handleVisibilityChange)
   }
 
   private beforeDestroy() {
@@ -2647,6 +2666,7 @@ export default class ConnectionsDetail extends Vue {
     this.stopTimedSend()
     this.forceStopToReconnect()
     window.removeEventListener('resize', this.setMessageListHeight)
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange)
   }
 
   get activeSearchTerms() {

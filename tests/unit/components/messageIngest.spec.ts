@@ -254,6 +254,56 @@ describe('Desktop message ingest', () => {
     }
   })
 
+  it('skips list rendering while the window is hidden and catches up when shown', async function () {
+    this.timeout(6000)
+    const rendered: MessageModel[] = []
+    const loads: number[] = []
+    const context: any = {
+      ...contextFor(),
+      // contextFor stubs renderMessage out; this test is about the real one.
+      renderMessage: methods.renderMessage,
+      curConnectionId: 'conn0',
+      activeTopic: '',
+      msgType: 'received',
+      recordMsgs: { list: [], total: 0, receivedTotal: 0, publishedTotal: 0 },
+      isScrollBottom: () => true,
+      batchUpdateMsgs: (msgs: MessageModel[]) => rendered.push(...msgs),
+      scrollToBottom: () => {},
+      loadMessages: () => {
+        loads.push(1)
+      },
+    }
+    const client: any = new EventEmitter()
+    const hiddenDescriptor = Object.getOwnPropertyDescriptor(document, 'hidden')
+    const setVisible = (hidden: boolean) =>
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
+    try {
+      setVisible(false)
+      methods.onMessageArrived.call(context, client, 'conn0')
+      client.emit('message', 'a', Buffer.from('hello'), {})
+      expect(rendered).to.have.length(1)
+
+      // Hidden: counters keep running (so the badge stays right) but no DOM work.
+      setVisible(true)
+      for (let i = 0; i < 20; i++) client.emit('message', 'a', Buffer.from('hello'), {})
+      expect(rendered).to.have.length(1)
+      expect(context.recordMsgs.receivedTotal).to.equal(21)
+      expect(context.reloadOnVisible).to.equal(true)
+
+      // Shown again: one reload brings the list back in sync.
+      setVisible(false)
+      methods.handleVisibilityChange.call(context)
+      expect(loads).to.deep.equal([1])
+      expect(context.reloadOnVisible).to.equal(false)
+      // A later visibility change with nothing pending does not reload.
+      methods.handleVisibilityChange.call(context)
+      expect(loads).to.deep.equal([1])
+    } finally {
+      if (hiddenDescriptor) Object.defineProperty(document, 'hidden', hiddenDescriptor)
+      tearDownMessagePipeline(client)
+    }
+  })
+
   it('skips per-message logging entirely when debug is disabled', async function () {
     this.timeout(6000)
     const info: string[] = []

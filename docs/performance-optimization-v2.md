@@ -246,7 +246,7 @@ flowchart LR
 
 ### P2 释放服务器多核算力（配合 V1 架构升级）
 
-#### - [ ] V2-T09 窗口不可见/最小化时降低渲染开销（对应 G-07）
+#### - [x] V2-T09 窗口不可见/最小化时降低渲染开销（对应 G-07）
 
 - **改动**：
   - 当前 [src/background.ts:284](../src/background.ts) 设 `backgroundThrottling: false` 是为了防止窗口隐藏时 MQTT 心跳与接收定时器被节流；
