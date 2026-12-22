@@ -51,7 +51,7 @@
 
 [![Download on the Mac App Store](../assets/app-store-download.svg)](https://apps.apple.com/cn/app/mqttx/id1514074565?mt=12)
 
-当需要下载文件安装时，请优先选择下载 `dmg`  格式的安装包文件。也可以选择下载 `mac.zip` 的压缩包文件，解压后可快速使用。
+当需要下载文件安装时，请优先选择下载 `dmg` 格式的安装包文件。也可以选择下载 `mac.zip` 的压缩包文件，解压后可快速使用。
 
 **MQTTX 1.13.2 系统要求**：macOS 12 或更高版本。请根据 Mac 的处理器选择 Intel 或 Apple Silicon 安装包。
 
@@ -232,7 +232,7 @@ sudo snap install mqttx
 
 1. 用户属性
 
-    点击新建按钮，来到新建客户端的页面，首先我们需要选择 MQTT 的版本为 5.0，这样就可以看到下方出现了配置用户属性的卡片，卡片内是一个可以配置键值对的输入框，可以点击右上角的添加按钮，来增加用户属性配置，点击每一行末尾的删除按钮可以删除配置，最后输入需要配置的属性名称和内容即可。连接成功后，MQTT 服务器就可以获取到该客户端的用户属性内容。
+   点击新建按钮，来到新建客户端的页面，首先我们需要选择 MQTT 的版本为 5.0，这样就可以看到下方出现了配置用户属性的卡片，卡片内是一个可以配置键值对的输入框，可以点击右上角的添加按钮，来增加用户属性配置，点击每一行末尾的删除按钮可以删除配置，最后输入需要配置的属性名称和内容即可。连接成功后，MQTT 服务器就可以获取到该客户端的用户属性内容。
 
 ![mqttx-user-properties-connect](../assets/mqttx-user-properties-connect.png)
 
@@ -244,25 +244,25 @@ sudo snap install mqttx
 
 2. 请求响应
 
-    点击 Meta 按钮，输入框内输入一个响应主题：/ack/1，输入一个对比数据：light，并在当前连接客户端订阅一个 /ack/1。
+   点击 Meta 按钮，输入框内输入一个响应主题：/ack/1，输入一个对比数据：light，并在当前连接客户端订阅一个 /ack/1。
 
-    MQTTX 也可以显示 Broker 返回的响应信息。在 MQTT 5.0 连接的高级设置中开启 `请求响应信息`，当 Broker 在 CONNACK 中返回 Response Information 时，连接页顶部的连接信息区会显示 `响应信息`（即 Response Information 的值）和复制按钮，连接设置折叠时也依然显示。内容过长时，点击即可查看完整内容。MQTT 3.x 连接或连接断开时不显示。
+   MQTTX 也可以显示 Broker 返回的响应信息。在 MQTT 5.0 连接的高级设置中开启 `请求响应信息`，当 Broker 在 CONNACK 中返回 Response Information 时，连接页顶部的连接信息区会显示 `响应信息`（即 Response Information 的值）和复制按钮，连接设置折叠时也依然显示。内容过长时，点击即可查看完整内容。MQTT 3.x 连接或连接断开时不显示。
 
 ![mqttx-response-topic](../assets/mqttx-response-topic.png)
 
 3. 内容类型和载荷格式
 
-    点击 Meta 按钮，在输入框内输入 Content Type，点击设置 Payload Format Indicator 的值后，发布消息即可。
+   点击 Meta 按钮，在输入框内输入 Content Type，点击设置 Payload Format Indicator 的值后，发布消息即可。
 
 ![mqttx-content-type](../assets/mqttx-content-type.png)
 
 4. SCRAM 增强认证
 
-    如果您的 Broker 开启了 SCRAM 认证，可以在连接配置的 `Authentication Method` 下拉框中选择 `SCRAM-SHA-1`、`SCRAM-SHA-256` 或 `SCRAM-SHA-512`，然后使用用户名和密码连接。
+   如果您的 Broker 开启了 SCRAM 认证，可以在连接配置的 `Authentication Method` 下拉框中选择 `SCRAM-SHA-1`、`SCRAM-SHA-256` 或 `SCRAM-SHA-512`，然后使用用户名和密码连接。
 
 5. 订阅标识符和订阅选项
 
-    我们打开订阅主题的弹出框，下方可以设置 Subscription Identifier 和包含了 No Local、Retain as Published 和 Retain Handling 的订阅选项。用户可以在订阅报文中指定一个数字订阅标识符，并在消息分发时返回此标识符。客户端可以建立订阅标识符与消息处理程序的映射，以在收到 PUBLISH 报文时直接通过订阅标识符将消息定向至对应的消息处理程序，同时可以配置这些订阅选项来改变服务端的行为。
+   我们打开订阅主题的弹出框，下方可以设置 Subscription Identifier 和包含了 No Local、Retain as Published 和 Retain Handling 的订阅选项。用户可以在订阅报文中指定一个数字订阅标识符，并在消息分发时返回此标识符。客户端可以建立订阅标识符与消息处理程序的映射，以在收到 PUBLISH 报文时直接通过订阅标识符将消息定向至对应的消息处理程序，同时可以配置这些订阅选项来改变服务端的行为。
 
 ![mqttx-sub-flag](../assets/mqttx-sub-flag.png)
 
@@ -349,7 +349,7 @@ MQTTX 提供日志记录功能，方便用户调试连接、报告错误。日�
 - **仪表盘**：使用 Big Number、Line 或 Gauge 组件展示实时消息中的数据。为组件选择连接、主题模式和 Payload 字段，拖动或缩放组件调整布局，并通过时间范围查看历史数据。配置和历史数据限制请参阅[仪表盘](https://mqttx.app/zh/docs/advanced#仪表盘)。
 - **流量监控**：根据 `$SYS` 系统主题绘制 Broker 的收发流量图表。从连接页面进入时会自动订阅 `$SYS/#`。
 
-    > EMQX 默认只允许本机的客户端订阅 `$SYS` 主题。如需远程访问，请修改 Broker 的 ACL 规则。
+  > EMQX 默认只允许本机的客户端订阅 `$SYS` 主题。如需远程访问，请修改 Broker 的 ACL 规则。
 
 - **消息体查看器**：查看单个主题的消息。差异视图会将每条消息与上一条进行对比，JSON 树以可搜索的树形结构展示 JSON 格式的 Payload，也可以图形化展示。
 
@@ -357,34 +357,34 @@ MQTTX 提供日志记录功能，方便用户调试连接、报告错误。日�
 
 1. 连接操作
 
-    点击顶部的操作栏按钮，可以快速断开连接、删除当前连接、导入导出当前数据、设置定时消息等。在连接列表中右键点击连接，可以复制连接、在新窗口中打开，或者复制其 Host 或 Broker 地址。
+   点击顶部的操作栏按钮，可以快速断开连接、删除当前连接、导入导出当前数据、设置定时消息等。在连接列表中右键点击连接，可以复制连接、在新窗口中打开，或者复制其 Host 或 Broker 地址。
 
 ![mqttx-connection](../assets/mqttx-connection.png)
 
 2. 消息处理
 
-    在消息栏右上角的 `All`，`Received`， `Published` 按钮可以过滤出
-    全部消息，已接收的消息，和已发布的消息。
+   在消息栏右上角的 `All`，`Received`， `Published` 按钮可以过滤出
+   全部消息，已接收的消息，和已发布的消息。
 
-    点击顶部的操作栏按钮，选择 `Search` 项，或使用快捷键，macOS 用户可以使用 `command + f` 快捷键，其它用户可以使用 `control + f` 快捷键，来打开按 `Topic` 搜索的的功能，支持主题和消息内容的模糊查询。
+   点击顶部的操作栏按钮，选择 `Search` 项，或使用快捷键，macOS 用户可以使用 `command + f` 快捷键，其它用户可以使用 `control + f` 快捷键，来打开按 `Topic` 搜索的的功能，支持主题和消息内容的模糊查询。
 
-    点击连接页顶部工具栏中的 `清除历史记录` 按钮，可以清除当前连接的发送和接收消息。点击后会先弹出确认框，其中会写明连接名称，确认后才会清除。
+   点击连接页顶部工具栏中的 `清除历史记录` 按钮，可以清除当前连接的发送和接收消息。点击后会先弹出确认框，其中会写明连接名称，确认后才会清除。
 
 ![mqttx-search](../assets/mqttx-search.png)
 
 3. 检查更新
 
-    点击左侧底部的 `i` 按钮，可进入到 `About` 页面，了解 [MQTTX](https://mqttx.app/zh) 的版本信息和 [EMQX](https://emqx.cn) 的相关信息。点击 `Check for Updates` 可以检查是否有更新版本。
+   点击左侧底部的 `i` 按钮，可进入到 `About` 页面，了解 [MQTTX](https://mqttx.app/zh) 的版本信息和 [EMQX](https://emqx.cn) 的相关信息。点击 `Check for Updates` 可以检查是否有更新版本。
 
 ![mqttx-update](../assets/mqttx-update.png)
 
 4. 最大重连数
 
-    设置页面的基础设置中有一个最大重连次数设置，可以设置一个整数，当 `Broker` 断开，或者连接不上的情况下时，重连次数超过该数值，连接将会彻底断开。
+   设置页面的基础设置中有一个最大重连次数设置，可以设置一个整数，当 `Broker` 断开，或者连接不上的情况下时，重连次数超过该数值，连接将会彻底断开。
 
 5. 多窗口
 
-    在连接列表中，右键点击，选择新建窗口，为该连接创建新窗口。在新窗口中，同样可以进行连接，订阅主题，发布和接受消息等。如果当创建的多个连接之间存在某种联系时，或需要查看同时接受到的消息，可以新建多个视图窗口，同时进行查看。在 v1.4.1 版本以后，用户还可点击顶部的窗口按钮，快速新建窗口。
+   在连接列表中，右键点击，选择新建窗口，为该连接创建新窗口。在新窗口中，同样可以进行连接，订阅主题，发布和接受消息等。如果当创建的多个连接之间存在某种联系时，或需要查看同时接受到的消息，可以新建多个视图窗口，同时进行查看。在 v1.4.1 版本以后，用户还可点击顶部的窗口按钮，快速新建窗口。
 
 ![mqttx-window](../assets/mqttx-window.png)
 
@@ -392,7 +392,7 @@ MQTTX 提供日志记录功能，方便用户调试连接、报告错误。日�
 
 6. 定时消息
 
-    在右上角的下拉菜单中，可点击定时消息项，设置发送频率，单位为秒，设置完成后手动发送一条消息，将会自动根据设置的发送频率自动发送消息。
+   在右上角的下拉菜单中，可点击定时消息项，设置发送频率，单位为秒，设置完成后手动发送一条消息，将会自动根据设置的发送频率自动发送消息。
 
 ![mqttx-timed-message](../assets/mqttx-timed-message.png)
 
@@ -400,7 +400,7 @@ MQTTX 提供日志记录功能，方便用户调试连接、报告错误。日�
 
 开发使用 Git、Yarn 和 [`.nvmrc`](../.nvmrc) 指定的 Node.js 22，建议了解 Vue.js、Electron 和 TypeScript。下方命令使用 [nvm](https://github.com/nvm-sh/nvm)；使用其他版本管理器时，请选择相同的 Node.js 版本。如需贡献代码，请先 Fork 仓库并克隆自己的 Fork。
 
-``` shell
+```shell
 # 克隆项目
 git clone https://github.com/emqx/MQTTX.git
 
@@ -423,6 +423,19 @@ yarn run electron:build-win
 yarn run electron:build-linux
 yarn run electron:build-mac
 ```
+
+### 打包时 `rebuilding native dependencies ... sqlite3` 失败
+
+如果日志里出现 `socket hang up`、`cannot execute cause=exit status 1`，或 `node-gyp` 下载 Electron headers 失败，原因是打包过程中要从 github.com 和 electronjs.org 下载二进制文件（sqlite3 预编译原生模块、Electron 运行时），而当前网络无法访问。
+
+仓库根目录的 `.npmrc` 已把这些下载指向 npmmirror，正常情况下无需额外配置。如果你在别处 clone 了仓库、或自己维护一份配置，确认以下两项存在：
+
+```ini
+node_sqlite3_binary_host_mirror=https://npmmirror.com/mirrors/sqlite3
+electron_mirror=https://npmmirror.com/mirrors/electron/
+```
+
+说明：只要 sqlite3 的预编译模块能下载到，就不会回退到源码编译，因此不需要 Electron headers（npmmirror 没有镜像当前版本的 headers，所以 `.npmrc` 里不配 `disturl`）。macOS 打包会同时产出 x64 与 arm64 两个架构的包，两者的原生模块都走同一个镜像。
 
 ## FAQ
 
@@ -452,7 +465,7 @@ MQTTX 是一款开源的跨平台 MQTT 桌面客户端工具。可以用于正�
 
 | 方式                              | 内容                                                                   |
 | --------------------------------- | ---------------------------------------------------------------------- |
-| QQ 群（EMQX 官方群3）             | 937041105                                                              |
+| QQ 群（EMQX 官方群 3）            | 937041105                                                              |
 | EMQX 官方公众号                   | <img src="../assets/wx_qr_code.png" width="160" alt="WeChat QR code"/> |
 | EMQX 微信群（扫码添加后邀请入群） | <img src="../assets/emqx_wx.jpeg" width="160" alt="EMQX Wechat"/>      |
 | 微博                              | [@emqtt](https://weibo.com/emqtt)                                      |
