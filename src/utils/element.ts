@@ -3,6 +3,7 @@ import '@/assets/scss/element/element-variables.scss'
 import '@/assets/scss/element/element-reset.scss'
 import CollapseTransition from 'element-ui/lib/transitions/collapse-transition'
 import _Vue from 'vue'
+import { withDefaultToastDuration } from '@/utils/toast'
 
 import {
   Skeleton,
@@ -154,8 +155,8 @@ export default (Vue: typeof _Vue) => {
   // Vue.prototype.$alert = MessageBox.alert
   Vue.prototype.$confirm = MessageBox.confirm
   // Vue.prototype.$prompt = MessageBox.prompt
-  Vue.prototype.$notify = Notification
-  Vue.prototype.$message = Message
+  Vue.prototype.$notify = withDefaultToastDuration(Notification)
+  Vue.prototype.$message = withDefaultToastDuration(Message)
 
   Vue.component(CollapseTransition.name, CollapseTransition)
 }

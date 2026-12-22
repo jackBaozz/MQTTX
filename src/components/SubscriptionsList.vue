@@ -405,7 +405,7 @@ export default class SubscriptionsList extends Vue {
         title: this.$tc('connections.notConnect'),
         message: '',
         type: 'error',
-        duration: 3000,
+        duration: 1500,
         offset: 30,
       })
       return false
@@ -620,7 +620,7 @@ export default class SubscriptionsList extends Vue {
           title: this.$tc('connections.notConnect'),
           message: '',
           type: 'error',
-          duration: 3000,
+          duration: 1500,
           offset: 30,
         })
         resolve(false)
@@ -661,7 +661,7 @@ export default class SubscriptionsList extends Vue {
         title: this.$tc('connections.persistentSessionUnsubscribe'),
         message: '',
         type: 'warning',
-        duration: 3000,
+        duration: 1500,
         offset: 30,
       })
       return false
@@ -745,7 +745,7 @@ export default class SubscriptionsList extends Vue {
         title: this.$tc('connections.notConnect'),
         message: '',
         type: 'error',
-        duration: 3000,
+        duration: 1500,
         offset: 30,
       })
       return
@@ -786,7 +786,7 @@ export default class SubscriptionsList extends Vue {
         title: this.$tc('connections.notConnect'),
         message: '',
         type: 'error',
-        duration: 3000,
+        duration: 1500,
         offset: 30,
       })
       return

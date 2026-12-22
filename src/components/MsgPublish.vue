@@ -697,7 +697,7 @@ export default class MsgPublish extends Vue {
         title: this.$tc('connections.notConnect'),
         message: '',
         type: 'error',
-        duration: 3000,
+        duration: 1500,
         offset: 30,
       })
       return
@@ -708,7 +708,7 @@ export default class MsgPublish extends Vue {
         title: this.$tc('connections.topicRequired'),
         message: '',
         type: 'warning',
-        duration: 3000,
+        duration: 1500,
         offset: 30,
       })
       return
@@ -718,7 +718,7 @@ export default class MsgPublish extends Vue {
         title: this.$tc('connections.topicCannotContain'),
         message: '',
         type: 'warning',
-        duration: 3000,
+        duration: 1500,
         offset: 30,
       })
       return

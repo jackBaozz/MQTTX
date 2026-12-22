@@ -1317,7 +1317,7 @@ export default class ConnectionsDetail extends Vue {
         title: this.$tc('connections.disconnected'),
         message: '',
         type: 'success',
-        duration: 3000,
+        duration: 1500,
         offset: 30,
       })
       if (!this.showClientInfo) {
@@ -1355,7 +1355,7 @@ export default class ConnectionsDetail extends Vue {
       title: this.$tc('connections.connected'),
       message: '',
       type: 'success',
-      duration: 3000,
+      duration: 1500,
       offset: 30,
     })
     this.setShowClientInfo(false)
@@ -1382,7 +1382,7 @@ export default class ConnectionsDetail extends Vue {
         title: this.$tc('connections.connectFailed'),
         message: '',
         type: 'error',
-        duration: 3000,
+        duration: 1500,
         offset: 30,
       })
       this.$emit('reload')
@@ -1400,7 +1400,7 @@ export default class ConnectionsDetail extends Vue {
           title: this.$tc('connections.reconnect'),
           message: '',
           type: 'warning',
-          duration: 3000,
+          duration: 1500,
           offset: 30,
         })
       }
