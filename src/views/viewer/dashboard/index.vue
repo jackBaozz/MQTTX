@@ -94,8 +94,6 @@ import DashboardContent from './DashboardContent.vue'
 import MyDialog from '@/components/MyDialog.vue'
 import useServices from '@/database/useServices'
 import time from '@/utils/time'
-import { globalEventBus } from '@/utils/globalEventBus'
-import { AGENT_DATA_CHANGED, AgentDataChangedPayload } from '@/utils/ai/agent/agentEvents'
 import { trackDrag } from '@/utils/trackDrag'
 
 // The list card sits this far from the edge of the dashboard area, which is
@@ -195,14 +193,6 @@ export default class Dashboards extends Vue {
 
   async mounted() {
     await this.initializeComponent()
-    globalEventBus.on(AGENT_DATA_CHANGED, this.onAgentDataChanged)
-  }
-
-  /** The agent changed a dashboard or widget: reload the list and the current dashboard */
-  private async onAgentDataChanged({ domain }: AgentDataChangedPayload) {
-    if (domain !== 'dashboards') return
-    await this.refreshDashboards()
-    await this.loadCurrentDashboardWidgets()
   }
 
   private async initializeComponent(): Promise<void> {
@@ -561,7 +551,6 @@ export default class Dashboards extends Vue {
   }
 
   beforeDestroy() {
-    globalEventBus.off(AGENT_DATA_CHANGED, this.onAgentDataChanged)
     this.stopResizing?.()
     if (this.layoutSaveTimer) {
       window.clearTimeout(this.layoutSaveTimer)

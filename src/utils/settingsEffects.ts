@@ -3,8 +3,7 @@ import { nativeTheme } from '@electron/remote'
 
 /**
  * Theme and language changes are applied through the main process: it re-emits them so the renderer
- * updates the body class, `documentElement.lang` and the i18n locale. The Settings page and the
- * agent tools share these helpers so they run the exact same effects.
+ * updates the body class, `documentElement.lang` and the i18n locale.
  */
 export const applyThemeChange = (theme: string): void => {
   ipcRenderer.send('setting', 'theme', theme)

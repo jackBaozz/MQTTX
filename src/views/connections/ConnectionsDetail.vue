@@ -72,18 +72,6 @@
             <ResponseInformation :key="curConnectionId" :response-information="responseInformation" />
           </div>
           <div class="connection-tail">
-            <el-tooltip
-              v-if="enableAgent"
-              placement="bottom"
-              :effect="theme !== 'light' ? 'light' : 'dark'"
-              :open-delay="500"
-              content="MQTTX Agent"
-            >
-              <a href="javascript:;" class="agent-btn" @click="toggleAgent">
-                <agent-icon />
-                <span>MQTTX Agent</span>
-              </a>
-            </el-tooltip>
             <transition name="el-fade-in">
               <template v-if="!showClientInfo && clientConnected">
                 <el-tooltip
@@ -430,7 +418,6 @@ import type { BatchStorageMode } from '@/utils/data'
 import MessageList from '@/components/MessageList.vue'
 import MsgPublish from '@/components/MsgPublish.vue'
 import SubscriptionsList from '@/components/SubscriptionsList.vue'
-import { connectionBridge, connectionErrorSummary, ConnectionView } from '@/utils/ai/agent/connectionBridge'
 import ResizeHeight from '@/components/ResizeHeight.vue'
 import ConnectionInfo from './ConnectionInfo.vue'
 import ResponseInformation from './ResponseInformation.vue'
@@ -442,8 +429,6 @@ import TimedMessage from '@/components/TimedMessage.vue'
 import UseScript from '@/components/UseScript.vue'
 import MsgTypeTabs from '@/components/MsgTypeTabs.vue'
 import MsgTip from '@/components/MsgTip.vue'
-import type AgentPanel from '@/components/agent/AgentPanel.vue'
-import AgentIcon from '@/components/agent/AgentIcon.vue'
 
 import sandbox from '@/utils/sandbox'
 import { hasMessagePayloadID, hasMessageHeaderID, compareMessageOrder } from '@/utils/historyRecordUtils'
@@ -457,7 +442,6 @@ import { isLargeData } from '@/utils/data'
 import { gunzipIfCompressed } from '@/utils/gzip'
 import { serializeAvroToBuffer, deserializeBufferToAvro } from '@/utils/avro'
 import { globalEventBus } from '@/utils/globalEventBus'
-import { AGENT_DATA_CHANGED, AgentDataChangedPayload } from '@/utils/ai/agent/agentEvents'
 import SyncTopicTreeDialog from '@/widgets/SyncTopicTreeDialog.vue'
 import ConnectionSelect from '@/components/ConnectionSelect.vue'
 import {
@@ -472,6 +456,31 @@ import {
 
 // A client can outlive the connection page and still have a receive batch being saved.
 const receiveWrites = new WeakMap<Partial<MqttClient>, { flush: Subject<void>; pending: Set<Promise<void>> }>()
+
+const CONNECTION_ERROR_CODES = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ENOTFOUND',
+  'ETIMEDOUT',
+  'EAI_AGAIN',
+  'ENETUNREACH',
+  'EHOSTUNREACH',
+  'ENOENT',
+  'EACCES',
+  'CERT_HAS_EXPIRED',
+  'DEPTH_ZERO_SELF_SIGNED_CERT',
+  'SELF_SIGNED_CERT_IN_CHAIN',
+  'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+  'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
+  'ERR_TLS_CERT_ALTNAME_INVALID',
+])
+
+/** TLS errors can contain local paths and certificate data; log only known error codes. */
+const connectionErrorSummary = (error: unknown): string => {
+  const code = (error as { code?: unknown })?.code ?? (error instanceof Error ? error.message : undefined)
+  if (typeof code === 'number' && Number.isInteger(code) && code >= 0 && code <= 255) return `MQTT reason code ${code}`
+  return typeof code === 'string' && CONNECTION_ERROR_CODES.has(code) ? code : 'Connection failed'
+}
 
 /** Merge window for background unread counters (see renderMessage). */
 const UNREAD_FLUSH_INTERVAL = 250
@@ -503,7 +512,6 @@ type CommandType =
 
 @Component({
   components: {
-    AgentIcon,
     ConnectionInfo,
     ResponseInformation,
     MsgPublish,
@@ -539,7 +547,6 @@ export default class ConnectionsDetail extends Vue {
   @Getter('currentTheme') private theme!: Theme
   @Getter('showClientInfo') private clientInfoVisibles!: { [id: string]: boolean }
   @Getter('currentScript') private scriptOption!: ScriptState | null
-  @Getter('enableAgent') private enableAgent!: boolean
   @Getter('showConnectionList') private showConnectionList!: boolean
   @Getter('maxPayloadDisplaySize') private maxPayloadDisplaySize!: number
   @Getter('lowGraphicsMode') private lowGraphicsMode!: boolean
@@ -591,7 +598,6 @@ export default class ConnectionsDetail extends Vue {
   private showSyncTopicTreeDialog = false
 
   private connectLoading = false
-  private connectionView: ConnectionView | null = null
   private disconnectLoding = false
   private disconnectTimer: number | null = null
   /** A graceful disconnect that takes longer than this is treated as a dead link (see disconnect). */
@@ -819,7 +825,13 @@ export default class ConnectionsDetail extends Vue {
     } catch (error) {
       const err = error as Error
       this.connectLoading = false
-      this.notifyMsgWithAgent(err.toString(), { prompt: connectionErrorSummary(err) })
+      this.$notify({
+        title: err.toString(),
+        message: '',
+        type: 'error',
+        duration: 4000,
+        offset: 30,
+      })
     }
   }
 
@@ -1304,12 +1316,13 @@ export default class ConnectionsDetail extends Vue {
     this.loadMessages()
   }
 
-  private handleSubTopicError(errMsg: string, info?: string) {
-    this.notifyMsgWithAgent(errMsg, {
-      prompt: info ? `${info}\n${errMsg}` : errMsg,
-      callback: () => {
-        this.subListRef.showDialog = false
-      },
+  private handleSubTopicError(errMsg: string, _info?: string) {
+    this.$notify({
+      title: errMsg,
+      message: '',
+      type: 'error',
+      duration: 4000,
+      offset: 30,
     })
   }
 
@@ -1457,7 +1470,13 @@ export default class ConnectionsDetail extends Vue {
   private onError(error: Error) {
     const summary = connectionErrorSummary(error)
     this.forceCloseTheConnection()
-    this.notifyMsgWithAgent(error?.toString() || this.$tc('connections.connectFailed'), { prompt: summary })
+    this.$notify({
+      title: error?.toString() || this.$tc('connections.connectFailed'),
+      message: '',
+      type: 'error',
+      duration: 4000,
+      offset: 30,
+    })
     this.$log.error(
       `Connection for ${this.record.name}@${this.record.host} failed, MQTT.js onError trigger, Error: ${summary}`,
     )
@@ -1507,7 +1526,13 @@ export default class ConnectionsDetail extends Vue {
   private onDisconnect(packet: IDisconnectPacket) {
     const reasonCode = packet.reasonCode!
     const reason = reasonCode === 0 ? 'Normal disconnection' : getErrorReason('5.0', reasonCode)
-    this.notifyMsgWithAgent(this.$t('connections.onDisconnect', { reason, reasonCode }) as string, { type: 'warning' })
+    this.$notify({
+      title: this.$t('connections.onDisconnect', { reason, reasonCode }) as string,
+      message: '',
+      type: 'warning',
+      duration: 4000,
+      offset: 30,
+    })
     const logMessage = 'Received disconnect packet from Broker. MQTT.js onDisconnect trigger'
     this.$log.warn(logMessage)
   }
@@ -2290,7 +2315,13 @@ export default class ConnectionsDetail extends Vue {
   private handleErrorOnPublish(error: Error, batch = false) {
     if (batch && this.sendTimeId != null) this.$message.warning(this.$t('connections.batchTimedStopped') as string)
     const errorMsg = error.toString()
-    this.notifyMsgWithAgent(errorMsg)
+    this.$notify({
+      title: errorMsg,
+      message: '',
+      type: 'error',
+      duration: 4000,
+      offset: 30,
+    })
     this.stopTimedSend()
     this.$log.error(
       `Failed to publish message for ${this.record.name}@${this.record.host}. Error: ${errorMsg}. Stack trace: ${error.stack}`,
@@ -2590,105 +2621,15 @@ export default class ConnectionsDetail extends Vue {
     })
   }
 
-  /** Use a separate prompt when the local notification contains private diagnostic details. */
-  private notifyMsgWithAgent(
-    msgTitle: string,
-    options: { prompt?: string; callback?: () => void; type?: 'error' | 'warning' } = {},
-  ) {
-    const { prompt = msgTitle, callback, type = 'error' } = options
-    const askAgentButton = `
-      <button id="notify-agent-button">Ask Agent</button>
-    `
-    const message = this.enableAgent ? askAgentButton : ''
-    const notify = this.$notify({
-      title: msgTitle,
-      dangerouslyUseHTMLString: true,
-      message,
-      type,
-      duration: 4000,
-      offset: 30,
-    })
-
-    this.$nextTick(() => {
-      const button = document.getElementById('notify-agent-button')
-      if (button) {
-        button.addEventListener('click', () => {
-          this.askAgent(`${this.$tc('agent.promptError')}\n\`\`\`${prompt}\`\`\``)
-          notify.close()
-          callback?.()
-        })
-      }
-    })
-  }
-
-  /**
-   * Asks Agent a question about this connection and shows the Agent panel. The connection is
-   * mentioned, so the Agent reads it with get_connection.
-   * @param askMsg The question to ask Agent.
-   */
-  private askAgent(askMsg: string) {
-    const agentRef = this.toggleAgent()
-    if (!agentRef) return
-    agentRef.sendMessage({
-      content: askMsg,
-      attachments: [],
-      connections: this.record.id ? [{ id: this.record.id, name: this.record.name }] : [],
-    })
-  }
-
-  private getAncestorRef(refName: string) {
-    let parent = this.$parent
-    while (parent) {
-      if (parent.$refs[refName]) {
-        return parent.$refs[refName]
-      }
-      parent = parent.$parent
-    }
-    return null
-  }
-
-  private toggleAgent() {
-    // Mount-on-demand: activating Home's flag first, then opening next tick,
-    // works even when the panel has never been mounted this session.
-    this.activateAgentPanel()
-    const agentRef = this.getAncestorRef('agent') as AgentPanel | null
-    if (!agentRef) return null
-    agentRef.open('float')
-    return agentRef
-  }
-
-  /**
-   * Home lazily mounts the AgentPanel (chunk + DB queries only load when the
-   * user actually opens the Agent), so toggle entries must opt in first.
-   */
-  private activateAgentPanel() {
-    let parent: Vue | null = this.$parent
-    while (parent) {
-      if (typeof (parent as any).agentActivated === 'boolean') {
-        ;(parent as any).agentActivated = true
-        return
-      }
-      parent = parent.$parent
-    }
-  }
-
   private handleConnectionSelect(connectionId: string) {
     this.$router.push({ path: `/recent_connections/${connectionId}` })
   }
 
   private created() {
     this.getConnectionValue(this.curConnectionId)
-    this.connectionView = this.createConnectionView()
-    connectionBridge.register(this.connectionView)
-    globalEventBus.on(AGENT_DATA_CHANGED, this.onAgentDataChanged)
     ipcRenderer.on('searchContent', () => {
       this.handleSearchOpen()
     })
-  }
-
-  /** The agent cleared this connection's messages: empty the list without touching the database again */
-  private onAgentDataChanged({ domain, connectionId }: AgentDataChangedPayload) {
-    if (domain === 'messages' && connectionId === this.curConnectionId) this.resetMessages()
   }
 
   private resetMessages() {
@@ -2702,54 +2643,6 @@ export default class ConnectionsDetail extends Vue {
       id: this.curConnectionId,
       client: this.client,
     })
-  }
-
-  /**
-   * Exposes this component to the agent. State is read through getters so it always reflects the live values.
-   */
-  private createConnectionView(): ConnectionView {
-    const getConnectionId = (): string => this.curConnectionId
-    const getRecord = (): ConnectionModel => this.record
-    return {
-      get connectionId() {
-        return getConnectionId()
-      },
-      get record() {
-        return getRecord()
-      },
-      getClient: () => this.client as Partial<MqttClient>,
-      isConnecting: () => this.connectLoading,
-      connect: () => this.connect(),
-      cancelConnect: () => this.cancel(),
-      disconnect: () => this.disconnect(),
-      subscribe: async (sub) => {
-        await this.subListRef.subscribe(
-          { disabled: false, createAt: time.getNowDate(), ...sub } as SubscriptionModel,
-          true,
-        )
-      },
-      unsubscribe: async (topic) => {
-        const subList = this.subListRef as unknown as {
-          subsList: SubscriptionModel[]
-          removeSubscription: (row: SubscriptionModel) => Promise<boolean>
-        }
-        const row = (subList.subsList ?? []).find((item) => item.topic === topic)
-        if (!row) return false
-        return subList.removeSubscription(row)
-      },
-      publish: (message, type) =>
-        new Promise<void>((resolve, reject) => {
-          this.publishMessage(message, type, undefined, (error) => (error ? reject(error) : resolve()))
-        }),
-      startTimedPublish: async (message, type, seconds) => {
-        this.sendFrequency = seconds
-        await this.sendMessage({ ...message }, type)
-      },
-      stopTimedPublish: () => this.stopTimedSend(),
-      isTimedPublishing: () => this.sendTimeId !== null,
-      deleteConnection: () => this.deleteConnection(this.record),
-      reload: () => new Promise<void>((resolve) => this.$emit('reload', false, false, resolve)),
-    }
   }
 
   /** Catches the message list up after the window was hidden while messages kept arriving. */
@@ -2802,12 +2695,7 @@ export default class ConnectionsDetail extends Vue {
       this.disconnectTimer = null
       destroyClientTransport(this.client)
     }
-    if (this.connectionView) {
-      connectionBridge.unregister(this.connectionView)
-      this.connectionView = null
-    }
     ipcRenderer.removeAllListeners('searchContent')
-    globalEventBus.off(AGENT_DATA_CHANGED, this.onAgentDataChanged)
     // The message listeners stay on the clients: leaving the page must not stop receiving and saving
     // messages. The next page instance rebinds them (see onMessageArrived).
     this.stopTimedSend()
@@ -2902,30 +2790,9 @@ export default class ConnectionsDetail extends Vue {
         }
         .edit-btn,
         .connect-btn,
-        .agent-btn,
         .new-window-btn,
         .clear-history-btn {
           margin-right: 16px;
-        }
-        .agent-btn {
-          display: inline-flex;
-          align-items: center;
-          gap: 5px;
-          // Same height as the connection select on the left
-          height: 28px;
-          padding: 0 12px;
-          border-radius: 999px;
-          border: 1px solid var(--color-border-default);
-          background: var(--color-bg-normal);
-          color: var(--color-text-title);
-          font-size: 13px;
-          svg {
-            color: var(--color-main-green);
-          }
-          &:hover {
-            border-color: var(--color-main-green);
-            color: var(--color-main-green);
-          }
         }
         .edit-btn {
           &.disabled {

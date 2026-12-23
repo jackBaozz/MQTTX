@@ -7,40 +7,25 @@ import ConnectionInfo from '@/views/connections/ConnectionInfo.vue'
 const methods = (ConnectionsDetail as any).options.methods
 
 describe('Connection diagnostics', () => {
-  it('shows the full error locally but only sends the error code to the Agent and log', () => {
-    const button = document.createElement('button')
-    button.id = 'notify-agent-button'
-    document.body.appendChild(button)
+  it('shows the full error locally but only writes the error code to the log', () => {
     const failure = Object.assign(new Error('Cannot open /private/key.pem'), { code: 'ENOENT' })
     let notification = ''
-    let prompt = ''
     let log = ''
     const context = {
       record: { name: 'Test', host: 'broker.example' },
-      enableAgent: true,
       forceCloseTheConnection: () => {},
-      notifyMsgWithAgent: methods.notifyMsgWithAgent,
-      askAgent: (message: string) => (prompt = message),
       $tc: (key: string) => key,
       $emit: () => {},
       $log: { error: (line: string) => (log = line) },
-      $nextTick: (fn: () => void) => fn(),
       $notify: ({ title }: { title: string }) => {
         notification = title
         return { close: () => {} }
       },
     }
-    try {
-      methods.onError.call(context, failure)
-      button.click()
-      expect(notification).to.include('/private/key.pem')
-      for (const message of [prompt, log]) {
-        expect(message).to.include('ENOENT')
-        expect(message).not.to.include('/private/key.pem')
-      }
-    } finally {
-      button.remove()
-    }
+    methods.onError.call(context, failure)
+    expect(notification).to.include('/private/key.pem')
+    expect(log).to.include('ENOENT')
+    expect(log).not.to.include('/private/key.pem')
   })
 
   it('limits handshake logs to protocol diagnostics without changing the original packets', () => {

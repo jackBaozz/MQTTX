@@ -10,8 +10,6 @@ import HistoryMessageHeaderEntity from './models/HistoryMessageHeaderEntity'
 import HistoryMessagePayloadEntity from './models/HistoryMessagePayloadEntity'
 import HistoryConnectionEntity from './models/HistoryConnectionEntity'
 import WillEntity from './models/WillEntity'
-import AgentMessageEntity from './models/AgentMessageEntity'
-import AgentConversationEntity from './models/AgentConversationEntity'
 import TopicNodeEntity from './models/TopicNodeEntity'
 import DashboardEntity from './models/DashboardEntity'
 import WidgetEntity from './models/WidgetEntity'
@@ -145,8 +143,6 @@ const ORMConfig = {
     HistoryMessagePayloadEntity,
     WillEntity,
     HistoryConnectionEntity,
-    AgentMessageEntity,
-    AgentConversationEntity,
     TopicNodeEntity,
     DashboardEntity,
     WidgetEntity,

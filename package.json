@@ -9,6 +9,8 @@
     "vue:electron-serve": "cross-env NODE_OPTIONS=\"--dns-result-order=ipv4first --experimental-fetch\" vue-cli-service",
     "serve": "vue-cli-service serve",
     "build": "vue-cli-service build",
+    "tauri:dev": "cargo tauri dev",
+    "tauri:build": "cargo tauri build",
     "gen:version": "node ./scripts/gen-version.js",
     "electron:build": "yarn run gen:version && yarn vue:electron-build electron:build --win --linux --mac",
     "electron:build-win": "yarn run gen:version && yarn vue:electron-build electron:build --win",

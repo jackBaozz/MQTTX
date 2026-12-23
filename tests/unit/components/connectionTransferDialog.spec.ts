@@ -32,8 +32,7 @@ const load = (name: string) => {
     name === './ConnectionPackageTree.vue' ||
     name === '@electron/remote' ||
     name === '@/database/useServices' ||
-    name === '@/utils/connections' ||
-    name === '@/utils/ai/agent/agentEvents'
+    name === '@/utils/connections'
   ) {
     return {}
   }

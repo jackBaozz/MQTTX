@@ -2,8 +2,6 @@
   <DatabaseError v-if="connectDatabaseFailMessage" />
   <div class="home-view" v-else>
     <Leftbar />
-    <!-- Keep the iframe attached: removing it would reload the extension on return. -->
-    <Cloud v-if="cloudVisited" v-show="$route.name === 'Cloud'" />
     <RouterView />
     <Ipc
       @setTheme="setTheme"
@@ -12,12 +10,6 @@
       @setLowGraphicsDetected="setLowGraphicsDetected"
     />
     <Update v-if="updateActive" />
-    <!--
-      Lazy like `cloudVisited`: mounting on startup would download and parse the
-      whole agent-panel chunk (ai SDK tree, 14 tools, 22 Prism languages) and run
-      conversation DB queries before the user ever opens the Agent.
-    -->
-    <AgentPanel ref="agent" v-if="enableAgent && agentActivated" />
   </div>
 </template>
 
@@ -29,8 +21,6 @@ import { ipcRenderer } from 'electron'
 import Ipc from '@/components/Ipc.vue'
 import Leftbar from '@/components/Leftbar.vue'
 import DatabaseError from '@/components/DatabaseError.vue'
-import { isAgentRoute } from '@/utils/ai/agent/agentRoute'
-import type AgentPanel from '@/components/agent/AgentPanel.vue'
 import { detectSoftwareRenderer, normalizeLowGraphicsPreference, readWebGLRenderer } from '@/utils/lowGraphics'
 import type { LowGraphicsPreference } from '@/utils/lowGraphics'
 
@@ -38,10 +28,8 @@ import type { LowGraphicsPreference } from '@/utils/lowGraphics'
   components: {
     Ipc,
     Leftbar,
-    Cloud: () => import('@/views/cloud/index.vue'),
     Update: () => import('@/views/update/index.vue'),
     DatabaseError,
-    AgentPanel: () => import(/* webpackChunkName: "agent-panel" */ '@/components/agent/AgentPanel.vue'),
   },
 })
 export default class Home extends Vue {
@@ -49,21 +37,12 @@ export default class Home extends Vue {
   @Getter('currentLang') private getterLang!: Language
   @Getter('syncOsTheme') private syncOsTheme!: boolean
   @Getter('connectDatabaseFailMessage') private connectDatabaseFailMessage!: string
-  @Getter('enableAgent') private enableAgent!: boolean
   @Getter('lowGraphicsMode') private lowGraphicsMode!: boolean
   @Action('TOGGLE_THEME') private actionTheme!: (payload: { currentTheme: string }) => void
   @Action('TOGGLE_LANG') private actionLang!: (payload: { currentLang: string }) => void
   @Action('SET_LOW_GRAPHICS_PREFERENCE')
   private actionSetLowGraphicsPreference!: (payload: { preference: LowGraphicsPreference }) => void
   private updateActive = false
-  private cloudVisited = false
-  private agentActivated = false
-
-  @Watch('$route.name', { immediate: true })
-  private onRouteChanged(): void {
-    if (this.$route.name === 'Cloud') this.cloudVisited = true
-    if (isAgentRoute(this.$route.name)) this.agentActivated = true
-  }
 
   private setTheme(theme: Theme, persist = true): void {
     const { shouldUseDarkColors } = nativeTheme
@@ -132,28 +111,9 @@ export default class Home extends Vue {
     this.detectLowGraphics()
     this.setTheme(this.getterTheme, false)
     this.setLang(this.getterLang, false)
-    // Cmd/Ctrl+J must work before the lazily mounted AgentPanel exists.
-    // Once mounted, the panel owns the shortcut, so this listener hands off.
-    document.addEventListener('keydown', this.onGlobalAgentKeydown)
     setTimeout(() => {
       this.updateActive = true
     }, 3000)
-  }
-
-  private onGlobalAgentKeydown(event: KeyboardEvent) {
-    if (!this.enableAgent || !this.agentActivated) return
-    if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'j') return
-    if (this.$refs.agent) return // the mounted panel owns the shortcut now
-    event.preventDefault()
-    this.agentActivated = true
-    this.$nextTick(() => {
-      const agentRef = this.$refs.agent as AgentPanel | undefined
-      agentRef?.open('full')
-    })
-  }
-
-  private beforeDestroy() {
-    document.removeEventListener('keydown', this.onGlobalAgentKeydown)
   }
 }
 </script>
