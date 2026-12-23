@@ -21,7 +21,6 @@
 import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
 import { Getter } from 'vuex-class'
 import useServices from '@/database/useServices'
-import { isConnectionConnected } from '@/utils/ai/agent/mentions'
 
 @Component
 export default class ConnectionSelect extends Vue {
@@ -44,7 +43,7 @@ export default class ConnectionSelect extends Vue {
   }
 
   private getConnectionStatus(connectionId: string): boolean {
-    return isConnectionConnected(this.activeConnection, connectionId)
+    return this.activeConnection[connectionId]?.connected === true
   }
 
   private async loadConnections() {

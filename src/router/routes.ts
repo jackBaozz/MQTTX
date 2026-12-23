@@ -44,7 +44,6 @@ const routes: Routes[] = [
       { path: '/settings', name: 'Settings', component: () => import('@/views/settings/index.vue') },
       { path: '/about', name: 'About', component: () => import('@/views/about/index.vue') },
       { path: '/script', name: 'Script', component: () => import('@/views/script/index.vue') },
-      { path: '/agent/:conversationId?', name: 'Agent', component: () => import('@/views/agent/index.vue') },
       { path: '/log', name: 'Log', component: () => import('@/views/log/index.vue') },
       { path: '/new_window/:id', name: 'newWindow', component: () => import('@/views/window/Window.vue') },
       // The Cloud and Help pages were removed from the sidebar; old bookmarks

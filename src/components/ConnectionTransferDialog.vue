@@ -257,7 +257,6 @@ import MyDialog from './MyDialog.vue'
 import ConnectionPackageTree from './ConnectionPackageTree.vue'
 import useServices from '@/database/useServices'
 import { sortConnectionTree } from '@/utils/connections'
-import { emitAgentDataChanged } from '@/utils/ai/agent/agentEvents'
 import {
   ConnectionPackage,
   EncryptedConnectionPackage,
@@ -773,8 +772,6 @@ export default class ConnectionTransferDialog extends Vue {
           skipped: result.skipped,
         }) as string,
       )
-      // Reload connection list in place without location.reload(), keeping live MQTT connections online.
-      emitAgentDataChanged('connections')
       const currentRouteId = this.$route?.params?.id
       if (currentRouteId && result.overwrittenIds.includes(currentRouteId)) {
         this.$notify({

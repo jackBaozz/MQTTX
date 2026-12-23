@@ -10,8 +10,6 @@ import HistoryMessageHeaderService from '@/database/services/HistoryMessageHeade
 import HistoryMessagePayloadService from '@/database/services/HistoryMessagePayloaderService'
 import MessageService from '@/database/services/MessageService'
 import ScriptService from '@/database/services/ScriptService'
-import AgentMessageService from '@/database/services/AgentMessageService'
-import AgentConversationService from '@/database/services/AgentConversationService'
 import TopicNodeService from '@/database/services/TopicNodeService'
 import DashboardService from '@/database/services/DashboardService'
 import WidgetService from '@/database/services/WidgetService'
@@ -108,8 +106,6 @@ const buildAllowList = (): Map<ServiceName, Set<string>> => {
     historyMessagePayloadService: HistoryMessagePayloadService,
     messageService: MessageService,
     scriptService: ScriptService,
-    agentMessageService: AgentMessageService,
-    agentConversationService: AgentConversationService,
     topicNodeService: TopicNodeService,
     dashboardService: DashboardService,
     widgetService: WidgetService,

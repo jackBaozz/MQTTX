@@ -5,9 +5,6 @@ import useServices from '@/database/useServices'
 import { getGlobal } from '@electron/remote'
 import { ipcRenderer } from 'electron'
 import { DEFAULT_MAX_PAYLOAD_DISPLAY_SIZE, normalizeMaxPayloadDisplaySize } from '@/utils/data'
-import { DEFAULT_AGENT_MAX_STEPS, normalizeAgentMaxSteps } from '@/utils/data'
-import { DEFAULT_AGENT_REASONING, migrateLegacyThinkingModel, normalizeAgentReasoning } from '@/utils/ai/reasoning'
-import type { AgentReasoning } from '@/utils/ai/reasoning'
 import {
   effectiveLowGraphicsMode,
   normalizeLowGraphicsPreference,
@@ -36,10 +33,6 @@ const SET_CURRENT_CONNECTION_ID = 'SET_CURRENT_CONNECTION_ID'
 const TOGGLE_SYNC_OS_THEME = 'TOGGLE_SYNC_OS_THEME'
 const TOGGLE_MULTI_TOPICS = 'TOGGLE_MULTI_TOPICS'
 const TOGGLE_JSON_HIGHLIGHT = 'TOGGLE_JSON_HIGHLIGHT'
-const SET_OPEN_AI_HOST = 'SET_OPEN_AI_HOST'
-const SET_OPEN_AI_API_KEY = 'SET_OPEN_AI_API_KEY'
-const SET_MODEL = 'SET_MODEL'
-const TOGGLE_ENABLE_AGENT = 'TOGGLE_ENABLE_AGENT'
 const SET_LOG_LEVEL = 'SET_LOG_LEVEL'
 const TOGGLE_SHOW_CONNECTION_LIST = 'TOGGLE_SHOW_CONNECTION_LIST'
 const SET_DATABASE_FAIL_MESSAGE = 'SET_DATABASE_FAIL_MESSAGE'
@@ -48,9 +41,6 @@ const TOGGLE_TOPIC_WHITESPACE_DETECTION = 'TOGGLE_TOPIC_WHITESPACE_DETECTION'
 const TOGGLE_DECOMPRESS_GZIP = 'TOGGLE_DECOMPRESS_GZIP'
 const SET_MAX_PAYLOAD_DISPLAY_SIZE = 'SET_MAX_PAYLOAD_DISPLAY_SIZE'
 const TOGGLE_ENABLE_HARDWARE_ACCELERATION = 'TOGGLE_ENABLE_HARDWARE_ACCELERATION'
-const SET_AGENT_PERMISSION_MODE = 'SET_AGENT_PERMISSION_MODE'
-const SET_AGENT_MAX_STEPS = 'SET_AGENT_MAX_STEPS'
-const SET_AGENT_REASONING = 'SET_AGENT_REASONING'
 const SET_BATCH_PUBLISH_ENABLED = 'SET_BATCH_PUBLISH_ENABLED'
 const SET_BATCH_STORAGE_MODE = 'SET_BATCH_STORAGE_MODE'
 const SET_BATCH_MAX_ITEMS = 'SET_BATCH_MAX_ITEMS'
@@ -117,10 +107,6 @@ const app = {
     willMessageVisible: true,
     currentScript: null,
     currentConnectionId: null,
-    enableAgent: initialSettings.enableAgent,
-    openAIAPIHost: initialSettings.openAIAPIHost || 'https://api.openai.com/v1',
-    openAIAPIKey: initialSettings.openAIAPIKey || '',
-    model: initialSettings.model || 'gpt-4o',
     logLevel: initialSettings.logLevel || 'info',
     showConnectionList: getShowConnectionList(),
     connectDatabaseFailMessage: initialSettings.connectDatabaseFailMessage || '',
@@ -135,9 +121,6 @@ const app = {
     lowGraphicsDetected: initialSettings.lowGraphicsDetected === true,
     // User preference: 'auto' follows the detection, 'on' / 'off' force it (no restart).
     lowGraphicsPreference: normalizeLowGraphicsPreference(getInitialSetting('lowGraphicsPreference')),
-    agentPermissionMode: getInitialSetting('agentPermissionMode', 'ask'),
-    agentMaxSteps: normalizeAgentMaxSteps(getInitialSetting('agentMaxSteps', DEFAULT_AGENT_MAX_STEPS)),
-    agentReasoning: normalizeAgentReasoning(getInitialSetting('agentReasoning', DEFAULT_AGENT_REASONING)),
     batchPublishEnabled: getInitialSetting('batchPublishEnabled', false) === true,
     batchStorageMode: normalizeBatchStorageMode(getInitialSetting('batchStorageMode')),
     batchMaxItems: normalizeBatchMaxItems(getInitialSetting('batchMaxItems')),
@@ -234,18 +217,6 @@ const app = {
     [SET_CURRENT_CONNECTION_ID](state: App, currentConnectionId: string) {
       state.currentConnectionId = currentConnectionId
     },
-    [SET_OPEN_AI_HOST](state: App, openAIHost: string) {
-      state.openAIAPIHost = openAIHost
-    },
-    [SET_OPEN_AI_API_KEY](state: App, openAIAPIKey: string) {
-      state.openAIAPIKey = openAIAPIKey
-    },
-    [SET_MODEL](state: App, model: App['model']) {
-      state.model = model
-    },
-    [TOGGLE_ENABLE_AGENT](state: App, enableAgent: boolean) {
-      state.enableAgent = enableAgent
-    },
     [SET_LOG_LEVEL](state: App, logLevel: LogLevel) {
       state.logLevel = logLevel
     },
@@ -270,15 +241,6 @@ const app = {
     },
     [TOGGLE_ENABLE_HARDWARE_ACCELERATION](state: App, enableHardwareAcceleration: boolean) {
       state.enableHardwareAcceleration = enableHardwareAcceleration
-    },
-    [SET_AGENT_PERMISSION_MODE](state: App, agentPermissionMode: 'ask' | 'auto') {
-      state.agentPermissionMode = agentPermissionMode
-    },
-    [SET_AGENT_MAX_STEPS](state: App, agentMaxSteps: number) {
-      state.agentMaxSteps = agentMaxSteps
-    },
-    [SET_AGENT_REASONING](state: App, agentReasoning: AgentReasoning) {
-      state.agentReasoning = agentReasoning
     },
     [SET_BATCH_PUBLISH_ENABLED](state: App, value: boolean): void {
       state.batchPublishEnabled = value
@@ -378,30 +340,6 @@ const app = {
     async SET_CURRENT_CONNECTION_ID({ commit }: any, currentConnectionId: string) {
       commit(SET_CURRENT_CONNECTION_ID, currentConnectionId)
     },
-    async TOGGLE_ENABLE_AGENT({ commit }: any, payload: App) {
-      const { settingService } = useServices()
-      commit(TOGGLE_ENABLE_AGENT, payload.enableAgent)
-      settingData.enableAgent = payload.enableAgent
-      await settingService.update(payload)
-    },
-    async SET_OPEN_AI_HOST({ commit }: any, payload: App) {
-      const { settingService } = useServices()
-      commit(SET_OPEN_AI_HOST, payload.openAIAPIHost)
-      settingData.openAIAPIHost = payload.openAIAPIHost
-      await settingService.update(payload)
-    },
-    async SET_OPEN_AI_API_KEY({ commit }: any, payload: App) {
-      const { settingService } = useServices()
-      commit(SET_OPEN_AI_API_KEY, payload.openAIAPIKey)
-      settingData.openAIAPIKey = payload.openAIAPIKey
-      await settingService.update(payload)
-    },
-    async SET_MODEL({ commit }: any, payload: App) {
-      const { settingService } = useServices()
-      commit(SET_MODEL, payload.model)
-      settingData.model = payload.model
-      await settingService.update(payload)
-    },
     async SET_LOG_LEVEL({ commit }: any, payload: App) {
       const { settingService } = useServices()
       commit(SET_LOG_LEVEL, payload.logLevel)
@@ -441,32 +379,6 @@ const app = {
       commit(TOGGLE_ENABLE_HARDWARE_ACCELERATION, payload.enableHardwareAcceleration)
       settingData.enableHardwareAcceleration = payload.enableHardwareAcceleration
       electronStore.set(ENABLE_HARDWARE_ACCELERATION_SETTING_KEY, payload.enableHardwareAcceleration)
-    },
-    SET_AGENT_PERMISSION_MODE({ commit }: any, payload: App) {
-      commit(SET_AGENT_PERMISSION_MODE, payload.agentPermissionMode)
-      electronStore.set('settings.agentPermissionMode', payload.agentPermissionMode)
-    },
-    SET_AGENT_MAX_STEPS({ commit }: any, payload: App) {
-      const normalizedValue = normalizeAgentMaxSteps(payload.agentMaxSteps)
-      commit(SET_AGENT_MAX_STEPS, normalizedValue)
-      electronStore.set('settings.agentMaxSteps', normalizedValue)
-    },
-    SET_AGENT_REASONING({ commit }: any, payload: App) {
-      const normalizedValue = normalizeAgentReasoning(payload.agentReasoning)
-      commit(SET_AGENT_REASONING, normalizedValue)
-      electronStore.set('settings.agentReasoning', normalizedValue)
-    },
-    /**
-     * One-off startup fix-up: model ids saved before reasoning became a setting carried a `-thinking`
-     * suffix. The suffix is dropped, and thinking stays on (High) unless the user picked a level.
-     * Dispatched once from `main.ts`, before the UI mounts.
-     */
-    async MIGRATE_LEGACY_AGENT_REASONING({ state, dispatch }: any) {
-      const migration = migrateLegacyThinkingModel(state.model, electronStore.get('settings.agentReasoning'))
-      if (!migration.migrated) return
-
-      await dispatch('SET_MODEL', { model: migration.model })
-      if (migration.agentReasoning) await dispatch('SET_AGENT_REASONING', { agentReasoning: migration.agentReasoning })
     },
     // eslint-disable-next-line @typescript-eslint/explicit-module-boundary-types
     [SET_BATCH_PUBLISH_ENABLED]({ commit }: any, payload: App): void {

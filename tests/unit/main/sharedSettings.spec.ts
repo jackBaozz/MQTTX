@@ -5,7 +5,6 @@ import { resolve } from 'path'
 import { runInNewContext } from 'vm'
 import Vue from 'vue'
 import * as data from '@/utils/data'
-import * as reasoning from '@/utils/ai/reasoning'
 import * as settings from '@/utils/settings'
 import * as lowGraphics from '@/utils/lowGraphics'
 
@@ -71,7 +70,6 @@ describe('shared settings across renderer lifetimes', () => {
       vue: Vue,
       log4js: { getLogger: () => ({ level: 'info' }) },
       '@/utils/data': data,
-      '@/utils/ai/reasoning': reasoning,
       '@/utils/settings': settings,
       '@/utils/lowGraphics': lowGraphics,
       '@/database/useServices': () => ({
@@ -167,7 +165,6 @@ describe('shared settings across renderer lifetimes', () => {
       vue: Vue,
       log4js: { getLogger: () => ({ level: 'info' }) },
       '@/utils/data': data,
-      '@/utils/ai/reasoning': reasoning,
       '@/utils/settings': settings,
       '@/utils/lowGraphics': lowGraphics,
       '@/database/useServices': () => ({ settingService: { update: async () => {} } }),

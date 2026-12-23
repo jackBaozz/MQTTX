@@ -20,7 +20,6 @@ const i18nModules: i18nLocaleModel = [
   'help',
   'update',
   'viewer',
-  'agent',
   'cloud',
 ]
 

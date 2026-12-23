@@ -1,9 +1,7 @@
 import Vue from 'vue'
 import { TranslateResult } from 'vue-i18n'
 import { IPublishPacket, MqttClient } from 'mqtt'
-import type { AIModel } from '@/utils/ai/models'
 import type { BatchStorageMode } from '@/utils/data'
-import type { AgentReasoning } from '@/utils/ai/reasoning'
 
 declare global {
   type $TSFixed = any
@@ -113,13 +111,6 @@ declare global {
     currentConnectionId: string | null
     connectionTreeState: ConnectionTreeStateMap
     jsonHighlight: boolean
-    enableAgent: boolean
-    agentPermissionMode: 'ask' | 'auto'
-    agentMaxSteps: number
-    agentReasoning: AgentReasoning
-    openAIAPIHost: string
-    openAIAPIKey: string
-    model: AIModel
     logLevel: LogLevel
     showConnectionList: boolean
     connectDatabaseFailMessage: string

@@ -4,7 +4,6 @@ import {
   getCollectionId,
   getSubscriptionId,
   getMessageId,
-  getAgentMessageId,
   ENCRYPT_KEY,
 } from '@/utils/idGenerator'
 
@@ -68,22 +67,6 @@ describe('idGenerator', () => {
       const ids = new Set()
       for (let i = 0; i < 1000; i++) {
         ids.add(getMessageId())
-      }
-      expect(ids.size).to.equal(1000)
-    })
-  })
-
-  describe('getAgentMessageId', () => {
-    it('should return a string starting with "agent_"', () => {
-      const agentMessageId = getAgentMessageId()
-      expect(agentMessageId).to.be.a('string')
-      expect(agentMessageId).to.match(/^agent_[a-f0-9-]{36}$/)
-    })
-
-    it('should generate unique IDs', () => {
-      const ids = new Set()
-      for (let i = 0; i < 1000; i++) {
-        ids.add(getAgentMessageId())
       }
       expect(ids.size).to.equal(1000)
     })
