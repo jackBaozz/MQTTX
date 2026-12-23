@@ -557,152 +557,163 @@
     </div>
 
     <div class="settings-agent">
-      <div class="settings-title">MQTTX Agent</div>
+      <button
+        type="button"
+        class="settings-title settings-agent-toggle"
+        :aria-expanded="agentSectionExpanded ? 'true' : 'false'"
+        @click="agentSectionExpanded = !agentSectionExpanded"
+      >
+        <span>MQTTX Agent</span>
+        <i :class="agentSectionExpanded ? 'el-icon-arrow-down' : 'el-icon-arrow-right'" aria-hidden="true"></i>
+      </button>
       <el-divider></el-divider>
+      <el-collapse-transition>
+        <div v-show="agentSectionExpanded">
+          <el-row class="settings-item" type="flex" justify="space-between" align="middle">
+            <el-col :span="20">
+              <label>{{ $t('settings.enableAgent') }}</label>
+            </el-col>
+            <el-col :span="4">
+              <el-switch
+                :value="enableAgent"
+                active-color="var(--color-action-green)"
+                inactive-color="#A2A9B0"
+                @change="handleEnableAgentSwitchChange"
+              >
+              </el-switch>
+            </el-col>
+          </el-row>
+          <el-divider></el-divider>
 
-      <el-row class="settings-item" type="flex" justify="space-between" align="middle">
-        <el-col :span="20">
-          <label>{{ $t('settings.enableAgent') }}</label>
-        </el-col>
-        <el-col :span="4">
-          <el-switch
-            :value="enableAgent"
-            active-color="var(--color-action-green)"
-            inactive-color="#A2A9B0"
-            @change="handleEnableAgentSwitchChange"
-          >
-          </el-switch>
-        </el-col>
-      </el-row>
-      <el-divider></el-divider>
+          <el-row class="settings-item" type="flex" justify="space-between" align="middle">
+            <el-col :span="18">
+              <label>{{ $t('settings.agentApiHost') }}</label>
+            </el-col>
+            <el-col :span="6">
+              <el-autocomplete
+                size="mini"
+                type="text"
+                clearable
+                v-model.trim="aiConfig.openAIAPIHost"
+                :fetch-suggestions="queryAIAPIHost"
+                :disabled="!enableAgent"
+                placeholder="https://api.openai.com/v1"
+                @select="handleAIConfigHostSelected"
+                @change="handleAIConfigChanged('host')"
+              ></el-autocomplete>
+            </el-col>
+          </el-row>
+          <el-divider></el-divider>
 
-      <el-row class="settings-item" type="flex" justify="space-between" align="middle">
-        <el-col :span="18">
-          <label>{{ $t('settings.agentApiHost') }}</label>
-        </el-col>
-        <el-col :span="6">
-          <el-autocomplete
-            size="mini"
-            type="text"
-            clearable
-            v-model.trim="aiConfig.openAIAPIHost"
-            :fetch-suggestions="queryAIAPIHost"
-            :disabled="!enableAgent"
-            placeholder="https://api.openai.com/v1"
-            @select="handleAIConfigHostSelected"
-            @change="handleAIConfigChanged('host')"
-          ></el-autocomplete>
-        </el-col>
-      </el-row>
-      <el-divider></el-divider>
+          <el-row class="settings-item" type="flex" justify="space-between" align="middle">
+            <el-col :span="18">
+              <label>{{ $t('settings.agentApiKey') }}</label>
+            </el-col>
+            <el-col :span="6">
+              <el-input
+                size="mini"
+                v-model.trim="aiConfig.openAIAPIKey"
+                placeholder="sk-*******"
+                type="password"
+                clearable
+                :disabled="!enableAgent"
+                @clear="handleAIConfigChanged('apiKey')"
+                @blur="handleAIConfigChanged('apiKey')"
+              ></el-input>
+            </el-col>
+          </el-row>
+          <el-divider></el-divider>
 
-      <el-row class="settings-item" type="flex" justify="space-between" align="middle">
-        <el-col :span="18">
-          <label>{{ $t('settings.agentApiKey') }}</label>
-        </el-col>
-        <el-col :span="6">
-          <el-input
-            size="mini"
-            v-model.trim="aiConfig.openAIAPIKey"
-            placeholder="sk-*******"
-            type="password"
-            clearable
-            :disabled="!enableAgent"
-            @clear="handleAIConfigChanged('apiKey')"
-            @blur="handleAIConfigChanged('apiKey')"
-          ></el-input>
-        </el-col>
-      </el-row>
-      <el-divider></el-divider>
+          <el-row class="settings-item" type="flex" justify="space-between" align="middle">
+            <el-col :span="18">
+              <label>{{ $t('settings.model') }}</label>
+            </el-col>
+            <el-col :span="6" v-click-outside="handleClickPresetOutside">
+              <transition name="el-zoom-in-bottom">
+                <el-cascader-panel
+                  v-if="showAIModelsSelect"
+                  class="ai-models-select"
+                  :options="AImodelsOptions"
+                  :props="{ emitPath: false, label: 'label' }"
+                  :value="aiConfig.model"
+                  @change="handleAIConfigModelSelected"
+                >
+                  <template slot-scope="{ data }">
+                    <ai-provider-icon :provider="optionIconProvider(data)" :model="optionIconModel(data)" />
+                    <span>{{ data.label }}</span>
+                  </template>
+                </el-cascader-panel>
+              </transition>
+              <el-input
+                size="mini"
+                :value="modelInputFocused ? aiConfig.model : modelLabel"
+                placeholder="gpt-4o"
+                type="text"
+                clearable
+                spellcheck="false"
+                :disabled="!enableAgent"
+                @clear="handleAIConfigChanged('model')"
+                @blur="handleModelBlur"
+                @focus="handleModelFocus"
+                @input="handleModelInput"
+              ></el-input>
+            </el-col>
+          </el-row>
+          <el-divider></el-divider>
 
-      <el-row class="settings-item" type="flex" justify="space-between" align="middle">
-        <el-col :span="18">
-          <label>{{ $t('settings.model') }}</label>
-        </el-col>
-        <el-col :span="6" v-click-outside="handleClickPresetOutside">
-          <transition name="el-zoom-in-bottom">
-            <el-cascader-panel
-              v-if="showAIModelsSelect"
-              class="ai-models-select"
-              :options="AImodelsOptions"
-              :props="{ emitPath: false, label: 'label' }"
-              :value="aiConfig.model"
-              @change="handleAIConfigModelSelected"
-            >
-              <template slot-scope="{ data }">
-                <ai-provider-icon :provider="optionIconProvider(data)" :model="optionIconModel(data)" />
-                <span>{{ data.label }}</span>
-              </template>
-            </el-cascader-panel>
-          </transition>
-          <el-input
-            size="mini"
-            :value="modelInputFocused ? aiConfig.model : modelLabel"
-            placeholder="gpt-4o"
-            type="text"
-            clearable
-            spellcheck="false"
-            :disabled="!enableAgent"
-            @clear="handleAIConfigChanged('model')"
-            @blur="handleModelBlur"
-            @focus="handleModelFocus"
-            @input="handleModelInput"
-          ></el-input>
-        </el-col>
-      </el-row>
-      <el-divider></el-divider>
+          <el-row class="settings-item" type="flex" justify="space-between" align="middle">
+            <el-col :span="18">
+              <label>{{ $t('settings.agentReasoning') }}</label>
+            </el-col>
+            <el-col :span="6">
+              <el-select size="mini" :value="currentReasoning" :disabled="!enableAgent" @change="handleReasoningChange">
+                <el-option
+                  v-for="level in reasoningLevels"
+                  :key="level"
+                  :value="level"
+                  :label="$t(levelLabel(level))"
+                ></el-option>
+              </el-select>
+            </el-col>
+          </el-row>
+          <el-divider></el-divider>
 
-      <el-row class="settings-item" type="flex" justify="space-between" align="middle">
-        <el-col :span="18">
-          <label>{{ $t('settings.agentReasoning') }}</label>
-        </el-col>
-        <el-col :span="6">
-          <el-select size="mini" :value="currentReasoning" :disabled="!enableAgent" @change="handleReasoningChange">
-            <el-option
-              v-for="level in reasoningLevels"
-              :key="level"
-              :value="level"
-              :label="$t(levelLabel(level))"
-            ></el-option>
-          </el-select>
-        </el-col>
-      </el-row>
-      <el-divider></el-divider>
+          <el-row class="settings-item" type="flex" justify="space-between" align="middle">
+            <el-col :span="18">
+              <label>{{ $t('settings.agentPermissionMode') }}</label>
+            </el-col>
+            <el-col :span="6">
+              <el-select
+                size="mini"
+                :value="agentPermissionMode"
+                :disabled="!enableAgent"
+                @change="handlePermissionModeChange"
+              >
+                <el-option :value="'ask'" :label="$t('settings.agentPermissionModeAsk')"></el-option>
+                <el-option :value="'auto'" :label="$t('settings.agentPermissionModeAuto')"></el-option>
+              </el-select>
+            </el-col>
+          </el-row>
+          <el-divider></el-divider>
 
-      <el-row class="settings-item" type="flex" justify="space-between" align="middle">
-        <el-col :span="18">
-          <label>{{ $t('settings.agentPermissionMode') }}</label>
-        </el-col>
-        <el-col :span="6">
-          <el-select
-            size="mini"
-            :value="agentPermissionMode"
-            :disabled="!enableAgent"
-            @change="handlePermissionModeChange"
-          >
-            <el-option :value="'ask'" :label="$t('settings.agentPermissionModeAsk')"></el-option>
-            <el-option :value="'auto'" :label="$t('settings.agentPermissionModeAuto')"></el-option>
-          </el-select>
-        </el-col>
-      </el-row>
-      <el-divider></el-divider>
-
-      <el-row class="settings-item" type="flex" justify="space-between" align="middle">
-        <el-col :span="20">
-          <label>{{ $t('settings.agentMaxSteps') }}</label>
-        </el-col>
-        <el-col :span="4">
-          <el-input-number
-            size="mini"
-            :value="agentMaxSteps"
-            :min="minAgentMaxSteps"
-            :max="maxAgentMaxSteps"
-            :disabled="!enableAgent"
-            @change="handleMaxStepsChange"
-          ></el-input-number>
-        </el-col>
-      </el-row>
-      <el-divider></el-divider>
+          <el-row class="settings-item" type="flex" justify="space-between" align="middle">
+            <el-col :span="20">
+              <label>{{ $t('settings.agentMaxSteps') }}</label>
+            </el-col>
+            <el-col :span="4">
+              <el-input-number
+                size="mini"
+                :value="agentMaxSteps"
+                :min="minAgentMaxSteps"
+                :max="maxAgentMaxSteps"
+                :disabled="!enableAgent"
+                @change="handleMaxStepsChange"
+              ></el-input-number>
+            </el-col>
+          </el-row>
+          <el-divider></el-divider>
+        </div>
+      </el-collapse-transition>
     </div>
 
     <MCP-settings v-if="enableAgent" />
@@ -826,6 +837,8 @@ export default class Settings extends Vue {
 
   private showAIModelsSelect = false
   private modelInputFocused = false
+  /** The Agent rows are secondary; keep them folded until the user opens the section. */
+  private agentSectionExpanded = false
 
   get modelLabel(): string {
     return getModelLabel(this.aiConfig.model)
@@ -1225,6 +1238,22 @@ export default class Settings extends Vue {
   .settings-title {
     color: var(--color-text-light);
     margin-bottom: -5px;
+  }
+
+  .settings-agent-toggle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    padding: 0;
+    border: none;
+    background: transparent;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    i {
+      font-size: 12px;
+    }
   }
 
   .settings-item {
