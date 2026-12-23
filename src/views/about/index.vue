@@ -137,7 +137,8 @@
 <script lang="ts">
 import { Component, Vue } from 'vue-property-decorator'
 import { Getter } from 'vuex-class'
-import { ipcRenderer } from 'electron'
+import { appOpenExternalUrl } from '@/platform/ipc'
+import { isTauri } from '@/platform/tauri'
 import version from '@/version'
 import gaCustomLinks from '@/utils/gaCustomLinks'
 
@@ -188,13 +189,17 @@ export default class About extends Vue {
 
   private checkUpdate(): void {
     this.isCheckingUpdate = true
-    ipcRenderer.send('clickUpdate')
+    this.goToLink(this.releasesLink)
     setTimeout(() => {
       this.isCheckingUpdate = false
-    }, 2000)
+    }, 600)
   }
 
   private goToLink(url: string) {
+    if (isTauri()) {
+      void appOpenExternalUrl(url).catch(() => undefined)
+      return
+    }
     const windowUrl = window.open(url)
     if (windowUrl) {
       windowUrl.opener = null

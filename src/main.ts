@@ -1,32 +1,43 @@
-import 'reflect-metadata' // Required by TypoORM.
+import 'reflect-metadata'
 import Vue from 'vue'
 import VueI18n from 'vue-i18n'
 import VueClipboard from 'vue-clipboard2'
-import path from 'path'
-import log4js from 'log4js'
 import VueRx from 'vue-rx'
 
 import ElementLocale from 'element-ui/lib/locale'
 
-import { ipcRenderer } from 'electron'
+import { appGetBootstrap, dbReady } from './platform/ipc'
+import { PlatformLogPlugin, platformLogger } from './platform/logger'
+import { initPlatformStore } from './platform/store'
+import { isTauri } from './platform/tauri'
+import { setBootstrapSnapshot } from './utils/bootstrap'
 import Lang from './lang'
 import element from './utils/element'
-import { getOrCreateLogDir } from './utils/logger'
-import logConfig from './plugins/logPlugin/logConfig.json'
-// `db-ready` resolves once main has opened the database and run its migrations.
-// Main keeps the only TypeORM connection; the renderer reaches the services
-// through IPC (see database/rendererServices.ts), so it opens none of its own.
-ipcRenderer.invoke('db-ready').then(async () => {
-  // Store and route imports read settings, so load them only after main is ready.
+
+// Load bootstrap state and initialize the platform store before requiring `./store`,
+// which reads the initial settings snapshot at module import time.
+const bootstrapApp = async (): Promise<void> => {
+  if (isTauri()) {
+    const snapshot = await appGetBootstrap()
+    const sharedData = snapshot?.sharedData && typeof snapshot.sharedData === 'object' ? { ...snapshot.sharedData } : {}
+    setBootstrapSnapshot({ ...snapshot, sharedData })
+    await initPlatformStore(snapshot.store)
+    try {
+      await dbReady()
+    } catch (error) {
+      if (!sharedData.connectDatabaseFailMessage) {
+        sharedData.connectDatabaseFailMessage = error instanceof Error ? error.message : String(error)
+        setBootstrapSnapshot({ ...snapshot, sharedData })
+      }
+    }
+  } else {
+    await initPlatformStore()
+  }
+
+  // Store and route imports read settings, so load them only after bootstrap is ready.
   const store = require('./store').default
   const router = require('./router').default
   const App = require('./App.vue').default
-  const VueLog4js = require('./plugins/logPlugin').default
-
-  const LOG_DIR = getOrCreateLogDir()
-  const LOG_PATH = path.join(LOG_DIR, 'log')
-  logConfig.appenders.fileOutput.filename = LOG_PATH
-  const config: log4js.Configuration = logConfig
 
   // Clipboard
   VueClipboard.config.appendToBody = false
@@ -35,7 +46,7 @@ ipcRenderer.invoke('db-ready').then(async () => {
   Vue.use(element)
   Vue.use(VueI18n)
   Vue.use(VueClipboard)
-  Vue.use(VueLog4js, config)
+  Vue.use(PlatformLogPlugin, { level: store.state.app.logLevel || 'info' })
   Vue.use(VueRx)
 
   const locale: Language = store.state.app.currentLang
@@ -52,10 +63,7 @@ ipcRenderer.invoke('db-ready').then(async () => {
   // performance regressions are traceable from real sessions.
   try {
     const perfMonitor = require('./utils/perfMonitor').default
-    const getLogger = require('log4js').getLogger as (() => { warn: (message: string) => void }) | undefined
-    if (typeof getLogger === 'function') {
-      perfMonitor.startLongtaskMonitor({ warn: (message: string) => getLogger().warn(message) })
-    }
+    perfMonitor.startLongtaskMonitor({ warn: (message: string) => platformLogger.warn(message) })
   } catch {
     // Diagnostics only; never block app startup.
   }
@@ -66,4 +74,6 @@ ipcRenderer.invoke('db-ready').then(async () => {
     i18n: vueI18n,
     render: (h) => h(App),
   }).$mount('#app')
-})
+}
+
+void bootstrapApp()

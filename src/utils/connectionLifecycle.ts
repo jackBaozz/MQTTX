@@ -1,13 +1,16 @@
 import type { MqttClient } from 'mqtt'
+import type { TauriMqttClient } from '@/platform/mqtt'
 import { tearDownMessagePipeline } from '@/utils/connectionMessagePipeline'
+
+type LifecycleClient = Partial<MqttClient> | Partial<TauriMqttClient>
 
 /** mqtt.js waits for the socket to close without any timeout, so a graceful disconnect gets this long. */
 export const DISCONNECT_TIMEOUT = 3000
 
 /** mqtt.js keeps its socket on the untyped `client.stream`; destroying it is the only way to force a close. */
-export const destroyClientTransport = (client: Partial<MqttClient> | undefined): void => {
+export const destroyClientTransport = (client: LifecycleClient | undefined): void => {
   if (!client) return
-  const stream = (client as Partial<MqttClient> & { stream?: { destroyed?: boolean; destroy?: () => void } }).stream
+  const stream = (client as { stream?: { destroyed?: boolean; destroy?: () => void } }).stream
   if (stream && !stream.destroyed && typeof stream.destroy === 'function') {
     stream.destroy()
   }
@@ -20,7 +23,7 @@ export const destroyClientTransport = (client: Partial<MqttClient> | undefined):
  * socket to close, so a dead link leaves the callback pending forever. A second `end(true)` is a no-op
  * while it is disconnecting, so the transport is dropped after `timeout` instead.
  */
-export const stopBackgroundClient = (client: Partial<MqttClient>, timeout = DISCONNECT_TIMEOUT): Promise<void> =>
+export const stopBackgroundClient = (client: LifecycleClient, timeout = DISCONNECT_TIMEOUT): Promise<void> =>
   new Promise((resolve) => {
     let settled = false
     let timer: ReturnType<typeof setTimeout> | null = null

@@ -47,8 +47,7 @@
 <script lang="ts">
 import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
 import { Getter } from 'vuex-class'
-import fs from 'fs'
-import { dialog } from '@electron/remote'
+import { openFileDialog, readTextFile } from '@/platform/dialog'
 import MyDialog from './MyDialog.vue'
 import { ElLoadingComponent } from 'element-ui/types/loading'
 
@@ -78,56 +77,41 @@ export default class ImportScript extends Vue {
     this.showDialog = val
   }
 
-  private getFileData() {
+  private async getFileData() {
     let loading: ElLoadingComponent | undefined = undefined
     const extensions = this.extension === 'avsc' ? ['avsc', 'json'] : [`${this.extension}`]
-    dialog
-      .showOpenDialog({
-        properties: ['openFile'],
+    try {
+      const selected = await openFileDialog({
         filters: [{ name: '', extensions }],
       })
-      .then((res) => {
-        const { filePaths } = res
-        if (filePaths.length) {
-          loading = this.$loading({
-            target: '.import-data .el-dialog',
-            spinner: 'el-icon-loading',
-          })
-          const filePath = filePaths[0]
-          this.getFileContentByFs(filePath)
-        }
-      })
-      .catch((err: Error) => {
-        this.$message.error(err.message)
-      })
-      .finally(() => {
-        loading?.close()
-      })
+      const filePath = Array.isArray(selected) ? selected[0] : selected
+      if (filePath) {
+        loading = this.$loading({
+          target: '.import-data .el-dialog',
+          spinner: 'el-icon-loading',
+        })
+        await this.getFileContentByFs(filePath)
+      }
+    } catch (err) {
+      this.$message.error(err instanceof Error ? err.message : String(err))
+    } finally {
+      loading?.close()
+    }
   }
 
-  private getFileContentByFs(filePath: string) {
-    fs.readFile(filePath, 'utf-8', (err, content) => {
-      if (err) {
-        this.$message.error(`${this.$t('connections.readFileErr')}${err.message}`)
-        return
-      }
-      try {
-        this.assignValueToRecord(filePath, content)
-      } catch (err) {
-        this.$message.error((err as Error).toString())
-      }
-    })
+  private async getFileContentByFs(filePath: string) {
+    try {
+      const content = await readTextFile(filePath)
+      this.assignValueToRecord(filePath, content)
+    } catch (err) {
+      this.$message.error(`${this.$t('connections.readFileErr')}${err instanceof Error ? err.message : String(err)}`)
+    }
   }
 
   private assignValueToRecord(filePath: string, fileContent: string) {
     if (fileContent) {
-      if (!fileContent) {
-        this.$message.error(this.$tc('connections.fileContentRequired'))
-        return
-      }
       this.record.filePath = filePath
-      const nameIndex = filePath.split('/').length - 1
-      this.record.fileName = filePath.split('/')[nameIndex]
+      this.record.fileName = filePath.split(/[/\\]/).pop() || filePath
       this.record.fileContent = fileContent
     }
   }

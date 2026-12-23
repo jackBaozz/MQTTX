@@ -16,8 +16,9 @@
 <script lang="ts">
 import { Component, Vue, Watch } from 'vue-property-decorator'
 import { Getter, Action } from 'vuex-class'
-import { nativeTheme } from '@electron/remote'
-import { ipcRenderer } from 'electron'
+import { appBroadcastSetting } from '@/platform/ipc'
+import { isTauri } from '@/platform/tauri'
+import { isOsDark } from '@/utils/bootstrap'
 import Ipc from '@/components/Ipc.vue'
 import Leftbar from '@/components/Leftbar.vue'
 import DatabaseError from '@/components/DatabaseError.vue'
@@ -45,10 +46,9 @@ export default class Home extends Vue {
   private updateActive = false
 
   private setTheme(theme: Theme, persist = true): void {
-    const { shouldUseDarkColors } = nativeTheme
     let currentTheme = theme
     if (this.syncOsTheme) {
-      currentTheme = shouldUseDarkColors ? 'night' : 'light'
+      currentTheme = isOsDark() ? 'night' : 'light'
     }
     const bodyTag: HTMLBodyElement | null = document.querySelector('body')
     if (!bodyTag) {
@@ -104,7 +104,9 @@ export default class Home extends Vue {
     const software = detectSoftwareRenderer(readWebGLRenderer)
     if (software === null) return
     this.$store.commit('SET_LOW_GRAPHICS_DETECTED', software)
-    ipcRenderer.send('setting', 'lowGraphicsDetected', software)
+    if (isTauri()) {
+      void appBroadcastSetting('lowGraphicsDetected', software).catch(() => undefined)
+    }
   }
 
   private created() {

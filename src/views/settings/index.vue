@@ -228,28 +228,11 @@
           </el-tooltip>
         </el-col>
         <el-col :span="4">
-          <el-button
-            class="settings-btn"
-            type="primary"
-            size="mini"
-            icon="el-icon-download"
-            :loading="installing"
-            @click="handleInstallCLI"
-          >
+          <el-button class="settings-btn" type="primary" size="mini" icon="el-icon-top-right" @click="handleInstallCLI">
           </el-button>
         </el-col>
       </el-row>
       <el-divider></el-divider>
-      <el-dialog
-        width="50%"
-        :title="$t('settings.downloadingCLI')"
-        :close-on-click-modal="false"
-        :visible.sync="progressVisible"
-        :show-close="false"
-        append-to-body
-      >
-        <el-progress :percentage="progressValue" color="var(--color-main-green)"></el-progress>
-      </el-dialog>
     </div>
 
     <div class="settings-advanced settings-grid">
@@ -597,13 +580,12 @@
 import { Component, Vue } from 'vue-property-decorator'
 import type { LowGraphicsPreference } from '@/utils/lowGraphics'
 import { Getter, Action } from 'vuex-class'
-import { ipcRenderer } from 'electron'
-import { app as remoteApp } from '@electron/remote'
+import { appOpenExternalUrl, appRelaunch } from '@/platform/ipc'
+import { isTauri } from '@/platform/tauri'
 import ImportData from '@/components/ImportData.vue'
 import ExportData from '@/components/ExportData.vue'
 import ConnectionTransferDialog, { TransferDialogMode } from '@/components/ConnectionTransferDialog.vue'
 import ClearUpHistoryData from '@/components/ClearUpHistoryData.vue'
-import throttle from 'lodash/throttle'
 import {
   MIN_BATCH_MAX_ITEMS,
   MAX_BATCH_MAX_ITEMS,
@@ -884,8 +866,11 @@ export default class Settings extends Vue {
       type: 'warning',
     })
       .then(() => {
-        remoteApp.relaunch()
-        remoteApp.exit()
+        if (isTauri()) {
+          void appRelaunch().catch(() => undefined)
+        } else {
+          window.location.reload()
+        }
       })
       .catch(() => undefined)
   }
@@ -894,34 +879,16 @@ export default class Settings extends Vue {
     this.payloadDisplaySizeValue = this.maxPayloadDisplaySize
   }
 
-  private progressVisible = false
-  private installing = false
-  private progressValue = 0
-
   private handleInstallCLI() {
-    const throttledUpdate = throttle((progress, showProgress) => {
-      this.progressValue = parseFloat((progress * 100).toFixed(2))
-      this.progressVisible = showProgress
-    }, 200)
-    this.installing = true
-    ipcRenderer.send('installCLI')
-    ipcRenderer.on('downloadCLI', (event, ...args) => {
-      const progress = args[0]
-      const showProgress = args[1]
-      throttledUpdate(progress, showProgress)
-    })
-    ipcRenderer.on('installedCLI', () => {
-      this.installing = false
-    })
-  }
-
-  private unbindIpcEvents(): void {
-    ipcRenderer.removeAllListeners('downloadCLI')
-    ipcRenderer.removeAllListeners('installedCLI')
-  }
-
-  private destroyed(): void {
-    this.unbindIpcEvents()
+    const cliUrl = 'https://mqttx.app/cli'
+    if (isTauri()) {
+      void appOpenExternalUrl(cliUrl).catch(() => undefined)
+      return
+    }
+    const windowUrl = window.open(cliUrl)
+    if (windowUrl) {
+      windowUrl.opener = null
+    }
   }
 }
 </script>

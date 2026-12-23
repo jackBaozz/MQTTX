@@ -1,6 +1,7 @@
 import Vue from 'vue'
 import { TranslateResult } from 'vue-i18n'
-import { IPublishPacket, MqttClient } from 'mqtt'
+import type { MqttClient } from 'mqtt'
+import type { TauriMqttClient } from '@/platform/mqtt'
 import type { BatchStorageMode } from '@/utils/data'
 
 declare global {
@@ -80,7 +81,7 @@ declare global {
   // Vuex state
   interface ActiveConnection {
     [id: string]: {
-      client: MqttClient
+      client: MqttClient | TauriMqttClient
       connected: boolean
       subscriptions?: SubscriptionModel[]
       batchRequested?: boolean
@@ -145,7 +146,7 @@ declare global {
   // Connections
   interface Client {
     readonly id: string
-    client: Partial<MqttClient>
+    client: Partial<MqttClient> | Partial<TauriMqttClient>
     connected?: boolean
     batchRequested?: boolean
     batchSelected?: boolean

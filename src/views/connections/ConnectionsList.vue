@@ -211,7 +211,8 @@ import { Component, Vue, Watch } from 'vue-property-decorator'
 import { Getter, Action } from 'vuex-class'
 import Contextmenu from '@/components/Contextmenu.vue'
 import ConnectionTransferDialog, { TransferDialogMode } from '@/components/ConnectionTransferDialog.vue'
-import { ipcRenderer } from 'electron'
+import { windowGetBounds, windowOpenConnection } from '@/platform/ipc'
+import { isTauri } from '@/platform/tauri'
 import { TreeNode, ElTree } from 'element-ui/types/tree'
 import { getClientId, getCollectionId } from '@/utils/idGenerator'
 import { flushCurSequenceId } from '@/utils/connections'
@@ -413,15 +414,14 @@ export default class ConnectionsList extends Vue {
     event: MouseEvent,
   ) {
     const { clientX, clientY } = event
-    ipcRenderer.send('getWindowSize')
-    // `once` instead of `on`: the listener fired (or never will) after this
-    // single answer; `on` accumulated one leaked listener per drag.
-    ipcRenderer.once('getWindowSize', (_event: Electron.Event, ...args: any[]) => {
-      const { height, width } = args[0]
-      if (clientX > width || clientX < 0 || clientY > height || clientY < 0) {
-        ipcRenderer.send('newWindow', draggingNode.data.id)
-      }
-    })
+    if (!isTauri() || !draggingNode.data.id) return
+    void windowGetBounds()
+      .then(({ height, width }) => {
+        if (clientX > width || clientX < 0 || clientY > height || clientY < 0) {
+          void windowOpenConnection(draggingNode.data.id as string).catch(() => undefined)
+        }
+      })
+      .catch(() => undefined)
   }
 
   private async handleDrop(
@@ -701,8 +701,10 @@ export default class ConnectionsList extends Vue {
   }
 
   private handleNewWindow() {
-    if (this.selectedConnection) {
-      ipcRenderer.send('newWindow', this.selectedConnection.id)
+    if (this.selectedConnection?.id) {
+      if (isTauri()) {
+        void windowOpenConnection(this.selectedConnection.id).catch(() => undefined)
+      }
       this.showContextmenu = false
     }
   }

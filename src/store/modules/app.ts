@@ -1,9 +1,11 @@
 import Vue from 'vue'
 import { normalizeBatchStorageMode, normalizeBatchMaxItems, normalizeBatchMaxBytes } from '@/utils/data'
-import log4js from 'log4js'
 import useServices from '@/database/useServices'
-import { getGlobal } from '@electron/remote'
-import { ipcRenderer } from 'electron'
+import { appBroadcastSetting } from '@/platform/ipc'
+import { platformLogger, type PlatformLogLevel } from '@/platform/logger'
+import { platformStore } from '@/platform/store'
+import { isTauri } from '@/platform/tauri'
+import { getBootstrapSnapshot } from '@/utils/bootstrap'
 import { DEFAULT_MAX_PAYLOAD_DISPLAY_SIZE, normalizeMaxPayloadDisplaySize } from '@/utils/data'
 import {
   effectiveLowGraphicsMode,
@@ -11,9 +13,6 @@ import {
   type LowGraphicsPreference,
 } from '@/utils/lowGraphics'
 import { ENABLE_HARDWARE_ACCELERATION_SETTING_KEY, getEnableHardwareAccelerationSetting } from '@/utils/settings'
-
-const Store = require('electron-store')
-const electronStore = new Store()
 
 const TOGGLE_THEME = 'TOGGLE_THEME'
 const TOGGLE_LANG = 'TOGGLE_LANG'
@@ -56,12 +55,11 @@ const getShowConnectionList = (): boolean => {
   return JSON.parse(_showConnectionList)
 }
 
-// Snapshot settings once at startup to avoid repeated synchronous disk reads,
-// while falling back to `electronStore.get()` for minimal mocks without `.store`.
+// Snapshot settings once at startup from platformStore.
 const readInitialSettings = (): Record<string, unknown> | undefined => {
-  const rawStore = electronStore.store
+  const rawStore = platformStore.store
   if (!rawStore || typeof rawStore !== 'object') return undefined
-  const settings = (rawStore as Record<string, unknown>).settings
+  const settings = rawStore.settings
   return settings && typeof settings === 'object' ? (settings as Record<string, unknown>) : {}
 }
 const initialStoreSettings = readInitialSettings()
@@ -70,14 +68,14 @@ const getInitialSetting = (key: string, fallback?: unknown): any => {
     const value = initialStoreSettings[key]
     return value === undefined ? fallback : value
   }
-  return electronStore.get(`settings.${key}`, fallback)
+  return platformStore.get(`settings.${key}`, fallback)
 }
 const initialSettingsStore = {
   get: (key: string) => {
     if (initialStoreSettings && key.startsWith('settings.')) {
       return initialStoreSettings[key.slice('settings.'.length)]
     }
-    return electronStore.get(key)
+    return platformStore.get(key)
   },
 }
 
@@ -85,9 +83,8 @@ const getEnableHardwareAcceleration = (): boolean => {
   return getEnableHardwareAccelerationSetting(initialSettingsStore)
 }
 
-// Read values in one IPC; keep the remote handle for live writes back to main.
-const initialSettings = ipcRenderer.sendSync('get-shared-data')
-const settingData = getGlobal('sharedData')
+const bootstrap = getBootstrapSnapshot()
+const initialSettings = (bootstrap.sharedData || {}) as Record<string, any>
 
 const app = {
   state: {
@@ -118,7 +115,7 @@ const app = {
     ),
     enableHardwareAcceleration: getEnableHardwareAcceleration(),
     // What the main process detected at `ready` (software GPU / hardware acceleration off).
-    lowGraphicsDetected: initialSettings.lowGraphicsDetected === true,
+    lowGraphicsDetected: initialSettings.lowGraphicsDetected === true || bootstrap.lowGraphicsDetected === true,
     // User preference: 'auto' follows the detection, 'on' / 'off' force it (no restart).
     lowGraphicsPreference: normalizeLowGraphicsPreference(getInitialSetting('lowGraphicsPreference')),
     batchPublishEnabled: getInitialSetting('batchPublishEnabled', false) === true,
@@ -265,49 +262,41 @@ const app = {
     async TOGGLE_THEME({ commit }: any, payload: App) {
       const { settingService } = useServices()
       commit(TOGGLE_THEME, payload.currentTheme)
-      settingData.currentTheme = payload.currentTheme
       await settingService.update(payload)
     },
     async TOGGLE_LANG({ commit }: any, payload: App) {
       const { settingService } = useServices()
       commit(TOGGLE_LANG, payload.currentLang)
-      settingData.currentLang = payload.currentLang
       await settingService.update(payload)
     },
     async TOGGLE_AUTO_CHECK({ commit }: any, payload: App) {
       const { settingService } = useServices()
       commit(TOGGLE_AUTO_CHECK, payload.autoCheck)
-      settingData.autoCheck = payload.autoCheck
       await settingService.update(payload)
     },
     async TOGGLE_AUTO_RESUB({ commit }: any, payload: App) {
       const { settingService } = useServices()
       commit(TOGGLE_AUTO_RESUB, payload.autoResub)
-      settingData.autoResub = payload.autoResub
       await settingService.update(payload)
     },
     async TOGGLE_SYNC_OS_THEME({ commit }: any, payload: App) {
       const { settingService } = useServices()
       commit(TOGGLE_SYNC_OS_THEME, payload.syncOsTheme)
-      settingData.syncOsTheme = payload.syncOsTheme
       await settingService.update(payload)
     },
     async TOGGLE_MULTI_TOPICS({ commit }: any, payload: App) {
       const { settingService } = useServices()
       commit(TOGGLE_MULTI_TOPICS, payload.multiTopics)
-      settingData.multiTopics = payload.multiTopics
       await settingService.update(payload)
     },
     async TOGGLE_JSON_HIGHLIGHT({ commit }: any, payload: App) {
       const { settingService } = useServices()
       commit(TOGGLE_JSON_HIGHLIGHT, payload.jsonHighlight)
-      settingData.jsonHighlight = payload.jsonHighlight
       await settingService.update(payload)
     },
     async SET_MAX_RECONNECT_TIMES({ commit }: any, payload: App) {
       const { settingService } = useServices()
       commit(SET_MAX_RECONNECT_TIMES, payload.maxReconnectTimes)
-      settingData.maxReconnectTimes = payload.maxReconnectTimes
       await settingService.update(payload)
     },
     async CHANGE_ACTIVE_CONNECTION({ commit }: any, payload: App) {
@@ -343,9 +332,11 @@ const app = {
     async SET_LOG_LEVEL({ commit }: any, payload: App) {
       const { settingService } = useServices()
       commit(SET_LOG_LEVEL, payload.logLevel)
-      settingData.logLevel = payload.logLevel
       // Apply the level to the running logger too, so the change takes effect immediately
-      log4js.getLogger().level = payload.logLevel
+      platformLogger.level = payload.logLevel as PlatformLogLevel
+      if (isTauri()) {
+        void appBroadcastSetting('logLevel', payload.logLevel).catch(() => undefined)
+      }
       await settingService.update(payload)
     },
     TOGGLE_SHOW_CONNECTION_LIST({ commit }: any, payload: App) {
@@ -357,67 +348,64 @@ const app = {
     async TOGGLE_IGNORE_QOS0_MESSAGE({ commit }: any, payload: App) {
       const { settingService } = useServices()
       commit(TOGGLE_IGNORE_QOS0_MESSAGE, payload.ignoreQoS0Message)
-      settingData.ignoreQoS0Message = payload.ignoreQoS0Message
       await settingService.update(payload)
     },
     TOGGLE_TOPIC_WHITESPACE_DETECTION({ commit }: any, payload: App) {
       commit(TOGGLE_TOPIC_WHITESPACE_DETECTION, payload.topicWhitespaceDetection)
-      settingData.topicWhitespaceDetection = payload.topicWhitespaceDetection
-      electronStore.set('settings.topicWhitespaceDetection', payload.topicWhitespaceDetection)
+      platformStore.set('settings.topicWhitespaceDetection', payload.topicWhitespaceDetection)
     },
     TOGGLE_DECOMPRESS_GZIP({ commit }: any, payload: App) {
       commit(TOGGLE_DECOMPRESS_GZIP, payload.decompressGzip)
-      settingData.decompressGzip = payload.decompressGzip
-      electronStore.set('settings.decompressGzip', payload.decompressGzip)
+      platformStore.set('settings.decompressGzip', payload.decompressGzip)
     },
     SET_MAX_PAYLOAD_DISPLAY_SIZE({ commit }: any, payload: App) {
       const normalizedValue = normalizeMaxPayloadDisplaySize(payload.maxPayloadDisplaySize)
       commit(SET_MAX_PAYLOAD_DISPLAY_SIZE, normalizedValue)
-      electronStore.set('settings.maxPayloadDisplaySize', normalizedValue)
+      platformStore.set('settings.maxPayloadDisplaySize', normalizedValue)
     },
     TOGGLE_ENABLE_HARDWARE_ACCELERATION({ commit }: any, payload: App) {
       commit(TOGGLE_ENABLE_HARDWARE_ACCELERATION, payload.enableHardwareAcceleration)
-      settingData.enableHardwareAcceleration = payload.enableHardwareAcceleration
-      electronStore.set(ENABLE_HARDWARE_ACCELERATION_SETTING_KEY, payload.enableHardwareAcceleration)
+      platformStore.set(ENABLE_HARDWARE_ACCELERATION_SETTING_KEY, payload.enableHardwareAcceleration)
     },
     // eslint-disable-next-line @typescript-eslint/explicit-module-boundary-types
     [SET_BATCH_PUBLISH_ENABLED]({ commit }: any, payload: App): void {
       commit(SET_BATCH_PUBLISH_ENABLED, payload.batchPublishEnabled)
-      electronStore.set('settings.batchPublishEnabled', payload.batchPublishEnabled)
+      platformStore.set('settings.batchPublishEnabled', payload.batchPublishEnabled)
     },
     // eslint-disable-next-line @typescript-eslint/explicit-module-boundary-types
     [SET_BATCH_STORAGE_MODE]({ commit }: any, payload: App): void {
       const normalizedValue = normalizeBatchStorageMode(payload.batchStorageMode)
       if (normalizedValue !== payload.batchStorageMode) return
       commit(SET_BATCH_STORAGE_MODE, normalizedValue)
-      electronStore.set('settings.batchStorageMode', normalizedValue)
+      platformStore.set('settings.batchStorageMode', normalizedValue)
     },
     // eslint-disable-next-line @typescript-eslint/explicit-module-boundary-types
     [SET_BATCH_MAX_ITEMS]({ commit }: any, payload: App): void {
       const normalizedValue = normalizeBatchMaxItems(payload.batchMaxItems)
       if (normalizedValue !== payload.batchMaxItems) return
       commit(SET_BATCH_MAX_ITEMS, normalizedValue)
-      electronStore.set('settings.batchMaxItems', normalizedValue)
+      platformStore.set('settings.batchMaxItems', normalizedValue)
     },
     // eslint-disable-next-line @typescript-eslint/explicit-module-boundary-types
     [SET_LOW_GRAPHICS_PREFERENCE]({ commit, state }: any, payload: { preference: LowGraphicsPreference }): void {
       const preference = normalizeLowGraphicsPreference(payload.preference)
       commit(SET_LOW_GRAPHICS_PREFERENCE, preference)
-      electronStore.set('settings.lowGraphicsPreference', preference)
-      // Main stores the effective value for windows opened later, and broadcasts
-      // the *preference* so open windows recompute it against their own detection.
-      ipcRenderer.send(
-        'setting',
-        'lowGraphics',
-        preference,
-        effectiveLowGraphicsMode(preference, state.lowGraphicsDetected),
-      )
+      platformStore.set('settings.lowGraphicsPreference', preference)
+      if (isTauri()) {
+        // Backend stores the effective value for windows opened later, and broadcasts
+        // the *preference* so open windows recompute it against their own detection.
+        void appBroadcastSetting(
+          'lowGraphics',
+          preference,
+          effectiveLowGraphicsMode(preference, state.lowGraphicsDetected),
+        ).catch(() => undefined)
+      }
     },
     [SET_BATCH_MAX_BYTES]({ commit }: any, payload: App): void {
       const normalizedValue = normalizeBatchMaxBytes(payload.batchMaxBytes)
       if (normalizedValue !== payload.batchMaxBytes) return
       commit(SET_BATCH_MAX_BYTES, normalizedValue)
-      electronStore.set('settings.batchMaxBytes', normalizedValue)
+      platformStore.set('settings.batchMaxBytes', normalizedValue)
     },
   },
 }

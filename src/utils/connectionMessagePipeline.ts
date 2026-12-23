@@ -1,7 +1,8 @@
 import type { MqttClient } from 'mqtt'
+import type { TauriMqttClient } from '@/platform/mqtt'
 
 /** The live MQTT client is only used as an identity key for its pipeline */
-type PipelineClient = Partial<MqttClient>
+type PipelineClient = Partial<MqttClient> | Partial<TauriMqttClient>
 
 /**
  * Keeps one message pipeline per MQTT client.

@@ -1,4 +1,4 @@
-import { MqttClient, IClientOptions } from 'mqtt'
+import type { MqttClient, IClientOptions } from 'mqtt'
 import { ScramAuth, ScramAlgorithm } from '@/utils/scramAuth'
 
 export const setupScramAuth = (record: ConnectionModel, options: IClientOptions): ScramAuth | undefined => {
