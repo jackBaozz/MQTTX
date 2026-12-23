@@ -384,6 +384,7 @@ import { matchTopicMethod } from '@/utils/topicMatch'
 import { createClient, ignoreQoS0Message } from '@/utils/mqttUtils'
 import { setPublishMQTT5Properties } from '@/utils/mqtt5Properties'
 import { bindMessagePipeline, tearDownMessagePipeline } from '@/utils/connectionMessagePipeline'
+import { DISCONNECT_TIMEOUT, destroyClientTransport } from '@/utils/connectionLifecycle'
 import { decodePayloadByType, encodePayloadByType } from '@/utils/payloadEncoder'
 import { createMessageScroll } from '@/utils/messageScroll'
 import { decodeBatch, encodeBatchPayload, validateBatchSelection } from '@/utils/batchPublishing'
@@ -446,18 +447,6 @@ const receiveWrites = new WeakMap<Partial<MqttClient>, { flush: Subject<void>; p
 
 /** Merge window for background unread counters (see renderMessage). */
 const UNREAD_FLUSH_INTERVAL = 250
-
-/** mqtt.js waits for the socket to close without any timeout, so a graceful disconnect gets this long. */
-const DISCONNECT_TIMEOUT = 3000
-
-/** mqtt.js keeps its socket on the untyped `client.stream`; destroying it is the only way to force a close. */
-const destroyClientTransport = (client: Partial<MqttClient> | undefined): void => {
-  if (!client) return
-  const stream = (client as Partial<MqttClient> & { stream?: { destroyed?: boolean; destroy?: () => void } }).stream
-  if (stream && !stream.destroyed && typeof stream.destroy === 'function') {
-    stream.destroy()
-  }
-}
 
 /** Truncate payloads for debug logs: native JSON.stringify plus a 200-char preview. */
 const summarizePayload = (payload: string): string => {

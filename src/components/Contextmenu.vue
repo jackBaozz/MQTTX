@@ -96,6 +96,13 @@ export default class Contextmenu extends Vue {
         color: var(--color-main-green);
         background: var(--color-light-green);
       }
+      &.connect {
+        color: var(--color-main-green);
+        &:hover {
+          color: var(--color-main-green);
+          background: var(--color-light-green);
+        }
+      }
       &.danger {
         color: var(--color-minor-red);
         &:hover {

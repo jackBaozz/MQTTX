@@ -151,6 +151,31 @@ export default {
     hu: 'Kapcsolat bontása',
     ko: '연결 해제',
   },
+  // The connection context menu: start a connection, or stop the one that is already connected
+  menuConnect: {
+    zh: '连 接',
+    en: 'Connect',
+    tr: 'Bağlan',
+    ja: '接 続',
+    hu: 'Csatlakozás',
+    ko: '연결',
+  },
+  menuStop: {
+    zh: '停 止',
+    en: 'Stop',
+    tr: 'Durdur',
+    ja: '停 止',
+    hu: 'Leállítás',
+    ko: '중지',
+  },
+  menuConnectWhileEditing: {
+    zh: '正在编辑连接，请先保存或取消',
+    en: 'Save or cancel the connection you are editing first',
+    tr: 'Önce düzenlediğiniz bağlantıyı kaydedin veya iptal edin',
+    ja: '編集中の接続を保存するかキャンセルしてください',
+    hu: 'Előbb mentse vagy mondja le a szerkesztett kapcsolatot',
+    ko: '편집 중인 연결을 저장하거나 취소하세요',
+  },
   disconnected: {
     zh: '已断开连接',
     en: 'Disconnected',

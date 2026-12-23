@@ -142,6 +142,17 @@
         <el-skeleton class="connections-list-skeleton" :row="8" animated />
       </template>
       <contextmenu :visible.sync="showContextmenu" v-bind="contextmenuConfig" :anchor="connectionMenuAnchor">
+        <a
+          v-if="isSelectedConnectionActive()"
+          href="javascript:;"
+          class="context-menu__item danger"
+          @click="handleStopConnection"
+        >
+          <i class="el-icon-switch-button"></i>{{ $t('connections.menuStop') }}
+        </a>
+        <a v-else href="javascript:;" class="context-menu__item connect" @click="handleConnectConnection">
+          <i class="el-icon-caret-right"></i>{{ $t('connections.menuConnect') }}
+        </a>
         <a href="javascript:;" class="context-menu__item" @click="handleNewWindow">
           <i class="iconfont icon-new-window"></i>{{ $t('common.newWindow') }}
         </a>
@@ -543,7 +554,7 @@ export default class ConnectionsList extends Vue {
       return
     }
     if (!this.showContextmenu) {
-      const { x, y } = getContextmenuPosition(event as MouseEvent, 180, 220)
+      const { x, y } = getContextmenuPosition(event as MouseEvent, 180, 256)
       this.contextmenuConfig.left = x
       this.contextmenuConfig.top = y
       this.connectionMenuAnchor = null
@@ -605,6 +616,38 @@ export default class ConnectionsList extends Vue {
 
   private handleDelete() {
     this.$emit('delete', this.selectedConnection)
+  }
+
+  /** A client that is connected or still retrying is running, so the menu offers to stop it. */
+  private isSelectedConnectionActive(): boolean {
+    const id = this.selectedConnection?.id
+    if (!id) {
+      return false
+    }
+    const active = this.activeConnection[id]
+    if (!active) {
+      return false
+    }
+    return active.connected === true || Boolean(active.client?.connected) || Boolean(active.client?.reconnecting)
+  }
+
+  /** The client lives on the connection page, so the parent opens the connection and connects it there. */
+  private handleConnectConnection() {
+    const id = this.selectedConnection?.id
+    this.showContextmenu = false
+    if (!id) {
+      return
+    }
+    this.$emit('connect', id)
+  }
+
+  private handleStopConnection() {
+    const id = this.selectedConnection?.id
+    this.showContextmenu = false
+    if (!id) {
+      return
+    }
+    this.$emit('stop', id)
   }
 
   private copyText(text?: string, target?: string) {

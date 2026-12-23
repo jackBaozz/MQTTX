@@ -2,7 +2,13 @@
   <div class="connections">
     <transition name="slide">
       <div v-show="showConnectionList" class="left-list">
-        <ConnectionsList ref="connectionList" @delete="onDelete" @reload="loadData(true, false)" />
+        <ConnectionsList
+          ref="connectionList"
+          @delete="onDelete"
+          @reload="loadData(true, false)"
+          @connect="onConnectFromList"
+          @stop="onStopFromList"
+        />
       </div>
     </transition>
     <div class="connections-view">
@@ -46,6 +52,7 @@ import ConnectionsList from './ConnectionsList.vue'
 import ConnectionsDetail from './ConnectionsDetail.vue'
 import useServices from '@/database/useServices'
 import { getDefaultRecord } from '@/utils/mqttUtils'
+import { stopBackgroundClient } from '@/utils/connectionLifecycle'
 import time from '@/utils/time'
 
 @Component({
@@ -58,6 +65,7 @@ import time from '@/utils/time'
 })
 export default class Connections extends Vue {
   @Getter('showConnectionList') private showConnectionList!: boolean
+  @Getter('activeConnection') private activeConnection!: ActiveConnection
 
   @Action('SET_CURRENT_CONNECTION_ID') private setCurrentConnectionId!: (id: string) => void
   @Action('CHANGE_ACTIVE_CONNECTION') private changeActiveConnection!: (payload: Client) => void
@@ -211,6 +219,83 @@ export default class Connections extends Vue {
   private onDelete(data: ConnectionModel) {
     const connectionsDetailRef = this.$refs.connectionsDetail as ConnectionsDetail
     connectionsDetailRef.removeConnection(data)
+  }
+
+  /** The list asked to connect a row: open it, then let its page connect (the client lives there). */
+  private async onConnectFromList(id: string) {
+    if (!id) {
+      return
+    }
+    if (this.oper) {
+      // Leaving the form would drop unsaved edits
+      this.$message.warning(this.$tc('connections.menuConnectWhileEditing'))
+      return
+    }
+    if (this.connectionId !== id) {
+      try {
+        await this.$router.push({ path: `/recent_connections/${id}` })
+      } catch (error) {
+        // vue-router rejects a navigation to the route that is already shown
+        if ((error as { name?: string })?.name !== 'NavigationDuplicated') {
+          this.$log.error(`Failed to open connection ${id}: ${(error as Error).toString()}`)
+          return
+        }
+      }
+    }
+    await this.waitForConnectionDetail(id)
+    const connectionsDetailRef = this.$refs.connectionsDetail as ConnectionsDetail | undefined
+    if (!connectionsDetailRef || this.connectionId !== id) {
+      return
+    }
+    connectionsDetailRef.connect()
+  }
+
+  /** Waits until the detail page has loaded the record of `id` (its connect() uses that record). */
+  private async waitForConnectionDetail(id: string, timeout = 5000): Promise<boolean> {
+    const startedAt = Date.now()
+    while (Date.now() - startedAt < timeout) {
+      const connectionsDetailRef = this.$refs.connectionsDetail as ConnectionsDetail | undefined
+      if (connectionsDetailRef && this.connectionId === id && this.currentConnection.id === id) {
+        return true
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    return false
+  }
+
+  /** The list asked to stop a row: the page disconnects itself, anything else is ended here. */
+  private async onStopFromList(id: string) {
+    if (!id) {
+      return
+    }
+    const client = this.activeConnection[id]?.client
+    if (!client) {
+      return
+    }
+    const connectionsDetailRef = this.$refs.connectionsDetail as ConnectionsDetail | undefined
+    const pageIsOpen = Boolean(connectionsDetailRef) && this.connectionId === id && this.currentConnection.id === id
+    if (pageIsOpen && client.connected) {
+      // The open page owns this client: its disconnect() keeps the page state and the button in sync
+      connectionsDetailRef!.disconnect()
+      return
+    }
+    if (pageIsOpen) {
+      // A retrying client keeps a timed publish running on the page, which would queue packets on a dead link
+      connectionsDetailRef!.stopTimedSend()
+    }
+    await stopBackgroundClient(client)
+    // Only when the store entry still holds the client that was stopped
+    if (this.activeConnection[id]?.client === client) {
+      this.changeActiveConnection({ id, client, connected: false })
+    }
+    this.$notify({
+      title: this.$tc('connections.disconnected'),
+      message: '',
+      type: 'success',
+      duration: 1500,
+      offset: 30,
+    })
+    this.$log.info(`Stopped connection ${id} from the connection list`)
   }
 
   private refreshConnectionList(firstLoad = false) {
