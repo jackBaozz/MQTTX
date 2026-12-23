@@ -1,25 +1,23 @@
-import { ipcRenderer } from 'electron'
+import { dbCall, onDbProgress } from '@/platform/ipc'
 
 /**
- * Renderer-side stand-in for the services (see main/databaseBridge.ts).
+ * Renderer-side stand-in for the database services backed by Tauri IPC (`db_call`).
  *
- * Every method returns a Promise that resolves through `db:call` in the main
- * process, where the real service and the only TypeORM connection live. The
- * shape matches `useServices()` exactly, so call sites do not change.
+ * Every method returns a Promise that resolves through `db_call` in the Rust
+ * backend, where the SQLite database lives. The shape matches `useServices()`
+ * exactly, so call sites do not change.
  *
- * A function argument cannot be serialized; the one place that passes one is the
- * connection import, which reports progress through it. Such an argument is
- * replaced by a token and the bridge posts progress back on `db:progress`.
+ * A function argument cannot be serialized; imports report progress through one.
+ * Such an argument is replaced by a token and the backend emits `db:progress`.
  */
 
-const CALL_CHANNEL = 'db:call'
 export const PROGRESS_CHANNEL = 'db:progress'
 
-/** Sentinel the bridge recognises in place of a callback. */
-const CALLBACK_TOKEN = '__mqttx_db_callback__'
+/** Sentinel the backend recognises in place of a callback. */
+export const CALLBACK_TOKEN = '__mqttx_db_callback__'
 
-/** Argument positions that take a callback; must match the bridge in main. */
-const CALLBACK_POSITIONS: Record<string, Record<string, number>> = {
+/** Argument positions that take a callback; must match the Tauri backend. */
+export const CALLBACK_POSITIONS: Record<string, Record<string, number>> = {
   connectionService: { import: 1 },
   connectionTransferService: { importPackage: 2 },
 }
@@ -29,18 +27,15 @@ const progressCallbacks = new Map<number, (progress: unknown) => void>()
 let nextCallbackId = 1
 
 let subscribed = false
-/**
- * Subscribes on first use only. This module is also bundled into the main process
- * (through useServices), where `ipcRenderer` is undefined, so nothing may touch it
- * at module load; the listener is needed once a renderer actually builds a proxy.
- */
 const subscribeToProgress = (): void => {
   if (subscribed) return
   subscribed = true
-  ipcRenderer.on(PROGRESS_CHANNEL, (_event, id: number, progress: unknown) => progressCallbacks.get(id)?.(progress))
+  void onDbProgress(({ id, progress }) => progressCallbacks.get(id)?.(progress)).catch(() => {
+    subscribed = false
+  })
 }
 
-/** Registers a callback and returns the token the bridge unwraps into it. */
+/** Registers a callback and returns the token the backend unwraps into it. */
 const registerCallback = (callback: (progress: unknown) => void): { [CALLBACK_TOKEN]: number } => {
   const id = nextCallbackId++
   progressCallbacks.set(id, callback)
@@ -48,11 +43,10 @@ const registerCallback = (callback: (progress: unknown) => void): { [CALLBACK_TO
 }
 
 /**
- * Calls a service method in main. A function at a known callback position is
- * replaced by a token and wired to the `db:progress` events main sends back for
+ * Calls a service method through Tauri `db_call`. A function at a known callback
+ * position is replaced by a token and wired to `db:progress` events emitted for
  * that call, so overlapping calls each keep their own callback. A function
- * anywhere else is a programming error and is rejected loudly, since silently
- * dropping it would look like a hanging call.
+ * anywhere else is a programming error and is rejected loudly.
  */
 export const callService = <T>(serviceName: string, method: string, args: unknown[]): Promise<T> => {
   subscribeToProgress()
@@ -67,9 +61,9 @@ export const callService = <T>(serviceName: string, method: string, args: unknow
     callbackId = token[CALLBACK_TOKEN]
     return token
   })
-  return ipcRenderer.invoke(CALL_CHANNEL, serviceName, method, serialized).finally(() => {
+  return dbCall<T>(serviceName, method, serialized).finally(() => {
     if (callbackId !== undefined) progressCallbacks.delete(callbackId)
-  }) as Promise<T>
+  })
 }
 
 export const createServiceProxy = <T>(serviceName: string): T => {

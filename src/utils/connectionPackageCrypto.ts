@@ -1,4 +1,6 @@
 import crypto from 'crypto'
+import { cryptoDecryptPackage, cryptoEncryptPackage } from '@/platform/ipc'
+import { isTauri } from '@/platform/tauri'
 import {
   CONNECTION_PACKAGE_FORMAT,
   CONNECTION_PACKAGE_VERSION,
@@ -94,6 +96,15 @@ const validateEncryptionMeta = (value: unknown): ConnectionPackageEncryptionMeta
   }
 }
 
+const assertScryptAvailable = (): void => {
+  if (typeof crypto.scryptSync !== 'function') {
+    throw new ConnectionPackageCryptoError(
+      'DECRYPTION_FAILED',
+      'Synchronous scrypt is unavailable in this browser runtime; use encryptPackageAsync/decryptPackageAsync.',
+    )
+  }
+}
+
 /**
  * Encrypts a ConnectionPackage payload (`collections` + `connections`) with a user passphrase
  * using scrypt + AES-256-GCM. Only envelope metadata and counts stay in plaintext.
@@ -105,6 +116,7 @@ export const encryptPackage = (pkg: ConnectionPackage, passphrase: string): Encr
   if (/\s/.test(passphrase)) {
     throw new ConnectionPackageCryptoError('INVALID_PASSPHRASE', 'Passphrase cannot contain whitespace')
   }
+  assertScryptAvailable()
   const wire = normalizePackageForWire(pkg)
   validatePackage(wire)
 
@@ -175,6 +187,7 @@ export const decryptPackage = (envelope: unknown, passphrase: string): Connectio
     throw new ConnectionPackageCryptoError('INVALID_ENVELOPE', 'Invalid encrypted payload')
   }
   const meta = validateEncryptionMeta(envelope.encryption)
+  assertScryptAvailable()
   const salt = Buffer.from(meta.salt, 'base64')
   const iv = Buffer.from(meta.iv, 'base64')
   const tag = Buffer.from(meta.tag, 'base64')
@@ -224,4 +237,82 @@ export const decryptPackage = (envelope: unknown, passphrase: string): Connectio
     collections: parsedPayload.collections,
     connections: parsedPayload.connections,
   })
+}
+
+const mapNativeCryptoError = (error: unknown, fallbackCode: ConnectionPackageCryptoErrorCode): ConnectionPackageCryptoError => {
+  if (error instanceof ConnectionPackageCryptoError) return error
+  const message = error instanceof Error ? error.message : String(error)
+  if (/passphrase.*(required|whitespace)/i.test(message)) {
+    return new ConnectionPackageCryptoError('INVALID_PASSPHRASE', message)
+  }
+  if (/envelope|format|version|scrypt|salt|iv|tag|encrypted/i.test(message)) {
+    return new ConnectionPackageCryptoError('INVALID_ENVELOPE', message)
+  }
+  return new ConnectionPackageCryptoError(fallbackCode, message || 'Connection package crypto operation failed')
+}
+
+/**
+ * Encrypts a ConnectionPackage asynchronously via Tauri's native Rust implementation
+ * when running inside Tauri, falling back to `encryptPackage` in Node/unit tests.
+ */
+export const encryptPackageAsync = async (
+  pkg: ConnectionPackage,
+  passphrase: string,
+): Promise<EncryptedConnectionPackage> => {
+  if (typeof passphrase !== 'string' || passphrase.length === 0) {
+    throw new ConnectionPackageCryptoError('INVALID_PASSPHRASE', 'Passphrase is required')
+  }
+  if (/\s/.test(passphrase)) {
+    throw new ConnectionPackageCryptoError('INVALID_PASSPHRASE', 'Passphrase cannot contain whitespace')
+  }
+  if (!isTauri()) {
+    return encryptPackage(pkg, passphrase)
+  }
+  const wire = normalizePackageForWire(pkg)
+  validatePackage(wire)
+  try {
+    return await cryptoEncryptPackage<EncryptedConnectionPackage>(wire, passphrase)
+  } catch (error) {
+    throw mapNativeCryptoError(error, 'INVALID_ENVELOPE')
+  }
+}
+
+/**
+ * Decrypts an encrypted ConnectionPackage asynchronously via Tauri's native Rust
+ * implementation when running inside Tauri, falling back to `decryptPackage` in Node/unit tests.
+ */
+export const decryptPackageAsync = async (envelope: unknown, passphrase: string): Promise<ConnectionPackage> => {
+  if (typeof passphrase !== 'string' || passphrase.length === 0) {
+    throw new ConnectionPackageCryptoError('INVALID_PASSPHRASE', 'Passphrase is required')
+  }
+  if (!isObject(envelope)) {
+    throw new ConnectionPackageCryptoError('INVALID_ENVELOPE', 'Encrypted package must be an object')
+  }
+  if (envelope.format !== CONNECTION_PACKAGE_FORMAT) {
+    throw new ConnectionPackageCryptoError('INVALID_ENVELOPE', 'Unrecognized package format')
+  }
+  if (envelope.formatVersion !== CONNECTION_PACKAGE_VERSION) {
+    throw new ConnectionPackageCryptoError(
+      'INVALID_ENVELOPE',
+      `Unsupported connection package version: ${String(envelope.formatVersion)}. Please upgrade MQTTX.`,
+    )
+  }
+  if (!isObject(envelope.options) || envelope.options.encrypted !== true) {
+    throw new ConnectionPackageCryptoError('INVALID_ENVELOPE', 'Package is not marked as encrypted')
+  }
+  if (!isStrictBase64(envelope.payload)) {
+    throw new ConnectionPackageCryptoError('INVALID_ENVELOPE', 'Invalid encrypted payload')
+  }
+  validateEncryptionMeta(envelope.encryption)
+
+  if (!isTauri()) {
+    return decryptPackage(envelope, passphrase)
+  }
+  let decrypted: unknown
+  try {
+    decrypted = await cryptoDecryptPackage(envelope, passphrase)
+  } catch (error) {
+    throw mapNativeCryptoError(error, 'DECRYPTION_FAILED')
+  }
+  return parsePackage(decrypted)
 }
