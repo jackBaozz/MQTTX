@@ -249,9 +249,8 @@
 <script lang="ts">
 import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
 import { Getter } from 'vuex-class'
-import fs from 'fs'
-import { ipcRenderer } from 'electron'
-import { dialog } from '@electron/remote'
+import { exportConnectionPackage } from '@/platform/ipc'
+import { openFileDialog, readTextFile } from '@/platform/dialog'
 import moment from 'moment'
 import MyDialog from './MyDialog.vue'
 import ConnectionPackageTree from './ConnectionPackageTree.vue'
@@ -265,7 +264,7 @@ import {
   parsePackage,
   serializePackage,
 } from '@/utils/connectionPackage'
-import { ConnectionPackageCryptoError, decryptPackage, encryptPackage } from '@/utils/connectionPackageCrypto'
+import { ConnectionPackageCryptoError, decryptPackageAsync, encryptPackageAsync } from '@/utils/connectionPackageCrypto'
 import { ImportPreviewRow, PreviewAction } from '@/utils/connectionPackageMatch'
 
 export type TransferDialogMode = 'export' | 'import'
@@ -577,15 +576,14 @@ export default class ConnectionTransferDialog extends Vue {
         includeDrafts: this.includeDrafts,
       })
       const payload = this.encrypt
-        ? JSON.stringify(encryptPackage(pkg, this.passphrase), null, 2)
+        ? JSON.stringify(await encryptPackageAsync(pkg, this.passphrase), null, 2)
         : serializePackage(pkg)
       const filename = buildExportFilename(
         this.encrypt,
         undefined,
         this.isSingleConnectionExport ? this.singleExportConnection?.name : undefined,
       )
-      const result: { status: 'saved' | 'cancelled' | 'error'; filePath?: string; error?: string } =
-        await ipcRenderer.invoke('exportConnectionPackage', { filename, payload })
+      const result = await exportConnectionPackage(filename, payload)
 
       if (result.status === 'saved') {
         this.$message.success(this.$t('connections.pkgExportSuccess') as string)
@@ -608,15 +606,14 @@ export default class ConnectionTransferDialog extends Vue {
 
   private async chooseImportFile() {
     try {
-      const result = await dialog.showOpenDialog({
-        properties: ['openFile'],
+      const selected = await openFileDialog({
         filters: [
           { name: 'MQTTX Connection Package', extensions: ['json'] },
           { name: 'All Files', extensions: ['*'] },
         ],
       })
-      if (result.canceled || !result.filePaths.length) return
-      const filePath = result.filePaths[0]
+      const filePath = Array.isArray(selected) ? selected[0] : selected
+      if (!filePath) return
       await this.loadImportFile(filePath)
     } catch (err) {
       this.setImportError(err instanceof Error ? err.message : String(err), 'error')
@@ -635,7 +632,7 @@ export default class ConnectionTransferDialog extends Vue {
 
     let parsed: unknown
     try {
-      const raw = await fs.promises.readFile(filePath, 'utf8')
+      const raw = await readTextFile(filePath)
       parsed = JSON.parse(raw)
     } catch (err) {
       this.setImportError(
@@ -676,7 +673,7 @@ export default class ConnectionTransferDialog extends Vue {
     this.decrypting = true
     this.importErrorMessage = ''
     try {
-      const pkg = decryptPackage(this.pendingEncryptedEnvelope, this.decryptPassphrase)
+      const pkg = await decryptPackageAsync(this.pendingEncryptedEnvelope, this.decryptPassphrase)
       this.pendingEncryptedEnvelope = null
       this.decryptPassphrase = ''
       await this.activateParsedPackage(pkg)

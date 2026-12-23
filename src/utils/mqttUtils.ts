@@ -1,15 +1,32 @@
-import mqtt, { MqttClient, IClientOptions } from 'mqtt'
+import type { IClientOptions } from 'mqtt'
 import Store from '@/store'
+import { createTauriMqttClient, type TauriMqttClient, type TauriMqttConnectConfig } from '@/platform/mqtt'
 import { getClientId } from '@/utils/idGenerator'
 import time from '@/utils/time'
-import { getSSLFile } from '@/utils/getFiles'
-import { ScramAuth } from '@/utils/scramAuth'
-import { setupScramAuth, setupAuthHandler } from '@/utils/scramUtils'
 import { setMQTT5Properties, setWillMQTT5Properties } from '@/utils/mqtt5Properties'
 import { encodePayloadByType } from '@/utils/payloadEncoder'
 import { mqttVersionDict } from '@/utils/constant'
 
 export { setMQTT5Properties, setWillMQTT5Properties }
+
+const serializeBufferValues = (value: unknown): unknown => {
+  if (Buffer.isBuffer(value)) {
+    return { $base64: value.toString('base64') }
+  }
+  if (Array.isArray(value)) {
+    return value.map(serializeBufferValues)
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = serializeBufferValues(v)
+      }
+    }
+    return out
+  }
+  return value
+}
 
 export const getClientOptions = (record: ConnectionModel): IClientOptions => {
   const {
@@ -20,7 +37,6 @@ export const getClientOptions = (record: ConnectionModel): IClientOptions => {
     clean,
     connectTimeout,
     ssl,
-    certType,
     mqttVersion,
     reconnect,
     reconnectPeriod, // reconnectPeriod = 0 disabled automatic reconnection in the client
@@ -65,23 +81,11 @@ export const getClientOptions = (record: ConnectionModel): IClientOptions => {
       options.username = ''
     }
   }
-  // SSL
+  // SSL (TLS cert files are read natively by the Rust backend from record file paths)
   if (ssl) {
     options.rejectUnauthorized = rejectUnauthorized === undefined ? true : rejectUnauthorized
     if (ALPNProtocols) {
       options.ALPNProtocols = ALPNProtocols.replace(/[\[\] ]/g, '').split(',')
-    }
-    if (certType === 'self') {
-      const sslRes: SSLContent | undefined = getSSLFile({
-        ca: record.ca,
-        cert: record.cert,
-        key: record.key,
-      })
-      if (sslRes) {
-        options.ca = sslRes.ca
-        options.cert = sslRes.cert
-        options.key = sslRes.key
-      }
     }
   }
   // Will Message
@@ -131,38 +135,77 @@ export const getUrl = (record: ConnectionModel): string => {
   return url
 }
 
-export const createClient = (
+export const createClient = async (
   record: ConnectionModel,
-): Promise<{ curConnectClient: MqttClient; connectUrl: string; scramAuth?: ScramAuth }> => {
-  return new Promise((resolve, reject) => {
-    const options: IClientOptions = getClientOptions(record)
-    const url = getUrl(record)
-    // Map options.properties.topicAliasMaximum to options.topicAliasMaximum, as that is where MQTT.js looks for it.
-    // TODO: remove after bug fixed in MQTT.js.
-    const tempOptions = {
-      ...options,
-      topicAliasMaximum: options.properties ? options.properties.topicAliasMaximum : undefined,
-    }
-    const { password, username, protocolVersion } = tempOptions
-    if (password && (username === undefined || username === '') && protocolVersion !== 5) {
-      return reject(new Error('MQTT 3.1.1 requires a Username if a Password is set'))
-    }
+): Promise<{ curConnectClient: TauriMqttClient; connectUrl: string }> => {
+  const options: IClientOptions = getClientOptions(record)
+  const protocol = getMQTTProtocol(record)
+  const url = getUrl(record)
+  const { password, username, protocolVersion } = options
+  if (password && (username === undefined || username === '') && protocolVersion !== 5) {
+    throw new Error('MQTT 3.1.1 requires a Username if a Password is set')
+  }
 
-    // MQTT 5.0 Enhanced Authentication configuration
-    let scramAuth: ScramAuth | undefined
-    if (protocolVersion === 5 && record.properties?.authenticationMethod && record.username && record.password) {
-      scramAuth = setupScramAuth(record, tempOptions)
+  const connectionId = record.id || options.clientId || getClientId()
+  const serializedProps = options.properties
+    ? (serializeBufferValues(options.properties) as Record<string, unknown>)
+    : undefined
+
+  let willConfig: Record<string, unknown> | undefined
+  if (options.will) {
+    const rawPayload = options.will.payload
+    const isBinary = Buffer.isBuffer(rawPayload)
+    willConfig = {
+      topic: options.will.topic,
+      qos: options.will.qos,
+      retain: options.will.retain,
+      payload: isBinary ? undefined : String(rawPayload ?? ''),
+      payloadBase64: isBinary ? (rawPayload as Buffer).toString('base64') : undefined,
+      properties: options.will.properties
+        ? (serializeBufferValues(options.will.properties) as Record<string, unknown>)
+        : undefined,
     }
+  }
 
-    const curConnectClient: MqttClient = mqtt.connect(url, tempOptions)
+  const connectConfig: TauriMqttConnectConfig = {
+    protocol,
+    host: record.host,
+    port: record.port,
+    path: record.path ?? '',
+    url,
+    clientId: options.clientId,
+    mqttVersion: record.mqttVersion,
+    protocolVersion: options.protocolVersion,
+    clean: options.clean,
+    keepalive: options.keepalive,
+    connectTimeout: options.connectTimeout,
+    reconnect: record.reconnect,
+    reconnectPeriod: options.reconnectPeriod,
+    maxReconnectTimes: Store.getters.maxReconnectTimes,
+    resubscribe: options.resubscribe,
+    username: options.username,
+    password: options.password,
+    ssl: record.ssl,
+    certType: record.certType,
+    rejectUnauthorized: options.rejectUnauthorized,
+    ALPNProtocols: options.ALPNProtocols,
+    ca: record.certType === 'self' ? record.ca : undefined,
+    cert: record.certType === 'self' ? record.cert : undefined,
+    key: record.certType === 'self' ? record.key : undefined,
+    will: willConfig,
+    properties: serializedProps,
+    options: {
+      protocol,
+      protocolVersion: options.protocolVersion,
+      resubscribe: options.resubscribe,
+      reconnectPeriod: options.reconnectPeriod,
+      clientId: options.clientId,
+      properties: options.properties as Record<string, unknown> | undefined,
+    },
+  }
 
-    // MQTT 5.0 Enhanced Authentication handler setup
-    if (scramAuth && record.properties?.authenticationMethod) {
-      setupAuthHandler(curConnectClient, scramAuth, record.properties.authenticationMethod)
-    }
-
-    return resolve({ curConnectClient, connectUrl: url, scramAuth })
-  })
+  const curConnectClient = await createTauriMqttClient(connectionId, connectConfig)
+  return { curConnectClient, connectUrl: url }
 }
 
 // Prevent old data from missing protocol field

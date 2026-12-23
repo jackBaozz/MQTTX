@@ -15,14 +15,14 @@
 <script lang="ts">
 import { Component, Vue } from 'vue-property-decorator'
 import { Getter } from 'vuex-class'
-import { ipcRenderer } from 'electron'
+import { dbRebuild } from '@/platform/ipc'
 
 @Component
 export default class DatabaseError extends Vue {
   @Getter('connectDatabaseFailMessage') private connectDatabaseFailMessage!: string
 
-  private rebuildDatabase() {
-    ipcRenderer.send('rebuildDatabase')
+  private async rebuildDatabase() {
+    await dbRebuild()
   }
 
   private confirmRebuild() {
@@ -40,9 +40,9 @@ export default class DatabaseError extends Vue {
         }
         done()
       },
-    }).then(() => {
+    }).then(async () => {
       try {
-        this.rebuildDatabase()
+        await this.rebuildDatabase()
         this.$log.info('Database rebuild completed. The application will restart')
       } catch (error) {
         this.$log.error(`Failed to rebuilding database: ${error}`)

@@ -86,7 +86,7 @@ import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
 import type { Table } from 'element-ui'
 import useServices from '@/database/useServices'
 import MyDialog from './MyDialog.vue'
-import { ipcRenderer } from 'electron'
+import { exportTextData } from '@/platform/ipc'
 import { formatBytes } from '@/utils/formatter'
 import { BATCH_PAGE_SIZE, StoredBatchItem, getBatchItemDisplay } from '@/utils/batchPayload'
 import { calculateTextSize } from '@/utils/data'
@@ -166,15 +166,20 @@ export default class FullMsgDialog extends Vue {
   }
 
   private async saveDataToLocal() {
-    ipcRenderer.send('exportTextData', this.filename, this.fullMsg, this.format)
-    ipcRenderer.on('saved', () => {
-      this.$message.success(`${this.filename}.${this.format} ${this.$t('common.saveSuccess')}`)
-      this.resetData()
-    })
+    try {
+      const result = await exportTextData(this.filename, this.fullMsg, this.format)
+      if (result.status === 'saved') {
+        this.$message.success(`${this.filename}.${this.format} ${this.$t('common.saveSuccess')}`)
+        this.resetData()
+      } else if (result.status === 'error') {
+        this.$message.error(result.error || 'Export failed')
+      }
+    } catch (err) {
+      this.$message.error(err instanceof Error ? err.message : String(err))
+    }
   }
 
   private resetData() {
-    ipcRenderer.removeAllListeners('saved')
     this.fullMsg = ''
     this.showDialog = false
     this.$emit('update:visible', false)

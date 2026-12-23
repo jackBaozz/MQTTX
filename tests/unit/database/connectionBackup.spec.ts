@@ -4,7 +4,6 @@ import { Connection, createConnection } from 'typeorm'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { dialog, BrowserWindow } from 'electron'
 import ConnectionEntity from '@/database/models/ConnectionEntity'
 import CollectionEntity from '@/database/models/CollectionEntity'
 import MessageEntity from '@/database/models/MessageEntity'
@@ -14,11 +13,8 @@ import HistoryConnectionEntity from '@/database/models/HistoryConnectionEntity'
 import ConnectionService from '@/database/services/ConnectionService'
 import CollectionService from '@/database/services/CollectionService'
 import MessageService from '@/database/services/MessageService'
-import { StreamDataExporter } from '@/main/streamExportData'
 import { Container } from 'typedi'
 import { CollectionBackup } from '@/utils/connectionBackup'
-import YAML from 'js-yaml'
-import Excel from 'xlsx'
 
 const connection = (id: string, parentId: string | null = null): ConnectionModel => ({
   id,
@@ -73,9 +69,6 @@ describe('Desktop connection backup (native SQLite)', () => {
   let source: Connection
   let target: Connection
   let targetService: ConnectionService
-  let output: string
-  let events: Array<[string, ...any[]]>
-  const originalSaveDialog = dialog.showSaveDialog
   const originalGet = Container.get
   // Services backed by the current test database, resolved through useServices().
   const services: any = {}
@@ -118,13 +111,9 @@ describe('Desktop connection backup (native SQLite)', () => {
       [MessageService, 'messageService'],
     ])
     ;(Container as any).get = (type: unknown) => services[byType.get(type) ?? ''] ?? {}
-    output = path.join(directory, 'backup.json')
-    events = []
-    dialog.showSaveDialog = (async () => ({ canceled: false, filePath: output })) as any
   })
 
   afterEach(async () => {
-    dialog.showSaveDialog = originalSaveDialog
     Container.get = originalGet
     if (source?.isConnected) await source.close()
     if (target?.isConnected) await target.close()
@@ -137,37 +126,7 @@ describe('Desktop connection backup (native SQLite)', () => {
     await database.getRepository(ConnectionEntity).save({ ...ConnectionService.modelToEntity(model), will })
   }
 
-  const exportBackup = async (format: 'JSON' | 'YAML' | 'XML' | 'CSV' | 'Excel' = 'JSON', connectionId?: string) => {
-    output = path.join(directory, `backup.${format === 'Excel' ? 'xlsx' : format.toLowerCase()}`)
-    configureServices(source)
-    const win = { webContents: { send: (...event: any[]) => events.push(event as any) } } as unknown as BrowserWindow
-    await new StreamDataExporter(win).export({ filename: 'backup', format, connectionId })
-    expect(events, 'export should complete without an error').to.deep.equal([['saved']])
-    return fs.readFileSync(output, 'utf8')
-  }
-
-  it('round trips the issue #1255 case: two groups with one connection each', async () => {
-    for (const id of ['Group1', 'Group2']) {
-      await source.getRepository(CollectionEntity).save({ id, name: id, orderId: 0 })
-      await seed(source, connection(`${id}Connection1`, id))
-    }
-    const backup = JSON.parse(await exportBackup())
-    expect(await targetService.import(backup)).to.equal('ok')
-    expect(await target.getRepository(CollectionEntity).count()).to.equal(2)
-    expect((await target.getRepository(ConnectionEntity).find()).map((item) => item.parentId)).to.have.members([
-      'Group1',
-      'Group2',
-    ])
-  })
-
-  it('exports a database containing only an empty group', async () => {
-    await source.getRepository(CollectionEntity).save({ id: 'empty', name: 'Empty', orderId: 7 })
-    const backup = JSON.parse(await exportBackup())
-    expect(backup).to.deep.equal([{ id: 'empty', name: 'Empty', orderId: 7, isCollection: true, parentId: null }])
-    expect(await targetService.import(backup)).to.equal('ok')
-    expect(await target.getTreeRepository(CollectionEntity).findRoots()).to.have.lengthOf(1)
-  })
-
+  // Streaming export tests moved to the Rust backend (src-tauri/src/export.rs).
   it('restores shuffled nested and empty groups, connection membership, and order', async () => {
     const records = [
       collection('leaf', 'nested', 3),
@@ -196,20 +155,6 @@ describe('Desktop connection backup (native SQLite)', () => {
     expect(restoredRoot.children.find((item: any) => item.id === 'nested').children[0].children[0].id).to.equal(
       'inside',
     )
-  })
-
-  it('exports only the selected connection and its ancestors for single-connection JSON', async () => {
-    const repository = source.getRepository(CollectionEntity)
-    await repository.save({ id: 'root', name: 'Root' })
-    await repository.save({ id: 'nested', name: 'Nested', parent: { id: 'root' } })
-    await repository.save({ id: 'unrelated', name: 'Unrelated' })
-    await seed(source, connection('selected', 'nested'))
-    await seed(source, connection('other', 'unrelated'))
-    const backup = JSON.parse(await exportBackup('JSON', 'selected'))
-    expect(backup.map((item: any) => item.id)).to.have.members(['root', 'nested', 'selected'])
-    expect(await targetService.import(backup)).to.equal('ok')
-    expect((await target.getRepository(ConnectionEntity).findOne('selected'))!.parentId).to.equal('nested')
-    expect((await target.getTreeRepository(CollectionEntity).findTrees())[0].children[0].id).to.equal('nested')
   })
 
   it('imports legacy arrays at the root without mutating dangling parent IDs', async () => {
@@ -419,27 +364,4 @@ describe('Desktop connection backup (native SQLite)', () => {
     expect(progress.every((value, index) => value >= 0 && value <= 1 && (!index || value >= progress[index - 1]))).to.be
       .true
   })
-
-  for (const format of ['YAML', 'XML', 'CSV', 'Excel'] as const) {
-    it(`keeps ${format} exports connection-only`, async () => {
-      await source.getRepository(CollectionEntity).save({ id: 'unrelated-group', name: 'Unrelated group' })
-      await seed(source, connection('connection'))
-      await source
-        .getRepository(MessageEntity)
-        .save({ ...MessageService.modelToEntity(message('message'), 'connection') })
-      const content = await exportBackup(format)
-      if (format === 'YAML') {
-        const records = YAML.load(content) as ConnectionModel[]
-        expect(records).to.have.lengthOf(1)
-        expect(records[0].isCollection).to.equal(false)
-      } else if (format === 'Excel') {
-        const workbook = Excel.readFile(output)
-        expect(workbook.SheetNames).to.deep.equal(['Connection_1'])
-        expect(Excel.utils.sheet_to_json(workbook.Sheets.Connection_1)).to.have.lengthOf(1)
-      } else {
-        expect(content).not.to.contain('Unrelated group')
-        expect(content).to.contain('payload')
-      }
-    })
-  }
 })

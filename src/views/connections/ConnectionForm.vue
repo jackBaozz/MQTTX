@@ -697,7 +697,7 @@
 <script lang="ts">
 import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
 import { Getter, Action } from 'vuex-class'
-import { dialog } from '@electron/remote'
+import { openFileDialog } from '@/platform/dialog'
 import cloneDeep from 'lodash/cloneDeep'
 import time from '@/utils/time'
 import useServices from '@/database/useServices'
@@ -909,18 +909,18 @@ export default class ConnectionForm extends Vue {
     this.record.clientIdWithTime = !this.record.clientIdWithTime
   }
 
-  private getFileContent(key: 'ca' | 'cert' | 'key') {
-    dialog
-      .showOpenDialog({
-        properties: ['openFile'],
+  private async getFileContent(key: 'ca' | 'cert' | 'key') {
+    try {
+      const selected = await openFileDialog({
         filters: [{ name: 'CA', extensions: ['crt', 'key', 'pem', 'jks', 'der', 'cer', 'pfx'] }],
       })
-      .then((res) => {
-        const { filePaths } = res
-        if (filePaths) {
-          this.record[key] = filePaths[0]
-        }
-      })
+      const filePath = Array.isArray(selected) ? selected[0] : selected
+      if (filePath) {
+        this.record[key] = filePath
+      }
+    } catch {
+      // Ignore canceled/failed file pickers.
+    }
   }
 
   private handleProtocol(val: Protocol) {

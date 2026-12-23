@@ -385,12 +385,14 @@
 <script lang="ts">
 import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
 import { Getter, Action } from 'vuex-class'
-import { ipcRenderer } from 'electron'
-import { MqttClient, IConnackPacket, IPublishPacket, IClientPublishOptions, IDisconnectPacket, Packet } from 'mqtt'
+import type { MqttClient, IConnackPacket, IPublishPacket, IClientPublishOptions, IDisconnectPacket, Packet } from 'mqtt'
 import pick from 'lodash/pick'
 import throttle from 'lodash/throttle'
 import { Subject, Subscription, fromEvent, merge, timer } from 'rxjs'
-import { Logger } from 'log4js'
+import type { PlatformLogger } from '@/platform/logger'
+import { onMenuEvent, windowOpenConnection } from '@/platform/ipc'
+import { isTauri, type TauriUnlistenFn } from '@/platform/tauri'
+import type { TauriMqttClient } from '@/platform/mqtt'
 import { bufferTime, bufferWhen, map, filter, takeUntil, shareReplay, distinctUntilChanged } from 'rxjs/operators'
 
 import time from '@/utils/time'
@@ -454,8 +456,13 @@ import {
   mqttVersionDict,
 } from '@/utils/constant'
 
+type ConnectionMqttClient = MqttClient | TauriMqttClient
+
 // A client can outlive the connection page and still have a receive batch being saved.
-const receiveWrites = new WeakMap<Partial<MqttClient>, { flush: Subject<void>; pending: Set<Promise<void>> }>()
+const receiveWrites = new WeakMap<
+  Partial<ConnectionMqttClient>,
+  { flush: Subject<void>; pending: Set<Promise<void>> }
+>()
 
 const CONNECTION_ERROR_CODES = new Set([
   'ECONNREFUSED',
@@ -611,13 +618,18 @@ export default class ConnectionsDetail extends Vue {
   private receivedMsgType: PayloadType = this.getReceivedMsgType()
   private msgType: MessageType = 'all'
 
-  private clientReference = Object.freeze({ client: { connected: false, options: {} } as Partial<MqttClient> })
+  private unlistenSearchContent?: TauriUnlistenFn
+  private isDestroyed = false
 
-  get client(): Partial<MqttClient> {
+  private clientReference = Object.freeze({
+    client: { connected: false, options: {} } as Partial<ConnectionMqttClient>,
+  })
+
+  get client(): Partial<ConnectionMqttClient> {
     return this.clientReference.client
   }
 
-  set client(client: Partial<MqttClient>) {
+  set client(client: Partial<ConnectionMqttClient>) {
     this.clientReference = Object.freeze({ client })
   }
 
@@ -806,7 +818,7 @@ export default class ConnectionsDetail extends Vue {
         curConnectClient.on('reconnect', this.onReConnect)
         curConnectClient.on('disconnect', this.onDisconnect)
         curConnectClient.on('offline', this.onOffline)
-        this.onMessageArrived(curConnectClient as MqttClient, id)
+        this.onMessageArrived(curConnectClient, id)
         // Debug MQTT Packet Log
         curConnectClient.on('packetsend', (packet) => this.onPacketSent(packet, name))
         curConnectClient.on('packetreceive', (packet) =>
@@ -820,7 +832,7 @@ export default class ConnectionsDetail extends Vue {
         ws: 'MQTT/WS connection',
         wss: 'MQTT/WSS connection',
       }
-      const curOptionsProtocol: Protocol = (curConnectClient as MqttClient).options.protocol as Protocol
+      const curOptionsProtocol: Protocol = curConnectClient.options.protocol as Protocol
       this.$log.info(`Client ${name} connected using ${protocolLogMap[curOptionsProtocol]} at ${host}:${port}`)
     } catch (error) {
       const err = error as Error
@@ -1032,7 +1044,9 @@ export default class ConnectionsDetail extends Vue {
 
   // New window
   private handleNewWindow() {
-    ipcRenderer.send('newWindow', this.curConnectionId)
+    if (isTauri() && this.curConnectionId) {
+      void windowOpenConnection(this.curConnectionId).catch(() => undefined)
+    }
   }
 
   // Dropdown command
@@ -1434,15 +1448,13 @@ export default class ConnectionsDetail extends Vue {
   // Connect callback
   private onConnect(
     conBack: IConnackPacket,
-    { id, client, mqttVersion }: { id: string; client: MqttClient; mqttVersion: string },
+    { id, client, mqttVersion }: { id: string; client: ConnectionMqttClient; mqttVersion: string },
   ) {
     this.connectLoading = false
 
-    const batchRequested = client.options?.properties?.userProperties?.['batch-publish'] !== undefined
-    const batchSelected = validateBatchSelection(
-      client.options?.properties?.userProperties,
-      conBack.properties?.userProperties,
-    )
+    const offerUserProperties = client.options?.properties?.userProperties as PushPropertiesModel['userProperties']
+    const batchRequested = offerUserProperties?.['batch-publish'] !== undefined
+    const batchSelected = validateBatchSelection(offerUserProperties, conBack.properties?.userProperties)
     this.changeActiveConnection({
       id,
       client,
@@ -1550,7 +1562,7 @@ export default class ConnectionsDetail extends Vue {
    * @param {string} name - The name of the connection.
    */
   private onPacketSent(packet: Packet, name: string) {
-    if ((this.$log as Logger).isDebugEnabled()) {
+    if ((this.$log as PlatformLogger).isDebugEnabled()) {
       this.$log.debug(`[${name}] Sent packet: ${JSON.stringify(packetForLog(packet))}`)
     }
   }
@@ -1590,7 +1602,7 @@ export default class ConnectionsDetail extends Vue {
       port,
       path,
     })
-    if ((this.$log as Logger).isDebugEnabled()) {
+    if ((this.$log as PlatformLogger).isDebugEnabled()) {
       this.$log.debug(`[${name}] Received packet: ${JSON.stringify(packetForLog(packet))}`)
     }
   }
@@ -1833,7 +1845,7 @@ export default class ConnectionsDetail extends Vue {
         )
         return
       }
-      const logger = this.$log as Logger
+      const logger = this.$log as PlatformLogger
       if (!logger.isDebugEnabled()) return
       if (id === this.curConnectionId) {
         const isActiveTopicMessages = matchTopicMethod(this.activeTopic, topic)
@@ -1992,7 +2004,7 @@ export default class ConnectionsDetail extends Vue {
   }
 
   // received message
-  private onMessageArrived(client: MqttClient, id: string) {
+  private onMessageArrived(client: ConnectionMqttClient, id: string) {
     const unsubscribe$ = new Subject<void>()
     const messageBuffer$ = new Subject<MessageModel>()
     const subscriptions = new Subscription()
@@ -2270,11 +2282,11 @@ export default class ConnectionsDetail extends Vue {
       }
     }
 
-    this.client.publish!(
+    ;(this.client as TauriMqttClient).publish(
       wireTopic,
       finalPayload,
-      { qos, retain, properties: props as IClientPublishOptions['properties'] },
-      async (error: Error) => {
+      { qos, retain, properties: props as Record<string, unknown> | undefined },
+      async (error?: Error) => {
         if (error) {
           this.handleErrorOnPublish(error, Boolean(message.batch))
           onResult?.(error)
@@ -2376,7 +2388,7 @@ export default class ConnectionsDetail extends Vue {
    * Logs details of a successfully published message.
    */
   private logSuccessfulPublish(publishMessage: MessageModel) {
-    const logger = this.$log as Logger
+    const logger = this.$log as PlatformLogger
     if (!logger.isDebugEnabled()) return
     const meta = publishMessage.meta && JSON.parse(publishMessage.meta)
     if (meta?.batch) {
@@ -2627,9 +2639,17 @@ export default class ConnectionsDetail extends Vue {
 
   private created() {
     this.getConnectionValue(this.curConnectionId)
-    ipcRenderer.on('searchContent', () => {
+    void onMenuEvent('menu:searchContent', () => {
       this.handleSearchOpen()
     })
+      .then((unlisten) => {
+        if (this.isDestroyed) {
+          unlisten()
+        } else {
+          this.unlistenSearchContent = unlisten
+        }
+      })
+      .catch(() => undefined)
   }
 
   private resetMessages() {
@@ -2695,7 +2715,8 @@ export default class ConnectionsDetail extends Vue {
       this.disconnectTimer = null
       destroyClientTransport(this.client)
     }
-    ipcRenderer.removeAllListeners('searchContent')
+    this.isDestroyed = true
+    this.unlistenSearchContent?.()
     // The message listeners stay on the clients: leaving the page must not stop receiving and saving
     // messages. The next page instance rebinds them (see onMessageArrived).
     this.stopTimedSend()

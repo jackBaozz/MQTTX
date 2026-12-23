@@ -33,9 +33,7 @@
 import { Component, Vue } from 'vue-property-decorator'
 import Editor from '@/components/Editor.vue'
 import { Getter, Action } from 'vuex-class'
-import fs from 'fs-extra'
-import { getOrCreateLogDir, watchFileAppender } from '@/utils/logger'
-import path from 'path'
+import { readLogTail, watchLogFile } from '@/platform/logger'
 
 @Component({
   components: {
@@ -51,6 +49,7 @@ export default class Logs extends Vue {
   private logValue = ''
   private selectedLogLevel: LogLevel = 'info'
   private stopLogWatcher?: () => void
+  private isDestroyed = false
 
   get editorTheme(): 'editor-log' | 'editor-log-dark' | 'editor-log-night' {
     switch (this.theme) {
@@ -68,41 +67,12 @@ export default class Logs extends Vue {
   private static readonly TAIL_BYTES = 512 * 1024
 
   private async loadData(): Promise<void> {
-    const LOG_DIR = getOrCreateLogDir()
-    const LOG_PATH = path.join(LOG_DIR, 'log')
-    // if the log file was removed when the MQTTX running, log4js will not append message to file, so we should do nothing.
-    if (!fs.existsSync(LOG_PATH)) return
-    fs.stat(LOG_PATH, (statError, stats) => {
-      if (statError) {
-        this.onLogReadErrorHandle(statError)
-        return
-      }
-      const size = stats.size
-      const start = Math.max(0, size - Logs.TAIL_BYTES)
-      fs.open(LOG_PATH, 'r', (openError, fd) => {
-        if (openError) {
-          this.onLogReadErrorHandle(openError)
-          return
-        }
-        const length = size - start
-        const buffer = Buffer.alloc(length)
-        fs.read(fd, buffer, 0, length, start, (readError, _bytes, result) => {
-          fs.close(fd, () => {})
-          if (readError) {
-            this.onLogReadErrorHandle(readError)
-            return
-          }
-          let text = result.toString('utf-8')
-          if (start > 0) {
-            // Drop the first (partial) line so the view starts on a real entry.
-            const firstNewline = text.indexOf('\n')
-            text = firstNewline >= 0 ? text.slice(firstNewline + 1) : text
-          }
-          this.logValue = text
-        })
-      })
-    })
     this.selectedLogLevel = this.logLevel
+    try {
+      this.logValue = await readLogTail(Logs.TAIL_BYTES)
+    } catch (err) {
+      this.onLogReadErrorHandle(err as Error)
+    }
   }
 
   private scrollDown() {
@@ -120,15 +90,14 @@ export default class Logs extends Vue {
     logEditor?.appendValue(msg)
   }
 
-  private onLogReadErrorHandle(err: NodeJS.ErrnoException): void {
+  private onLogReadErrorHandle(err: Error | string): void {
     if (err) {
       this.$log.error(err.toString())
     }
   }
 
-  private onLogReadDataHandle(msg: Buffer): void {
-    //append new buffer to logValue
-    this.appendLine(msg.toString())
+  private onLogReadDataHandle(chunk: string): void {
+    this.appendLine(chunk)
     this.scrollDown()
   }
 
@@ -145,9 +114,15 @@ export default class Logs extends Vue {
   }
 
   private mounted() {
-    const LOG_DIR = getOrCreateLogDir()
-    const LOG_PATH = path.join(LOG_DIR, 'log')
-    this.stopLogWatcher = watchFileAppender(LOG_PATH, this.onLogReadDataHandle, this.onLogReadErrorHandle)
+    void watchLogFile((chunk) => this.onLogReadDataHandle(chunk))
+      .then((stop) => {
+        if (this.isDestroyed) {
+          stop()
+        } else {
+          this.stopLogWatcher = stop
+        }
+      })
+      .catch((err) => this.onLogReadErrorHandle(err as Error))
 
     const timer = setTimeout(() => {
       this.$nextTick(() => {
@@ -158,6 +133,7 @@ export default class Logs extends Vue {
   }
 
   private beforeDestroy() {
+    this.isDestroyed = true
     this.stopLogWatcher?.()
   }
 }

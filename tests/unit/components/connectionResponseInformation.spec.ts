@@ -2,6 +2,7 @@ import '../mocks/browserStorage'
 import { expect } from 'chai'
 import Vue from 'vue'
 import mqtt, { MqttClient, IConnackPacket } from 'mqtt'
+import type { TauriMqttClient } from '@/platform/mqtt'
 import { generate } from 'mqtt-packet'
 import { Duplex } from 'stream'
 import ConnectionsDetail from '@/views/connections/ConnectionsDetail.vue'
@@ -53,7 +54,7 @@ function createMemoryClient() {
   }
 }
 
-function createContext(client: Partial<MqttClient> = { connected: true }) {
+function createContext(client: Partial<MqttClient> | Partial<TauriMqttClient> = { connected: true }) {
   const state = Vue.observable({ ...app.state, activeConnection: {} } as App)
   return Vue.observable({
     client,

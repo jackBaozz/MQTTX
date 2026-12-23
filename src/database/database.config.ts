@@ -1,5 +1,5 @@
 import { join } from 'path'
-import { getUnifiedAppDataPath, ensureAppDataDir } from '../main/appDataPath'
+import { getUnifiedAppDataPath, ensureAppDataDir } from './appDataPath'
 import ConnectionEntity from './models/ConnectionEntity'
 import MessageEntity from './models/MessageEntity'
 import SubscriptionEntity from './models/SubscriptionEntity'

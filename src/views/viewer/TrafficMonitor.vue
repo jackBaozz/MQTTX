@@ -41,7 +41,7 @@
 <script lang="ts">
 import { Component, Vue } from 'vue-property-decorator'
 import { Getter } from 'vuex-class'
-import { Packet, IPublishPacket } from 'mqtt'
+import type { Packet, IPublishPacket } from 'mqtt'
 import { Subscription } from 'rxjs'
 import ConnectionSelect from '@/components/ConnectionSelect.vue'
 import TrafficStatistics from '@/widgets/TrafficStatistics.vue'

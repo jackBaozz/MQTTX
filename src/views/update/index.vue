@@ -47,12 +47,10 @@
 <script lang="ts">
 import { Component, Ref, Vue } from 'vue-property-decorator'
 import { Getter } from 'vuex-class'
-import { updateChecker } from '@/main/updateChecker'
-import { sanitizeHtml } from '@/utils/sanitizeHtml'
-import { ipcRenderer } from 'electron'
-
-const Store = require('electron-store')
-const electronStore = new Store()
+import { appOpenExternalUrl, onMenuEvent } from '@/platform/ipc'
+import { platformStore } from '@/platform/store'
+import { isTauri, type TauriUnlistenFn } from '@/platform/tauri'
+import gaCustomLinks from '@/utils/gaCustomLinks'
 
 @Component
 export default class Update extends Vue {
@@ -69,7 +67,14 @@ export default class Update extends Vue {
   private dialogWidth = '960px'
   private dialogHeight = '450px'
 
+  private unlistenClickUpdate?: TauriUnlistenFn
+  private isDestroyed = false
+
   private goToLink(url: string) {
+    if (isTauri()) {
+      void appOpenExternalUrl(url).catch(() => undefined)
+      return
+    }
     const windowUrl = window.open(url)
     if (windowUrl) {
       windowUrl.opener = null
@@ -103,7 +108,7 @@ export default class Update extends Vue {
   }
 
   private ignoreUpdate() {
-    electronStore.set('isIgnore', this.version)
+    platformStore.set('isIgnore', this.version)
     this.showDialog = false
   }
 
@@ -113,53 +118,42 @@ export default class Update extends Vue {
 
   private toUpdate() {
     this.showDialog = false
-    ipcRenderer.send('startDownloadProgress', { version: this.version, detail: this.detail })
-    ipcRenderer.on('downloadProgressPercent', (_, percent) => {
-      let num = Math.trunc(percent)
-      if (num > this.progress) {
-        this.progress = num
-      }
-      if (num === 100) {
-        this.downloaded = true
-      }
-    })
-
-    this.progressVisible = true
+    this.goToLink(gaCustomLinks(this.getterLang).about.releases)
   }
 
   private cancelDownload() {
     this.progressVisible = false
-    ipcRenderer.send('cancelDownload')
   }
 
   private toInstall() {
     this.progressVisible = false
-    ipcRenderer.send('toQuitAndInstall')
   }
 
   private async updateCheck(auto: boolean) {
-    let res = await updateChecker(auto)
-    if (res && typeof res !== 'boolean') {
-      this.detail = sanitizeHtml(res.detail || '')
-      this.version = res.version
-      this.showDialog = true
-      this.handleATags()
-    } else if (!auto) {
-      ipcRenderer.send('showMsg')
+    // Electron autoUpdater is not used in the Tauri build; manual checks open the releases page.
+    if (!auto) {
+      this.goToLink(gaCustomLinks(this.getterLang).about.releases)
     }
   }
 
   private async created() {
-    ipcRenderer.on('clickUpdate', (event) => {
-      this.updateCheck(false)
+    void onMenuEvent('menu:clickUpdate', () => {
+      void this.updateCheck(false)
     })
-    if (this.autoCheck) {
-      await this.updateCheck(true)
-    }
+      .then((unlisten) => {
+        if (this.isDestroyed) {
+          unlisten()
+        } else {
+          this.unlistenClickUpdate = unlisten
+        }
+      })
+      .catch(() => undefined)
     window.addEventListener('resize', this.setDialogSize)
   }
 
   private beforeDestroy() {
+    this.isDestroyed = true
+    this.unlistenClickUpdate?.()
     window.removeEventListener('resize', this.setDialogSize)
   }
 }

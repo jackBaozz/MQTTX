@@ -253,7 +253,8 @@
 
 <script lang="ts">
 import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
-import { MqttClient, IClientSubscribeOptions } from 'mqtt'
+import type { MqttClient, IClientSubscribeOptions } from 'mqtt'
+import type { TauriMqttClient } from '@/platform/mqtt'
 import { Getter, Action } from 'vuex-class'
 import VueI18n from 'vue-i18n'
 import cloneDeep from 'lodash/cloneDeep'
@@ -296,7 +297,7 @@ export default class SubscriptionsList extends Vue {
   private topicTextColor = topicTextColor
   private TOPIC_TINT_ALPHA = TOPIC_TINT_ALPHA
   private topicColor = ''
-  get client(): Partial<MqttClient> {
+  get client(): Partial<MqttClient> | Partial<TauriMqttClient> {
     return this.activeConnection[this.connectionId]?.client || { connected: false }
   }
   public showDialog = false

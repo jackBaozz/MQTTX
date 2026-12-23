@@ -80,8 +80,7 @@
 <script lang="ts">
 import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
 import { Getter } from 'vuex-class'
-import fs from 'fs'
-import { dialog } from '@electron/remote'
+import { openFileDialog, readBinaryFileBase64, readTextFile } from '@/platform/dialog'
 import MyDialog from './MyDialog.vue'
 import useServices from '@/database/useServices'
 import {
@@ -152,37 +151,36 @@ export default class ImportData extends Vue {
     return lowerFormat === 'excel' ? 'xlsx' : lowerFormat
   }
 
-  private getFileData() {
+  private async getFileData() {
     let loading: ElLoadingComponent | undefined = undefined
     const extensionName = this.getExtensionName()
-    dialog
-      .showOpenDialog({
-        properties: ['openFile'],
+    try {
+      const selected = await openFileDialog({
         filters: [{ name: '', extensions: [`${extensionName}`] }],
       })
-      .then(async (res) => {
-        const { filePaths } = res
-        if (filePaths.length) {
-          loading = this.$loading({
-            target: '.import-data .el-dialog',
-            spinner: 'el-icon-loading',
-          })
-          const filePath = filePaths[0]
-          await this.readFilePath(filePath, extensionName)
-        }
-      })
-      .catch(() => {})
-      .finally(() => {
-        loading?.close()
-      })
+      const filePath = Array.isArray(selected) ? selected[0] : selected
+      if (filePath) {
+        loading = this.$loading({
+          target: '.import-data .el-dialog',
+          spinner: 'el-icon-loading',
+        })
+        await this.readFilePath(filePath, extensionName)
+      }
+    } catch {
+      // Ignore canceled/failed file pickers.
+    } finally {
+      loading?.close()
+    }
   }
 
   private async getExcelContentByXlsx(filePath: string) {
     let ExcelConvert: typeof import('xlsx')
     let workbook: import('xlsx').WorkBook
     try {
-      ExcelConvert = (await import('xlsx')).default
-      workbook = ExcelConvert.readFile(filePath, { cellDates: true, dateNF: 'dd/mm/yyyy' })
+      const [xlsxModule, base64] = await Promise.all([import('xlsx'), readBinaryFileBase64(filePath)])
+      ExcelConvert = xlsxModule.default || xlsxModule
+      const bytes = Uint8Array.from(atob(base64), (ch) => ch.charCodeAt(0))
+      workbook = ExcelConvert.read(bytes, { type: 'array', cellDates: true, dateNF: 'dd/mm/yyyy' })
     } catch (err) {
       this.$message.error(`${this.$t('connections.readFileErr')}${(err as Error).message}`)
       return
@@ -231,7 +229,7 @@ export default class ImportData extends Vue {
   private async getFileContentByFs(filePath: string) {
     let content: string
     try {
-      content = await fs.promises.readFile(filePath, 'utf-8')
+      content = await readTextFile(filePath)
     } catch (err) {
       this.$message.error(`${this.$t('connections.readFileErr')}${(err as Error).message}`)
       return
@@ -252,8 +250,7 @@ export default class ImportData extends Vue {
         return
       }
       this.record.filePath = filePath
-      const nameIndex = filePath.split('/').length - 1
-      this.record.fileName = filePath.split('/')[nameIndex]
+      this.record.fileName = filePath.split(/[/\\]/).pop() || filePath
       this.record.fileContent = fileContent
     }
   }

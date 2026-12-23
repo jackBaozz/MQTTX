@@ -6,15 +6,14 @@
 
 <script lang="ts">
 import { Component, Vue } from 'vue-property-decorator'
-const Store = require('electron-store')
+import { platformStore } from '@/platform/store'
 
 @Component
 export default class App extends Vue {
   created() {
     this.$log.info('MQTTX Desktop App init')
-    const settings = new Store()
     const adjusted = ['batchStorageMode', 'batchMaxItems', 'batchMaxBytes'].filter((key) => {
-      const saved = settings.get(`settings.${key}`)
+      const saved = platformStore.get(`settings.${key}`)
       return saved !== undefined && saved !== this.$store.getters[key]
     })
     if (adjusted.length) {

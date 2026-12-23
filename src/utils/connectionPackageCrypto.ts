@@ -1,4 +1,3 @@
-import crypto from 'crypto'
 import { cryptoDecryptPackage, cryptoEncryptPackage } from '@/platform/ipc'
 import { isTauri } from '@/platform/tauri'
 import {
@@ -96,13 +95,22 @@ const validateEncryptionMeta = (value: unknown): ConnectionPackageEncryptionMeta
   }
 }
 
-const assertScryptAvailable = (): void => {
-  if (typeof crypto.scryptSync !== 'function') {
+const getNodeCrypto = (): typeof import('crypto') | null => {
+  if (process.env.NODE_ENV === 'test') {
+    return require('crypto') as typeof import('crypto')
+  }
+  return null
+}
+
+const assertScryptAvailable = (): typeof import('crypto') => {
+  const nodeCrypto = getNodeCrypto()
+  if (!nodeCrypto || typeof nodeCrypto.scryptSync !== 'function') {
     throw new ConnectionPackageCryptoError(
       'DECRYPTION_FAILED',
       'Synchronous scrypt is unavailable in this browser runtime; use encryptPackageAsync/decryptPackageAsync.',
     )
   }
+  return nodeCrypto
 }
 
 /**
@@ -116,13 +124,13 @@ export const encryptPackage = (pkg: ConnectionPackage, passphrase: string): Encr
   if (/\s/.test(passphrase)) {
     throw new ConnectionPackageCryptoError('INVALID_PASSPHRASE', 'Passphrase cannot contain whitespace')
   }
-  assertScryptAvailable()
+  const nodeCrypto = assertScryptAvailable()
   const wire = normalizePackageForWire(pkg)
   validatePackage(wire)
 
-  const salt = crypto.randomBytes(SALT_BYTES)
-  const iv = crypto.randomBytes(IV_BYTES)
-  const key = crypto.scryptSync(passphrase, salt, DEFAULT_SCRYPT_PARAMS.keyLength, {
+  const salt = nodeCrypto.randomBytes(SALT_BYTES)
+  const iv = nodeCrypto.randomBytes(IV_BYTES)
+  const key = nodeCrypto.scryptSync(passphrase, salt, DEFAULT_SCRYPT_PARAMS.keyLength, {
     N: DEFAULT_SCRYPT_PARAMS.N,
     r: DEFAULT_SCRYPT_PARAMS.r,
     p: DEFAULT_SCRYPT_PARAMS.p,
@@ -134,7 +142,7 @@ export const encryptPackage = (pkg: ConnectionPackage, passphrase: string): Encr
     }),
     'utf8',
   )
-  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv)
+  const cipher = nodeCrypto.createCipheriv('aes-256-gcm', key, iv)
   const ciphertext = Buffer.concat([cipher.update(plaintext), cipher.final()])
   const tag = cipher.getAuthTag()
 
@@ -187,7 +195,7 @@ export const decryptPackage = (envelope: unknown, passphrase: string): Connectio
     throw new ConnectionPackageCryptoError('INVALID_ENVELOPE', 'Invalid encrypted payload')
   }
   const meta = validateEncryptionMeta(envelope.encryption)
-  assertScryptAvailable()
+  const nodeCrypto = assertScryptAvailable()
   const salt = Buffer.from(meta.salt, 'base64')
   const iv = Buffer.from(meta.iv, 'base64')
   const tag = Buffer.from(meta.tag, 'base64')
@@ -195,13 +203,13 @@ export const decryptPackage = (envelope: unknown, passphrase: string): Connectio
 
   let decrypted: Buffer
   try {
-    const key = crypto.scryptSync(passphrase, salt, meta.kdfParams.keyLength, {
+    const key = nodeCrypto.scryptSync(passphrase, salt, meta.kdfParams.keyLength, {
       N: meta.kdfParams.N,
       r: meta.kdfParams.r,
       p: meta.kdfParams.p,
       maxmem: 128 * meta.kdfParams.N * meta.kdfParams.r * 2,
     })
-    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv)
+    const decipher = nodeCrypto.createDecipheriv('aes-256-gcm', key, iv)
     decipher.setAuthTag(tag)
     decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()])
   } catch {

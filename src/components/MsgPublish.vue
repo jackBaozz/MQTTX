@@ -319,7 +319,8 @@
 
 <script lang="ts">
 import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
-import { ipcRenderer } from 'electron'
+import { onMenuEvent } from '@/platform/ipc'
+import type { TauriUnlistenFn } from '@/platform/tauri'
 import { Getter } from 'vuex-class'
 import ClickOutside from 'vue-click-outside'
 import type Editor from '@/components/Editor.vue'
@@ -580,10 +581,14 @@ export default class MsgPublish extends Vue {
       this.$message.error((error as Error).toString())
     }
   }
+  private unlistenSendPayload?: TauriUnlistenFn
+  private isSendPayloadFocused = false
+  private isDestroyed = false
+
   @Watch('disabled', { immediate: true })
   private handleDisabledChange(val: boolean) {
     if (val) {
-      ipcRenderer.removeAllListeners('sendPayload')
+      this.isSendPayloadFocused = false
     }
   }
   private selectHistory(index: number) {
@@ -738,16 +743,14 @@ export default class MsgPublish extends Vue {
     if (this.topicRequired) {
       this.topicRequired = false
     }
-    ipcRenderer.on('sendPayload', () => {
-      this.send()
-    })
+    this.isSendPayloadFocused = true
   }
 
   private handleInputBlur() {
     if (this.topicRequired) {
       this.topicRequired = false
     }
-    ipcRenderer.removeAllListeners('sendPayload')
+    this.isSendPayloadFocused = false
   }
 
   private handleLayout() {
@@ -884,12 +887,26 @@ export default class MsgPublish extends Vue {
 
   private mounted() {
     window.addEventListener('beforeunload', this.saveMsgRecord)
+    void onMenuEvent('menu:sendPayload', () => {
+      if (this.isSendPayloadFocused && !this.disabled) {
+        this.send()
+      }
+    })
+      .then((unlisten) => {
+        if (this.isDestroyed) {
+          unlisten()
+        } else {
+          this.unlistenSendPayload = unlisten
+        }
+      })
+      .catch(() => undefined)
   }
 
   private beforeDestroy() {
+    this.isDestroyed = true
     this.saveMsgRecord()
     window.removeEventListener('beforeunload', this.saveMsgRecord)
-    ipcRenderer.removeAllListeners('sendPayload')
+    this.unlistenSendPayload?.()
   }
 }
 </script>

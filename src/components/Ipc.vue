@@ -4,42 +4,65 @@
 
 <script lang="ts">
 import { Component, Vue } from 'vue-property-decorator'
-import { ipcRenderer } from 'electron'
+import { onAppSetting, onMenuEvent, windowOpenConnection } from '@/platform/ipc'
+import { isTauri, type TauriUnlistenFn } from '@/platform/tauri'
 
 @Component
 export default class Ipc extends Vue {
+  private unlistenFns: TauriUnlistenFn[] = []
+  private isDestroyed = false
+
+  private registerListener(promise: Promise<TauriUnlistenFn>): void {
+    void promise
+      .then((unlisten) => {
+        if (this.isDestroyed) {
+          unlisten()
+        } else {
+          this.unlistenFns.push(unlisten)
+        }
+      })
+      .catch(() => undefined)
+  }
+
   private bindIpcEvents(): void {
-    ipcRenderer.on('setting', (event: any, ...args: any[]) => {
-      const eventType: any = args[0]
-      const value: any = args[1]
-      this.handleIcpEvents(eventType, value)
-    })
-    ipcRenderer.on('preferences', () => {
-      this.$router.push({ path: '/settings' })
-    })
-    ipcRenderer.on('about', () => {
-      this.$router.push({ path: '/about' })
-    })
-    ipcRenderer.on('newWindow', () => {
-      const { id } = this.$route.params
-      if (id) {
-        ipcRenderer.send('newWindow', id)
-      }
-    })
-    ipcRenderer.on('newConnections', () => {
-      this.$router.push({ path: '/recent_connections/0?oper=create' })
-    })
+    this.registerListener(
+      onAppSetting(({ settingType, value }) => {
+        this.handleIpcEvents(settingType, value)
+      }),
+    )
+    this.registerListener(
+      onMenuEvent('menu:preferences', () => {
+        this.$router.push({ path: '/settings' }).catch(() => undefined)
+      }),
+    )
+    this.registerListener(
+      onMenuEvent('menu:about', () => {
+        this.$router.push({ path: '/about' }).catch(() => undefined)
+      }),
+    )
+    this.registerListener(
+      onMenuEvent('menu:newWindow', () => {
+        const { id } = this.$route.params
+        if (id && isTauri()) {
+          void windowOpenConnection(id).catch(() => undefined)
+        }
+      }),
+    )
+    this.registerListener(
+      onMenuEvent('menu:newConnections', () => {
+        this.$router.push({ path: '/recent_connections/0?oper=create' }).catch(() => undefined)
+      }),
+    )
   }
 
   private unbindIpcEvents(): void {
-    ipcRenderer.removeAllListeners('setting')
-    ipcRenderer.removeAllListeners('preferences')
-    ipcRenderer.removeAllListeners('about')
-    ipcRenderer.removeAllListeners('newWindow')
-    ipcRenderer.removeAllListeners('newConnections')
+    for (const unlisten of this.unlistenFns) {
+      unlisten()
+    }
+    this.unlistenFns = []
   }
 
-  private handleIcpEvents(event: string, value: any): void {
+  private handleIpcEvents(event: string, value: unknown): void {
     switch (event) {
       case 'theme':
         this.$emit('setTheme', value)
@@ -48,12 +71,11 @@ export default class Ipc extends Vue {
         this.$emit('setLang', value)
         break
       case 'lowGraphics':
-        // Broadcast from main after another window changed the preference.
+        // Broadcast from backend after another window changed the preference.
         this.$emit('setLowGraphicsPreference', value)
         break
       case 'lowGraphicsDetected':
-        // Echoed to every window so they share one GPU verdict (the first to
-        // report wins in main; the rest adopt it).
+        // Echoed to every window so they share one GPU verdict.
         this.$emit('setLowGraphicsDetected', value)
         break
       default:
@@ -66,6 +88,7 @@ export default class Ipc extends Vue {
   }
 
   private destroyed(): void {
+    this.isDestroyed = true
     this.unbindIpcEvents()
   }
 }
