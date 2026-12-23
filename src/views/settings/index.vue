@@ -1,7 +1,7 @@
 <template>
   <div class="settings-view rightbar">
     <h1 class="titlebar">{{ $t('settings.settings') }}</h1>
-    <div class="settings-general">
+    <div class="settings-general settings-grid">
       <div class="settings-title">{{ $t('settings.general') }}</div>
 
       <el-divider></el-divider>
@@ -108,7 +108,7 @@
 
       <el-divider></el-divider>
 
-      <el-row class="settings-item" type="flex" justify="space-between" align="middle">
+      <el-row class="settings-item settings-item-wide" type="flex" justify="space-between" align="middle">
         <el-col :span="14">
           <label>{{ $t('settings.maxPayloadDisplaySize') }}</label>
           <el-tooltip placement="top" :effect="currentTheme !== 'light' ? 'light' : 'dark'" :open-delay="500">
@@ -133,7 +133,7 @@
       <el-divider></el-divider>
     </div>
 
-    <div class="settings-appearance">
+    <div class="settings-appearance settings-grid">
       <div class="settings-title">{{ $t('settings.appearance') }}</div>
 
       <el-divider></el-divider>
@@ -214,7 +214,7 @@
       <el-divider></el-divider>
     </div>
 
-    <div class="settings-advanced">
+    <div class="settings-advanced settings-grid">
       <div class="settings-title">{{ $t('settings.extends') }}</div>
       <el-divider></el-divider>
       <el-row class="settings-item" type="flex" justify="space-between" align="middle">
@@ -252,7 +252,7 @@
       </el-dialog>
     </div>
 
-    <div class="settings-advanced">
+    <div class="settings-advanced settings-grid">
       <div class="settings-title">{{ $t('settings.advanced') }}</div>
       <el-divider></el-divider>
 
@@ -568,7 +568,7 @@
       </button>
       <el-divider></el-divider>
       <el-collapse-transition>
-        <div v-show="agentSectionExpanded">
+        <div v-show="agentSectionExpanded" class="settings-grid">
           <el-row class="settings-item" type="flex" justify="space-between" align="middle">
             <el-col :span="20">
               <label>{{ $t('settings.enableAgent') }}</label>
@@ -585,7 +585,7 @@
           </el-row>
           <el-divider></el-divider>
 
-          <el-row class="settings-item" type="flex" justify="space-between" align="middle">
+          <el-row class="settings-item settings-item-field">
             <el-col :span="18">
               <label>{{ $t('settings.agentApiHost') }}</label>
             </el-col>
@@ -605,7 +605,7 @@
           </el-row>
           <el-divider></el-divider>
 
-          <el-row class="settings-item" type="flex" justify="space-between" align="middle">
+          <el-row class="settings-item settings-item-field">
             <el-col :span="18">
               <label>{{ $t('settings.agentApiKey') }}</label>
             </el-col>
@@ -624,7 +624,7 @@
           </el-row>
           <el-divider></el-divider>
 
-          <el-row class="settings-item" type="flex" justify="space-between" align="middle">
+          <el-row class="settings-item settings-item-field">
             <el-col :span="18">
               <label>{{ $t('settings.model') }}</label>
             </el-col>
@@ -1223,10 +1223,11 @@ export default class Settings extends Vue {
     margin-top: 30px;
   }
 
-  [class$='general'],
-  [class$='appearance'],
-  [class$='advanced'],
-  [class$='agent'] {
+  // The Agent body is a bare grid now, so the sections are named explicitly.
+  .settings-general,
+  .settings-appearance,
+  .settings-advanced,
+  .settings-agent {
     margin-bottom: 56px;
   }
 
@@ -1240,13 +1241,78 @@ export default class Settings extends Vue {
     margin-bottom: -5px;
   }
 
+  // One card per setting, three cards per row; a card keeps its label and its control together.
+  .settings-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+
+    // The rows are cards now, so the per-row separators go away and the title draws its own line.
+    > .el-divider {
+      display: none;
+    }
+
+    > .settings-title {
+      grid-column: 1 / -1;
+      margin-bottom: 0;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--color-border-default);
+    }
+
+    > .settings-item {
+      min-width: 0;
+      margin: 0;
+      padding: 12px 14px;
+      border: 1px solid var(--color-border-default);
+      border-radius: 8px;
+      background-color: var(--color-bg-normal);
+
+      // Label above its control; the wide row below keeps the side-by-side slider layout.
+      &:not(.settings-item-wide) {
+        flex-direction: column;
+        align-items: stretch;
+        justify-content: flex-start;
+        gap: 8px;
+
+        > ::v-deep .el-col {
+          width: 100%;
+          max-width: 100%;
+          text-align: left;
+        }
+      }
+    }
+
+    > .settings-item-wide {
+      grid-column: 1 / -1;
+    }
+
+    > .settings-item-field {
+      // The model picker is absolutely positioned against this column, so it stays above its own input.
+      ::v-deep .el-col:last-child {
+        position: relative;
+      }
+      // The card sits in the left column now: anchoring the picker to its right edge would push
+      // the provider list off-screen, so it opens towards the right instead.
+      ::v-deep .ai-models-select {
+        right: auto;
+        left: 0;
+      }
+      ::v-deep .el-autocomplete,
+      ::v-deep .el-input {
+        width: 100%;
+      }
+    }
+  }
+
   .settings-agent-toggle {
     display: flex;
     align-items: center;
     gap: 6px;
     width: 100%;
-    padding: 0;
+    margin-bottom: 0;
+    padding: 0 0 8px;
     border: none;
+    border-bottom: 1px solid var(--color-border-default);
     background: transparent;
     font: inherit;
     text-align: left;
@@ -1254,6 +1320,11 @@ export default class Settings extends Vue {
     i {
       font-size: 12px;
     }
+  }
+
+  // The toggle above draws the section line itself.
+  .settings-agent > .el-divider {
+    display: none;
   }
 
   .settings-item {
