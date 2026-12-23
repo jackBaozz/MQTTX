@@ -200,7 +200,7 @@ export const createClient = async (
       resubscribe: options.resubscribe,
       reconnectPeriod: options.reconnectPeriod,
       clientId: options.clientId,
-      properties: options.properties as Record<string, unknown> | undefined,
+      properties: serializedProps,
     },
   }
 

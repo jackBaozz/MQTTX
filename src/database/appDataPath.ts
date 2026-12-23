@@ -7,7 +7,10 @@ import { getAppDataPath as getLegacyAppDataPath } from 'appdata-path'
  * The Tauri runtime manages paths natively in Rust (`src-tauri/src/paths.rs`).
  */
 export const getUnifiedAppDataPath = (subDir?: string): string => {
-  const userDataPath = getLegacyAppDataPath('MQTTX')
+  const runtimeEnv =
+    typeof globalThis !== 'undefined' ? (globalThis as { process?: NodeJS.Process }).process?.env : undefined
+  const envAppData = runtimeEnv?.APPDATA
+  const userDataPath = envAppData ? path.join(envAppData, 'MQTTX') : getLegacyAppDataPath('MQTTX')
   if (subDir) {
     if (subDir === 'MQTTX' && userDataPath.includes('MQTTX')) {
       return userDataPath

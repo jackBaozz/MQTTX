@@ -1,8 +1,9 @@
 import '../mocks/browserStorage'
 import { expect } from 'chai'
 import Vue from 'vue'
-import mqtt, { MqttClient, IConnackPacket } from 'mqtt'
+import { MqttClient, IConnackPacket } from 'mqtt'
 import type { TauriMqttClient } from '@/platform/mqtt'
+import type { TauriEvent, TauriGlobal } from '@/platform/tauri'
 import { generate } from 'mqtt-packet'
 import { Duplex } from 'stream'
 import ConnectionsDetail from '@/views/connections/ConnectionsDetail.vue'
@@ -143,8 +144,36 @@ describe('Desktop CONNACK response information', () => {
   })
 
   it('keeps background reconnect information on the originating connection', async () => {
-    const first = createMemoryClient()
-    const second = createMemoryClient()
+    const listeners = new Map<string, Array<(event: TauriEvent<unknown>) => void>>()
+    const globalAny = globalThis as unknown as { window?: { __TAURI__?: TauriGlobal } }
+    const originalWindow = globalAny.window
+    const mockTauri: TauriGlobal = {
+      core: {
+        invoke: async () => undefined as any,
+      },
+      event: {
+        listen: async <T = unknown>(eventName: string, cb: (event: TauriEvent<T>) => void) => {
+          const list = listeners.get(eventName) ?? []
+          list.push(cb as (event: TauriEvent<unknown>) => void)
+          listeners.set(eventName, list)
+          return () => {
+            const current = listeners.get(eventName)
+            if (!current) return
+            listeners.set(
+              eventName,
+              current.filter((item) => item !== cb),
+            )
+          }
+        },
+      },
+    }
+    const emit = (eventName: string, payload: unknown) => {
+      for (const cb of (listeners.get(eventName) ?? []).slice()) {
+        cb({ event: eventName, payload })
+      }
+    }
+    globalAny.window = { __TAURI__: mockTauri }
+
     const context = createContext({ connected: false })
     context.connectLoading = false
     context.record.id = 'A'
@@ -160,38 +189,48 @@ describe('Desktop CONNACK response information', () => {
       onPacketSent: () => {},
       onPacketReceived: () => {},
     })
-    const originalConnect = mqtt.connect
-    let client = first.client
-    mqtt.connect = (() => client) as typeof mqtt.connect
+
+    let firstClient!: TauriMqttClient
+    let secondClient!: TauriMqttClient
     try {
       await options.methods.connect.call(context)
-      await first.connect('responses/A')
+      firstClient = context.client as TauriMqttClient
+      emit('mqtt:connect', { connectionId: 'A', connack: connack('responses/A') })
+      await Vue.nextTick()
+
       context.curConnectionId = 'B'
       context.record = { ...context.record, id: 'B' }
       context.client = { connected: false }
-      client = second.client
       await options.methods.connect.call(context)
-      await second.connect('responses/B')
-      await first.close()
-      first.client.reconnect()
+      secondClient = context.client as TauriMqttClient
+      emit('mqtt:connect', { connectionId: 'B', connack: connack('responses/B') })
+      await Vue.nextTick()
+
+      emit('mqtt:close', { connectionId: 'A', willReconnect: true })
+      emit('mqtt:reconnect', { connectionId: 'A' })
+      await Vue.nextTick()
       expect(context.connectLoading).to.equal(true)
-      await first.connect('responses/A-reconnected')
+      emit('mqtt:connect', { connectionId: 'A', connack: connack('responses/A-reconnected') })
+      await Vue.nextTick()
       expect(context.connectLoading).to.equal(false)
       expect(context.activeConnection.A.responseInformation).to.equal('responses/A-reconnected')
       expect(context.activeConnection.B.responseInformation).to.equal('responses/B')
-      expect(context.activeConnection.A.client).to.equal(first.client)
-      expect(context.activeConnection.B.client).to.equal(second.client)
-      await first.close()
-      first.client.reconnect()
+      expect(context.activeConnection.A.client).to.equal(firstClient)
+      expect(context.activeConnection.B.client).to.equal(secondClient)
+
+      emit('mqtt:close', { connectionId: 'A', willReconnect: true })
+      emit('mqtt:reconnect', { connectionId: 'A' })
+      await Vue.nextTick()
       expect(context.connectLoading).to.equal(true)
-      await first.connect()
+      emit('mqtt:connect', { connectionId: 'A', connack: connack() })
+      await Vue.nextTick()
       expect(context.connectLoading).to.equal(false)
       expect(context.activeConnection.A.responseInformation).to.equal('')
       expect(context.activeConnection.B.responseInformation).to.equal('responses/B')
     } finally {
-      mqtt.connect = originalConnect
-      await first.end()
-      await second.end()
+      if (firstClient) await firstClient.forceClose()
+      if (secondClient) await secondClient.forceClose()
+      globalAny.window = originalWindow
     }
   })
 

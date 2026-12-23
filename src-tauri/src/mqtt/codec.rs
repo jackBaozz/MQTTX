@@ -580,6 +580,15 @@ pub fn parse_opt_binary(v: &Value) -> Result<Option<Vec<u8>>, String> {
             Ok(Some(bytes))
         }
         Value::Object(obj) => {
+            if let Some(b64) = obj.get("$base64").and_then(Value::as_str) {
+                if b64.is_empty() {
+                    return Ok(None);
+                }
+                return BASE64
+                    .decode(b64)
+                    .map(Some)
+                    .map_err(|e| format!("Invalid $base64 binary value: {}", e));
+            }
             if obj.get("type").and_then(Value::as_str) == Some("Buffer") {
                 if let Some(data) = obj.get("data") {
                     return parse_opt_binary(data);
@@ -1858,5 +1867,19 @@ mod tests {
         assert_eq!(out["subscriptionIdentifier"], json!(7));
         assert_eq!(out["userProperties"]["a"], json!("1"));
         assert_eq!(out["userProperties"]["b"], json!(["x", "y"]));
+
+        let binary_input = json!({
+            "correlationData": { "$base64": BASE64.encode([0x00u8, 0xFE, 0xFF, 0x10]) },
+            "authenticationData": { "type": "Buffer", "data": [1, 2, 3, 4] },
+        });
+        let binary_props = MqttProperties::from_json(&binary_input).unwrap();
+        assert_eq!(binary_props.correlation_data, Some(vec![0x00, 0xFE, 0xFF, 0x10]));
+        assert_eq!(binary_props.authentication_data, Some(vec![1, 2, 3, 4]));
+        assert_eq!(
+            MqttProperties::from_json(&json!({ "correlationData": { "$base64": "" } }))
+                .unwrap()
+                .correlation_data,
+            None
+        );
     }
 }

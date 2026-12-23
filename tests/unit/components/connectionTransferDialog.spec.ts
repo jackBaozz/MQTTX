@@ -30,13 +30,13 @@ const load = (name: string) => {
   if (
     name === './MyDialog.vue' ||
     name === './ConnectionPackageTree.vue' ||
-    name === '@electron/remote' ||
     name === '@/database/useServices' ||
     name === '@/utils/connections'
   ) {
     return {}
   }
-  if (name === 'electron') return { ipcRenderer: { invoke: async () => ({ status: 'cancelled' }) } }
+  if (name === '@/platform/ipc') return { exportConnectionPackage: async () => ({ status: 'cancelled' }) }
+  if (name === '@/platform/dialog') return { openFileDialog: async () => null, readTextFile: async () => '' }
   return nativeRequire(name)
 }
 new Function('require', 'module', 'exports', compiled)(load, isolated, isolated.exports)

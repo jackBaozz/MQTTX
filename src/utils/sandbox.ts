@@ -44,7 +44,8 @@ const SHADOWED_VALUES: undefined[] = SHADOWED_GLOBALS.map(() => undefined)
 const NON_RETURN_START_RE =
   /^(?:const|let|var|function\*?|async\s+function|class|throw|if|for|while|switch|try|do|return|break|continue|debugger|with)\b/
 
-const CONTINUATION_PREV_RE = /(?:[=+\-*/%,:?&|^~!([]|&&|\|\||\?\?|\b(?:return|throw|case|in|of|typeof|void|delete|new|await|yield))$/
+const CONTINUATION_PREV_RE =
+  /(?:[=+\-*/%,:?&|^~!([]|&&|\|\||\?\?|\b(?:return|throw|case|in|of|typeof|void|delete|new|await|yield))$/
 const CONTINUATION_NEXT_RE = /^(?:[+\-*/%.,:?)}\]]|&&|\|\||\?\?|=>|\b(?:else|catch|finally)\b)/
 
 interface StatementSpan {
@@ -101,7 +102,7 @@ const nextNonWsToken = (src: string, start: number): { token: string; index: num
 
 const assertNoAsyncSyntax = (script: string): void => {
   let i = 0
-  let braceStack: number[] = []
+  const braceStack: number[] = []
   let inTemplate = false
   let templateDepth = 0
 

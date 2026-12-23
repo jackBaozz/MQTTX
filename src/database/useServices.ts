@@ -59,16 +59,16 @@ export default function useServices(): Services {
     if (!isTauri() && !(typeof window !== 'undefined' && typeof process?.versions?.node === 'undefined')) {
       const { Container } = require('typedi') as typeof import('typedi')
       const ConnectionServiceCtor = require('./services/ConnectionService').default as typeof ConnectionService
-      const ConnectionTransferServiceCtor =
-        require('./services/ConnectionTransferService').default as typeof ConnectionTransferService
+      const ConnectionTransferServiceCtor = require('./services/ConnectionTransferService')
+        .default as typeof ConnectionTransferService
       const WillServiceCtor = require('./services/WillService').default as typeof WillService
       const SettingServiceCtor = require('./services/SettingService').default as typeof SettingService
       const CollectionServiceCtor = require('./services/CollectionService').default as typeof CollectionService
       const SubscriptionServiceCtor = require('./services/SubscriptionService').default as typeof SubscriptionService
-      const HistoryMessageHeaderServiceCtor =
-        require('./services/HistoryMessageHeaderService').default as typeof HistoryMessageHeaderService
-      const HistoryMessagePayloadServiceCtor =
-        require('./services/HistoryMessagePayloaderService').default as typeof HistoryMessagePayloadService
+      const HistoryMessageHeaderServiceCtor = require('./services/HistoryMessageHeaderService')
+        .default as typeof HistoryMessageHeaderService
+      const HistoryMessagePayloadServiceCtor = require('./services/HistoryMessagePayloaderService')
+        .default as typeof HistoryMessagePayloadService
       const MessageServiceCtor = require('./services/MessageService').default as typeof MessageService
       const ScriptServiceCtor = require('./services/ScriptService').default as typeof ScriptService
       const TopicNodeServiceCtor = require('./services/TopicNodeService').default as typeof TopicNodeService

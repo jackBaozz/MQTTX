@@ -4,12 +4,12 @@ import VueI18n from 'vue-i18n'
 import { createLocalVue } from '@vue/test-utils'
 import messages from '@/lang'
 import app from '@/store/modules/app'
+import { platformStore } from '@/platform/store'
 
 if (typeof document.queryCommandSupported !== 'function') (document as any).queryCommandSupported = () => false
 const Settings = require('@/views/settings/index.vue').default
 // Test the startup hook without bundling the app's global styles.
 const App = require('@/App.vue?vue&type=script&lang=ts').default
-const Store = require('electron-store')
 const methods = Settings.options.methods
 createLocalVue().use(VueI18n)
 const i18n = new VueI18n({ locale: 'en', messages: messages })
@@ -42,8 +42,8 @@ describe('Batch settings notices', () => {
   it('saves the Batch publishing switch', () => {
     const state = { ...app.state, allConnections: [] }
     const writes: unknown[][] = []
-    const originalSet = Store.prototype.set
-    Store.prototype.set = (...args: unknown[]) => writes.push(args)
+    const originalSet = platformStore.set
+    platformStore.set = (...args: unknown[]) => writes.push(args)
     try {
       const ctx = {
         actionBatchPublishEnabled: (payload: App) =>
@@ -63,7 +63,7 @@ describe('Batch settings notices', () => {
         ['settings.batchPublishEnabled', false],
       ])
     } finally {
-      Store.prototype.set = originalSet
+      platformStore.set = originalSet
     }
   })
 
@@ -101,9 +101,10 @@ describe('Batch settings notices', () => {
   })
 
   it('warns at startup when a saved Batch setting is adjusted', () => {
-    const originalGet = Store.prototype.get
+    const originalGet = platformStore.get
     const { warnings, ctx } = context()
-    Store.prototype.get = (key: string) => (key === 'settings.batchMaxItems' ? 0 : undefined)
+    platformStore.get = ((key: string) =>
+      key === 'settings.batchMaxItems' ? 0 : undefined) as typeof platformStore.get
     try {
       App.options.created[0].call({
         ...ctx,
@@ -112,7 +113,7 @@ describe('Batch settings notices', () => {
       })
       expect(warnings).to.deep.equal(['Invalid Batch settings adjusted: Batch max items'])
     } finally {
-      Store.prototype.get = originalGet
+      platformStore.get = originalGet
     }
   })
 })

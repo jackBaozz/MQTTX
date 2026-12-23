@@ -116,7 +116,5 @@ export const cryptoDecryptPackage = <T = Record<string, unknown>>(raw: unknown, 
   invoke<T>('crypto_decrypt_package', { raw, passphrase })
 
 // Menu
-export const onMenuEvent = (
-  eventName: MenuEventName,
-  cb: (payload?: unknown) => void,
-): Promise<TauriUnlistenFn> => listen<unknown>(eventName, cb)
+export const onMenuEvent = (eventName: MenuEventName, cb: (payload?: unknown) => void): Promise<TauriUnlistenFn> =>
+  listen<unknown>(eventName, cb)

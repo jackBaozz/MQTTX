@@ -5,7 +5,6 @@ import Vuex from 'vuex'
 import VueI18n from 'vue-i18n'
 import { createLocalVue, mount } from '@vue/test-utils'
 import ElementUI from 'element-ui'
-import { ipcRenderer } from 'electron'
 import MsgLeftItem from '@/components/MsgLeftItem.vue'
 import MsgRightItem from '@/components/MsgRightItem.vue'
 import FullMsgDialog from '@/components/FullMsgDialog.vue'
@@ -230,20 +229,30 @@ describe('Batch message display', () => {
   it('keeps the complete saved payload for export', async () => {
     const payload = props().payload
     const wrapper = await mountDialog({ batchItems: JSON.parse(payload), exportText: payload, exportFormat: 'json' })
-    const originalSend = ipcRenderer.send
-    let exported: any[] = []
-    ipcRenderer.send = (...args: any[]) => {
-      exported = args
+    const originalTauri = window.__TAURI__
+    let exported: Array<{ cmd: string; args?: Record<string, unknown> }> = []
+    window.__TAURI__ = {
+      core: {
+        invoke: async (cmd: string, args?: Record<string, unknown>) => {
+          exported.push({ cmd, args })
+          return { status: 'cancelled' } as any
+        },
+      },
     }
     try {
-      ;(wrapper.vm as any).saveDataToLocal()
-      expect(exported).to.deep.equal(['exportTextData', 'payload', payload, 'json'])
+      await (wrapper.vm as any).saveDataToLocal()
+      expect(exported).to.deep.equal([
+        { cmd: 'export_text_data', args: { filename: 'payload', content: payload, fileType: 'json' } },
+      ])
+      exported = []
       await wrapper.setProps({ exportFormat: 'txt', exportText: 'first\n\nlast\n' })
       await (wrapper.vm as any).loadMsg()
-      ;(wrapper.vm as any).saveDataToLocal()
-      expect(exported).to.deep.equal(['exportTextData', 'payload', 'first\n\nlast\n', 'txt'])
+      await (wrapper.vm as any).saveDataToLocal()
+      expect(exported).to.deep.equal([
+        { cmd: 'export_text_data', args: { filename: 'payload', content: 'first\n\nlast\n', fileType: 'txt' } },
+      ])
     } finally {
-      ipcRenderer.send = originalSend
+      window.__TAURI__ = originalTauri
       wrapper.destroy()
     }
   })

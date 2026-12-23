@@ -44,7 +44,7 @@ const publishContext = (overrides: Record<string, any> = {}): any => ({
   batchMaxItems: 100,
   batchMaxBytes: 65536,
   insertHistory: async () => undefined,
-  notifyMsgWithAgent: () => undefined,
+  $notify: () => undefined,
   $t: (key: string) => key,
   $message: { warning: () => undefined },
   $log: { error: () => undefined },
@@ -317,7 +317,7 @@ describe('Desktop batch message pipeline', () => {
         stops++
         context.sendTimeId = null
       },
-      notifyMsgWithAgent: (message: string) => errors.push(message),
+      $notify: (payload: { title?: string; message?: string }) => errors.push(payload.message || payload.title || ''),
       $message: { warning: (message: string) => warnings.push(message) },
       client: { publish: () => sends++ },
     })

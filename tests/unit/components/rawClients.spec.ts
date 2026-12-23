@@ -3,7 +3,7 @@ import { expect } from 'chai'
 import Vue from 'vue'
 import { EventEmitter } from 'events'
 import app from '@/store/modules/app'
-import mqtt from 'mqtt'
+import type { TauriEvent, TauriGlobal } from '@/platform/tauri'
 import ConnectionsDetail from '@/views/connections/ConnectionsDetail.vue'
 import { getDefaultRecord } from '@/utils/mqttUtils'
 import { Container } from 'typedi'
@@ -57,7 +57,9 @@ describe('raw active MQTT clients', () => {
 describe('pending and established client lifecycle', () => {
   const options = (ConnectionsDetail as any).options
   const originalGet = Container.get
-  const originalConnect = mqtt.connect
+  const globalAny = globalThis as unknown as { window?: { __TAURI__?: TauriGlobal } }
+  let originalWindow: any
+  let listeners: Map<string, Array<(event: TauriEvent<unknown>) => void>>
   let state: App
   let fake: any
   let context: any
@@ -66,23 +68,54 @@ describe('pending and established client lifecycle', () => {
   let deleted: string[]
   let topicsDeleted: string[]
 
+  const emitTauri = (eventName: string, payload: unknown) => {
+    for (const cb of (listeners.get(eventName) ?? []).slice()) {
+      cb({ event: eventName, payload })
+    }
+  }
+
   beforeEach(() => {
+    originalWindow = globalAny.window
+    listeners = new Map()
+    globalAny.window = {
+      ...(originalWindow || {}),
+      __TAURI__: {
+        core: {
+          invoke: async (cmd: string, args?: Record<string, any>) => {
+            if (cmd === 'db_call' && args) {
+              if (args.service === 'connectionService' && args.method === 'delete') {
+                return connectionService.delete(args.args[0])
+              }
+              if (args.service === 'topicNodeService' && args.method === 'deleteTopicNodesForConnection') {
+                return topicNodeService.deleteTopicNodesForConnection(args.args[0])
+              }
+            }
+            return undefined as any
+          },
+        },
+        event: {
+          listen: async <T = unknown>(eventName: string, cb: (event: TauriEvent<T>) => void) => {
+            const list = listeners.get(eventName) ?? []
+            list.push(cb as (event: TauriEvent<unknown>) => void)
+            listeners.set(eventName, list)
+            return () => {
+              const current = listeners.get(eventName)
+              if (!current) return
+              listeners.set(
+                eventName,
+                current.filter((item) => item !== cb),
+              )
+            }
+          },
+        },
+      },
+    }
     state = Vue.observable({ ...app.state, activeConnection: {} } as App)
     routes = []
     errors = []
     deleted = []
     topicsDeleted = []
-    fake = Object.assign(client(), {
-      options: { protocol: 'mqtt' },
-      reconnecting: false,
-      end(this: any, _force: boolean, callback: () => void) {
-        this.connected = false
-        this.disconnecting = true
-        this.emit('close')
-        callback?.()
-      },
-    })
-    mqtt.connect = (() => fake) as typeof mqtt.connect
+    fake = undefined
     const record = { ...getDefaultRecord(), id: 'a', host: 'unreachable.invalid' }
     const connectionService = {
       getAll: async () => [record],
@@ -148,30 +181,36 @@ describe('pending and established client lifecycle', () => {
     Object.defineProperty(context, '$router', { value: router })
   })
 
-  afterEach(() => {
-    tearDownMessagePipeline(fake)
-    fake.removeAllListeners()
+  afterEach(async () => {
+    if (fake) {
+      tearDownMessagePipeline(fake)
+      fake.removeAllListeners()
+      await fake.forceClose?.()
+    }
     context.$destroy()
-    mqtt.connect = originalConnect
+    globalAny.window = originalWindow
     Container.get = originalGet
   })
 
   const establish = async () => {
     await context.connect()
+    fake = context.client
     expect(state.activeConnection).not.to.have.property('a')
-    fake.connected = true
-    fake.emit('connect', { properties: {} })
+    emitTauri('mqtt:connect', { connectionId: 'a', connack: { properties: {} } })
     expect(state.activeConnection.a.client).to.equal(fake)
     expect(context.clientConnected).to.equal(true)
   }
 
   it('keeps a pending client available to cancel without creating an active entry', async () => {
     await context.connect()
+    fake = context.client
     expect(state.activeConnection).not.to.have.property('a')
     expect(context.client).to.equal(fake)
     expect(fake).not.to.have.property('__ob__')
     context.cancel()
     expect(fake.disconnecting).to.equal(true)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(fake.disconnecting).to.equal(false)
     expect(context.connectLoading).to.equal(false)
     expect(context.clientConnected).to.equal(false)
     expect(state.activeConnection).not.to.have.property('a')
@@ -179,7 +218,9 @@ describe('pending and established client lifecycle', () => {
 
   it('shows a failed connection as disconnected and allows editing/deletion', async () => {
     await context.connect()
-    fake.emit('error', new Error('connect ECONNREFUSED unreachable.invalid'))
+    fake = context.client
+    emitTauri('mqtt:error', { connectionId: 'a', message: 'connect ECONNREFUSED unreachable.invalid' })
+    await new Promise((resolve) => setTimeout(resolve, 0))
     expect(context.connectLoading).to.equal(false)
     expect(context.clientConnected).to.equal(false)
     expect(state.activeConnection).not.to.have.property('a')
@@ -207,14 +248,13 @@ describe('pending and established client lifecycle', () => {
     await establish()
     const entry = state.activeConnection.a
     for (const event of ['close', 'connect', 'offline', 'connect', 'reconnect']) {
-      fake.connected = event === 'connect'
-      fake.emit(event, { properties: {} })
+      emitTauri(`mqtt:${event}`, { connectionId: 'a', connack: { properties: {} }, willReconnect: true })
       expect(context.clientConnected).to.equal(event === 'connect')
       expect(state.activeConnection.a).to.equal(entry)
     }
-    fake.connected = true
-    fake.emit('connect', { properties: {} })
+    emitTauri('mqtt:connect', { connectionId: 'a', connack: { properties: {} } })
     context.disconnect()
+    await new Promise((resolve) => setTimeout(resolve, 0))
     expect(fake.connected).to.equal(false)
     expect(context.clientConnected).to.equal(false)
     expect(state.activeConnection.a).to.equal(entry)

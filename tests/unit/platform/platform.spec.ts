@@ -1,6 +1,7 @@
 import { expect } from 'chai'
 import { gzipSync } from 'fflate'
 import { initPlatformStore, platformStore } from '@/platform/store'
+import { openFileDialog, saveFileDialog } from '@/platform/dialog'
 import { createTauriMqttClient, TauriMqttClient } from '@/platform/mqtt'
 import type { TauriEvent, TauriGlobal } from '@/platform/tauri'
 import { gunzipIfCompressed } from '@/utils/gzip'
@@ -140,9 +141,9 @@ describe('platform bridge', () => {
       expect(platformStore.get('settings.logLevel')).to.equal('debug')
       platformStore.set('settings.logLevel', 'warn')
       await Promise.resolve()
-      expect(mock.invoked.some((entry) => entry.cmd === 'store_set' && entry.args?.key === 'settings.logLevel')).to.equal(
-        true,
-      )
+      expect(
+        mock.invoked.some((entry) => entry.cmd === 'store_set' && entry.args?.key === 'settings.logLevel'),
+      ).to.equal(true)
     })
   })
 
@@ -165,9 +166,7 @@ describe('platform bridge', () => {
 
   describe('sandbox.executeScript', () => {
     it('handles plaintext, JSON, hoisted functions, isolation, and non-primitive rejection', () => {
-      expect(sandbox.executeScript('execute(v => v.toUpperCase())', 'Plaintext', 'hello', 'received')).to.equal(
-        'HELLO',
-      )
+      expect(sandbox.executeScript('execute(v => v.toUpperCase())', 'Plaintext', 'hello', 'received')).to.equal('HELLO')
       expect(
         JSON.parse(
           sandbox.executeScript(
@@ -179,9 +178,9 @@ describe('platform bridge', () => {
           ),
         ),
       ).to.deep.equal({ v: { a: 1 }, dir: 'publish', idx: 2 })
-      expect(sandbox.executeScript("execute(f)\nfunction f(v) { return v + '!' }", 'Plaintext', 'a', 'publish')).to.equal(
-        'a!',
-      )
+      expect(
+        sandbox.executeScript("execute(f)\nfunction f(v) { return v + '!' }", 'Plaintext', 'a', 'publish'),
+      ).to.equal('a!')
       expect(
         sandbox.executeScript(
           'execute(() => [typeof window, typeof document, typeof process, typeof require, typeof fetch].join(","))',
@@ -243,10 +242,15 @@ describe('platform bridge', () => {
       expect(receivedB).to.deep.equal([])
 
       await new Promise<void>((resolve, reject) => {
-        clientA.publish('sensors/cmd', Buffer.from('ping', 'utf8'), { qos: 1, retain: false }, (err) => {
-          if (err) reject(err)
-          else resolve()
-        })
+        clientA.publish(
+          'sensors/cmd',
+          Buffer.from('ping', 'utf8'),
+          { qos: 1, retain: false, properties: { correlationData: Buffer.from([0x00, 0xfe, 0xff]) } },
+          (err) => {
+            if (err) reject(err)
+            else resolve()
+          },
+        )
       })
       const pubCall = mock.invoked.find((item) => item.cmd === 'mqtt_publish')
       expect(pubCall?.args?.connectionId).to.equal('conn-a')
@@ -254,6 +258,9 @@ describe('platform bridge', () => {
       expect((pubCall?.args?.req as Record<string, unknown>)?.payloadBase64).to.equal(
         Buffer.from('ping', 'utf8').toString('base64'),
       )
+      expect((pubCall?.args?.req as Record<string, unknown>)?.properties).to.deep.equal({
+        correlationData: { $base64: Buffer.from([0x00, 0xfe, 0xff]).toString('base64') },
+      })
 
       const granted = await new Promise<unknown>((resolve, reject) => {
         clientA.subscribe('sensors/temp', { qos: 1 }, (err, res) => {
@@ -283,6 +290,40 @@ describe('platform bridge', () => {
         payloadBase64: Buffer.from('after-close', 'utf8').toString('base64'),
       })
       expect(receivedB).to.have.length(0)
+    })
+  })
+
+  describe('dialog wrappers', () => {
+    it('unwraps Tauri { canceled, filePaths/filePath } responses', async () => {
+      const mock = createMockTauri()
+      globalAny.window = { __TAURI__: mock.tauri }
+
+      mock.setInvokeHandler((cmd, args) => {
+        if (cmd === 'dialog_open_file') {
+          const opts = args?.options as { multiple?: boolean; canceled?: boolean } | undefined
+          if (opts?.multiple) {
+            return { canceled: false, filePaths: ['/a.json', '/b.json'] }
+          }
+          return { canceled: false, filePaths: ['/only.pem'] }
+        }
+        if (cmd === 'dialog_save_file') {
+          return { canceled: false, filePath: '/out.json' }
+        }
+        return undefined
+      })
+
+      expect(await openFileDialog()).to.equal('/only.pem')
+      expect(await openFileDialog({ multiple: true })).to.deep.equal(['/a.json', '/b.json'])
+      expect(await saveFileDialog()).to.equal('/out.json')
+
+      mock.setInvokeHandler((cmd) => {
+        if (cmd === 'dialog_open_file') return { canceled: true, filePaths: ['/ignored'] }
+        if (cmd === 'dialog_save_file') return { canceled: true, filePath: null }
+        return undefined
+      })
+
+      expect(await openFileDialog()).to.equal(null)
+      expect(await saveFileDialog()).to.equal(null)
     })
   })
 })

@@ -115,6 +115,28 @@ const decodePayload = (payloadBase64?: string, fallback?: string): Buffer => {
   return Buffer.from(fallback ?? '', 'utf8')
 }
 
+const serializeBinaryValues = (value: unknown): unknown => {
+  if (Buffer.isBuffer(value)) {
+    return { $base64: value.toString('base64') }
+  }
+  if (value instanceof Uint8Array) {
+    return { $base64: Buffer.from(value.buffer, value.byteOffset, value.byteLength).toString('base64') }
+  }
+  if (Array.isArray(value)) {
+    return value.map(serializeBinaryValues)
+  }
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = serializeBinaryValues(v)
+      }
+    }
+    return out
+  }
+  return value
+}
+
 const encodePayload = (
   payload: string | Uint8Array | Buffer,
 ): { payload?: string; payloadBase64?: string; isBinary: boolean } => {
@@ -358,7 +380,7 @@ export class TauriMqttClient {
       retain: opts.retain ?? false,
     }
     if (opts.dup !== undefined) req.dup = opts.dup
-    if (opts.properties !== undefined) req.properties = opts.properties
+    if (opts.properties !== undefined) req.properties = serializeBinaryValues(opts.properties)
 
     void invoke<void>('mqtt_publish', { connectionId: this.connectionId, req })
       .then(() => callback?.(undefined))
@@ -393,7 +415,7 @@ export class TauriMqttClient {
       subscriptions,
     }
     if (properties !== undefined) {
-      args.properties = properties
+      args.properties = serializeBinaryValues(properties)
     }
 
     void invoke<TauriMqttGranted[]>('mqtt_subscribe', args)
@@ -415,7 +437,7 @@ export class TauriMqttClient {
       topics,
     }
     if (opts.properties !== undefined) {
-      args.properties = opts.properties
+      args.properties = serializeBinaryValues(opts.properties)
     }
 
     void invoke<void>('mqtt_unsubscribe', args)

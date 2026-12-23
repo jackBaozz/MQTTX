@@ -23,11 +23,17 @@ describe('ConnectionTransferService (SQLite)', () => {
   let service: ConnectionTransferService
   let tempDir: string
   let originalGetPath: typeof app.getPath
+  let originalAppData: string | undefined
 
   beforeEach(async () => {
     tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mqttx-transfer-test-'))
     originalGetPath = app.getPath
+    const nodeEnv = (globalThis as { process?: NodeJS.Process }).process?.env
+    originalAppData = nodeEnv?.APPDATA
     app.getPath = () => tempDir
+    if (nodeEnv) {
+      nodeEnv.APPDATA = tempDir
+    }
 
     useContainer(Container)
     connection = await createConnection({
@@ -50,6 +56,14 @@ describe('ConnectionTransferService (SQLite)', () => {
       await connection.close()
     }
     app.getPath = originalGetPath
+    const nodeEnv = (globalThis as { process?: NodeJS.Process }).process?.env
+    if (nodeEnv) {
+      if (originalAppData === undefined) {
+        delete nodeEnv.APPDATA
+      } else {
+        nodeEnv.APPDATA = originalAppData
+      }
+    }
     fs.rmSync(tempDir, { recursive: true, force: true })
   })
 

@@ -9,10 +9,25 @@ describe('Desktop import form file loading', () => {
   let directory: string
   let form: any
   let errors: string[]
+  const globalAny = globalThis as unknown as { window?: { __TAURI__?: any } }
+  let originalWindow: any
   const legacy = { id: 'connection', clientId: 'client', name: 'Connection', host: 'localhost', port: 1883, ssl: false }
   const group = { id: 'group', name: 'Group', isCollection: true, parentId: null }
 
   beforeEach(() => {
+    originalWindow = globalAny.window
+    globalAny.window = {
+      ...(originalWindow || {}),
+      __TAURI__: {
+        core: {
+          invoke: async (cmd: string, args?: { path?: string }) => {
+            if (cmd === 'fs_read_text_file') return fs.readFileSync(args!.path!, 'utf8')
+            if (cmd === 'fs_read_binary_file') return fs.readFileSync(args!.path!).toString('base64')
+            throw new Error(`Unexpected Tauri command: ${cmd}`)
+          },
+        },
+      },
+    }
     directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mqttx-import-form-'))
     form = new ImportData()
     errors = []
@@ -21,6 +36,7 @@ describe('Desktop import form file loading', () => {
   })
   afterEach(() => {
     form.$destroy()
+    globalAny.window = originalWindow
     fs.rmSync(directory, { recursive: true, force: true })
   })
   const load = async (content: string, format = 'JSON') => {

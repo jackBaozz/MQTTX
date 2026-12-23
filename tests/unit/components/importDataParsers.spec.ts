@@ -36,13 +36,31 @@ const compiled = ts.transpileModule(source, {
 
 describe('Desktop format-specific import parsers', () => {
   let directory: string
+  const globalAny = globalThis as unknown as { window?: { __TAURI__?: any } }
+  let originalWindow: any
 
   beforeEach(() => {
+    originalWindow = globalAny.window
+    globalAny.window = {
+      ...(originalWindow || {}),
+      __TAURI__: {
+        core: {
+          invoke: async (cmd: string, args?: { path?: string }) => {
+            if (cmd === 'fs_read_text_file') return fs.readFileSync(args!.path!, 'utf8')
+            if (cmd === 'fs_read_binary_file') return fs.readFileSync(args!.path!).toString('base64')
+            throw new Error(`Unexpected Tauri command: ${cmd}`)
+          },
+        },
+      },
+    }
     fs.mkdirSync('/tmp/mqttx-import-parsers', { recursive: true })
     directory = fs.mkdtempSync('/tmp/mqttx-import-parsers/spec-')
   })
 
-  afterEach(() => fs.rmSync(directory, { recursive: true, force: true }))
+  afterEach(() => {
+    globalAny.window = originalWindow
+    fs.rmSync(directory, { recursive: true, force: true })
+  })
 
   for (const sample of samples) {
     it(`loads only the chosen parser for ${sample.name} and preserves the original result`, async () => {
@@ -56,7 +74,14 @@ describe('Desktop format-specific import parsers', () => {
         }
         if (name === '@/utils/importExportTypes') return importExportTypes
         if (name === '@/utils/connectionBackup') return connectionBackup
-        if (name === './MyDialog.vue' || name === '@electron/remote') return {}
+        if (name === './MyDialog.vue') return {}
+        if (name === '@/platform/dialog') {
+          return {
+            openFileDialog: async () => null,
+            readTextFile: async (filePath: string) => fs.readFileSync(filePath, 'utf8'),
+            readBinaryFileBase64: async (filePath: string) => fs.readFileSync(filePath).toString('base64'),
+          }
+        }
         if (name === '@/database/useServices') return () => {}
         return nativeRequire(name)
       }

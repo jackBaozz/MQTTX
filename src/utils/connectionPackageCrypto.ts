@@ -247,7 +247,10 @@ export const decryptPackage = (envelope: unknown, passphrase: string): Connectio
   })
 }
 
-const mapNativeCryptoError = (error: unknown, fallbackCode: ConnectionPackageCryptoErrorCode): ConnectionPackageCryptoError => {
+const mapNativeCryptoError = (
+  error: unknown,
+  fallbackCode: ConnectionPackageCryptoErrorCode,
+): ConnectionPackageCryptoError => {
   if (error instanceof ConnectionPackageCryptoError) return error
   const message = error instanceof Error ? error.message : String(error)
   if (/passphrase.*(required|whitespace)/i.test(message)) {

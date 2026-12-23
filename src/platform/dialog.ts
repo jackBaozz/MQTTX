@@ -19,11 +19,45 @@ export interface SaveFileDialogOptions {
   filters?: DialogFilter[]
 }
 
-export const openFileDialog = (options: OpenFileDialogOptions = {}): Promise<string | string[] | null> =>
-  invoke<string | string[] | null>('dialog_open_file', { options })
+export interface DialogOpenResult {
+  canceled: boolean
+  filePaths: string[]
+}
 
-export const saveFileDialog = (options: SaveFileDialogOptions = {}): Promise<string | null> =>
-  invoke<string | null>('dialog_save_file', { options })
+export interface DialogSaveResult {
+  canceled: boolean
+  filePath?: string | null
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
+
+export const openFileDialog = async (options: OpenFileDialogOptions = {}): Promise<string | string[] | null> => {
+  const result = await invoke<DialogOpenResult | string | string[] | null>('dialog_open_file', { options })
+  if (result === null || result === undefined || typeof result === 'string' || Array.isArray(result)) {
+    return result ?? null
+  }
+  if (isRecord(result)) {
+    if (result.canceled) return null
+    const filePaths = Array.isArray(result.filePaths)
+      ? result.filePaths.filter((item): item is string => typeof item === 'string' && item.length > 0)
+      : []
+    if (filePaths.length === 0) return null
+    return options.multiple ? filePaths : filePaths[0]
+  }
+  return null
+}
+
+export const saveFileDialog = async (options: SaveFileDialogOptions = {}): Promise<string | null> => {
+  const result = await invoke<DialogSaveResult | string | null>('dialog_save_file', { options })
+  if (result === null || result === undefined || typeof result === 'string') {
+    return result ?? null
+  }
+  if (isRecord(result)) {
+    if (result.canceled) return null
+    return typeof result.filePath === 'string' && result.filePath.length > 0 ? result.filePath : null
+  }
+  return null
+}
 
 export const readTextFile = (path: string): Promise<string> => invoke<string>('fs_read_text_file', { path })
 
