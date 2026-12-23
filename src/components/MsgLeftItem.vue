@@ -89,7 +89,7 @@
       <template v-else>
         <pre v-if="!shouldHighlight && !searchParams.payload">{{ highlightedPayload }}</pre>
         <pre v-else-if="!shouldHighlight" v-html="highlightedPayload"></pre>
-        <pre v-else ref="highlightedCode"><code class="language-json">{{ payload }}</code></pre>
+        <pre v-else ref="highlightedCode"><code class="language-json" v-html="prismHighlightedPayload"></code></pre>
       </template>
     </div>
     <p class="left-time time">{{ createAt }}</p>
@@ -195,6 +195,16 @@ export default class MsgLeftItem extends Vue {
     return escapeHtml(this.displayedTopic)
   }
 
+  get prismHighlightedPayload(): string {
+    try {
+      return Prism.languages.json
+        ? Prism.highlight(this.payload, Prism.languages.json, 'json')
+        : escapeHtml(this.payload)
+    } catch {
+      return escapeHtml(this.payload)
+    }
+  }
+
   get highlightedPayload(): string {
     if (this.searchParams.payload) {
       return highlightSearchTerm(this.payload, this.searchParams.payload, 'search-highlight')
@@ -202,11 +212,7 @@ export default class MsgLeftItem extends Vue {
     if (this.shouldHighlight) {
       // Direct grammar call: highlightAllUnder rescanned the whole component DOM
       // and used the heavier language-js grammar for JSON payloads.
-      try {
-        return Prism.highlight(this.payload, Prism.languages.json, 'json')
-      } catch {
-        return escapeHtml(this.payload)
-      }
+      return this.prismHighlightedPayload
     }
     return this.shouldHighlight ? escapeHtml(this.payload) : this.payload
   }
@@ -307,7 +313,9 @@ export default class MsgLeftItem extends Vue {
   }
 
   private mounted() {
-    this.applyHighlighting()
+    if (this.searchParams.payload) {
+      this.applyHighlighting()
+    }
   }
 }
 </script>

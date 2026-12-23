@@ -198,6 +198,7 @@ module.exports = {
         },
         mac: {
           files: ['!node_modules/@napi-rs/keyring-!(darwin-${arch})/**/*'],
+          artifactName: 'MQTTX-${version}-${arch}-mac.${ext}',
           icon: './public/icons/mac/Icon.icns',
           target: [
             {

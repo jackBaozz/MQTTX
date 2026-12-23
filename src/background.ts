@@ -22,7 +22,7 @@ import { initialize } from '@electron/remote/main'
 import { initMCPHandlers, cleanupMCPConnections } from './main/ai/mcp/MCPManager'
 import { getEnableHardwareAccelerationSetting, getLowGraphicsPreferenceSetting } from '@/utils/settings'
 import { registerDatabaseBridge } from './main/databaseBridge'
-import { lowGraphicsOverride } from '@/utils/lowGraphics'
+import { lowGraphicsOverride, normalizeLowGraphicsPreference } from '@/utils/lowGraphics'
 import { decryptAPIKey, encryptAPIKey, migrateAPIKey } from '@/utils/apiKey'
 import { initializeCloud } from './main/cloud'
 import './main/pathReady'
@@ -30,6 +30,12 @@ import './main/pathReady'
 console.log('[ENV] Node.js version:', process.versions.node)
 console.log('[ENV] Electron version:', process.versions.electron)
 console.log('[ENV] Chrome version:', process.versions.chrome)
+console.log('[ENV] Architecture:', process.arch)
+if (process.platform === 'darwin' && app.runningUnderARM64Translation) {
+  console.warn(
+    '[ENV] Running x64 build under Rosetta 2 on Apple Silicon; install the arm64 package for native performance.',
+  )
+}
 
 declare const __static: string
 
@@ -69,22 +75,30 @@ const setLowGraphicsMode = (enabled: boolean, detected = enabled): void => {
   // @ts-ignore - see above
   Object.assign(global, { lowGraphicsMode: enabled, lowGraphicsDetected: detected })
 }
-const forcedByPreference = lowGraphicsPreference === 'on' ? true : lowGraphicsPreference === 'off' ? false : undefined
+const cliOrEnvOverride: boolean | undefined = disableGPUByEnv ? true : lowGraphicsOverride()
+let currentLowGraphicsPreference = lowGraphicsPreference
+const resolveEffectiveLowGraphics = (detected: boolean): boolean => {
+  if (cliOrEnvOverride !== undefined) return cliOrEnvOverride
+  if (currentLowGraphicsPreference === 'on') return true
+  if (currentLowGraphicsPreference === 'off') return false
+  return detected
+}
 // Before any window reports in: a forced preference or the hardware-acceleration
 // setting decides; otherwise assume a GPU until the renderer says otherwise.
-const forcedLowGraphics = disableGPUByEnv || lowGraphicsOverride() || forcedByPreference
-setLowGraphicsMode(forcedLowGraphics ?? !enableHardwareAccelerationBySetting)
+const initialDetected = !enableHardwareAccelerationBySetting
+setLowGraphicsMode(resolveEffectiveLowGraphics(initialDetected), initialDetected)
 
 /** Applies a renderer's GPU detection result: the effective value follows it unless forced. */
 const applyDetectedLowGraphics = (detected: boolean): void => {
+  const effectiveDetected = !enableHardwareAccelerationBySetting || detected
   // @ts-ignore - attached at runtime, see setLowGraphicsMode
-  global.lowGraphicsDetected = detected
+  global.lowGraphicsDetected = effectiveDetected
   // @ts-ignore - attached at runtime
   const current = global.lowGraphicsMode as boolean
-  const next = forcedLowGraphics ?? detected
+  const next = resolveEffectiveLowGraphics(effectiveDetected)
   if (next === current) return
-  setLowGraphicsMode(next, detected)
-  console.log(`[GPU] Low-graphics mode: ${next} (software GPU detected: ${detected})`)
+  setLowGraphicsMode(next, effectiveDetected)
+  console.log(`[GPU] Low-graphics mode: ${next} (software GPU detected: ${effectiveDetected})`)
 }
 
 // Hardware acceleration must be configured before the app is ready, so this
@@ -150,6 +164,11 @@ function handleIpcMessages() {
     // value (for main, which only needs to know whether the mode is on).
     if (settingType === 'lowGraphicsDetected') {
       applyDetectedLowGraphics(value === true)
+    } else if (settingType === 'lowGraphics') {
+      currentLowGraphicsPreference = normalizeLowGraphicsPreference(value)
+      // @ts-ignore - attached at runtime by setLowGraphicsMode
+      const detected = global.lowGraphicsDetected === true
+      setLowGraphicsMode(resolveEffectiveLowGraphics(detected), detected)
     }
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed()) window.webContents.send('setting', ...args)

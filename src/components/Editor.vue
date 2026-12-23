@@ -15,8 +15,10 @@ import LogEditorNight from '@/assets/scss/theme/custom/log-editor-night.json'
 import LogEditorRules from '@/assets/scss/theme/custom/log-editor-rules.json'
 
 // Module-level guards: theme definition and the log language only need to run
-// once per process, not once per Editor mount.
-let themesDefined = false
+// once per process, not once per Editor mount. Log themes are tracked separately
+// so mounting a non-log editor first does not prevent them from registering later.
+let baseThemesDefined = false
+let logThemesDefined = false
 let logLanguageRegistered = false
 
 @Component
@@ -172,6 +174,17 @@ export default class Editor extends Vue {
     }
   }
 
+  private getScrollbarOptions() {
+    return {
+      horizontal: this.scrollbarStatus,
+      horizontalScrollbarSize: 8,
+      vertical: this.scrollbarStatus,
+      verticalScrollbarSize: 8,
+      alwaysConsumeMouseWheel: false,
+      useShadows: this.lowGraphicsMode ? false : this.useShadows,
+    }
+  }
+
   /**
    * Options that depend on the rendering mode. Under software rendering / remote
    * desktops, smooth scrolling renders dozens of interpolated frames per wheel
@@ -192,12 +205,12 @@ export default class Editor extends Vue {
           cursorSmoothCaretAnimation: false,
           renderWhitespace: 'none',
           occurrencesHighlight: false,
-          scrollbar: { useShadows: false },
+          scrollbar: this.getScrollbarOptions(),
         }
       : {
           smoothScrolling: true,
           cursorBlinking: 'blink',
-          scrollbar: { useShadows: this.useShadows },
+          scrollbar: this.getScrollbarOptions(),
         }
   }
 
@@ -225,13 +238,6 @@ export default class Editor extends Vue {
       lineNumbers: this.lineNumbers,
       lineNumbersMinChars: this.lineNumbersMinChars,
       renderLineHighlight: this.renderHighlight,
-      scrollbar: {
-        horizontal: this.scrollbarStatus,
-        horizontalScrollbarSize: 8,
-        vertical: this.scrollbarStatus,
-        verticalScrollbarSize: 8,
-        alwaysConsumeMouseWheel: false,
-      },
       minimap: {
         enabled: false,
       },
@@ -363,13 +369,15 @@ export default class Editor extends Vue {
     ])
   }
   private defineTheme() {
-    if (themesDefined) return
-    themesDefined = true
-    const dark = EditorDark as monaco.editor.IStandaloneThemeData
-    const night = EditorNight as monaco.editor.IStandaloneThemeData
-    monaco.editor.defineTheme('editor-dark', dark)
-    monaco.editor.defineTheme('editor-night', night)
-    if (this.isCustomerLang) {
+    if (!baseThemesDefined) {
+      baseThemesDefined = true
+      const dark = EditorDark as monaco.editor.IStandaloneThemeData
+      const night = EditorNight as monaco.editor.IStandaloneThemeData
+      monaco.editor.defineTheme('editor-dark', dark)
+      monaco.editor.defineTheme('editor-night', night)
+    }
+    if (this.isCustomerLang && !logThemesDefined) {
+      logThemesDefined = true
       // log theme
       const log = { ...LogEditor, ...LogEditorRules } as monaco.editor.IStandaloneThemeData
       const logDark = { ...LogEditorDark, ...LogEditorRules } as monaco.editor.IStandaloneThemeData
@@ -435,11 +443,13 @@ export default class Editor extends Vue {
       }
       this.editor.dispose()
       this.editor = null
+      this.contextmenuAdded = false
     }
   }
 
   private beforeDestroy() {
     this.destroyEditor()
+    this.throttledEditorLayout.cancel()
     window.removeEventListener('resize', this.throttledEditorLayout)
   }
 }

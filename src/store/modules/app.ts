@@ -66,8 +66,33 @@ const getShowConnectionList = (): boolean => {
   return JSON.parse(_showConnectionList)
 }
 
+// Snapshot settings once at startup to avoid repeated synchronous disk reads,
+// while falling back to `electronStore.get()` for minimal mocks without `.store`.
+const readInitialSettings = (): Record<string, unknown> | undefined => {
+  const rawStore = electronStore.store
+  if (!rawStore || typeof rawStore !== 'object') return undefined
+  const settings = (rawStore as Record<string, unknown>).settings
+  return settings && typeof settings === 'object' ? (settings as Record<string, unknown>) : {}
+}
+const initialStoreSettings = readInitialSettings()
+const getInitialSetting = (key: string, fallback?: unknown): any => {
+  if (initialStoreSettings) {
+    const value = initialStoreSettings[key]
+    return value === undefined ? fallback : value
+  }
+  return electronStore.get(`settings.${key}`, fallback)
+}
+const initialSettingsStore = {
+  get: (key: string) => {
+    if (initialStoreSettings && key.startsWith('settings.')) {
+      return initialStoreSettings[key.slice('settings.'.length)]
+    }
+    return electronStore.get(key)
+  },
+}
+
 const getEnableHardwareAcceleration = (): boolean => {
-  return getEnableHardwareAccelerationSetting(electronStore)
+  return getEnableHardwareAccelerationSetting(initialSettingsStore)
 }
 
 // Read values in one IPC; keep the remote handle for live writes back to main.
@@ -103,20 +128,20 @@ const app = {
     topicWhitespaceDetection: initialSettings.topicWhitespaceDetection || false,
     decompressGzip: initialSettings.decompressGzip || false,
     maxPayloadDisplaySize: normalizeMaxPayloadDisplaySize(
-      electronStore.get('settings.maxPayloadDisplaySize', DEFAULT_MAX_PAYLOAD_DISPLAY_SIZE),
+      getInitialSetting('maxPayloadDisplaySize', DEFAULT_MAX_PAYLOAD_DISPLAY_SIZE),
     ),
     enableHardwareAcceleration: getEnableHardwareAcceleration(),
     // What the main process detected at `ready` (software GPU / hardware acceleration off).
     lowGraphicsDetected: initialSettings.lowGraphicsDetected === true,
     // User preference: 'auto' follows the detection, 'on' / 'off' force it (no restart).
-    lowGraphicsPreference: normalizeLowGraphicsPreference(electronStore.get('settings.lowGraphicsPreference')),
-    agentPermissionMode: electronStore.get('settings.agentPermissionMode', 'ask'),
-    agentMaxSteps: normalizeAgentMaxSteps(electronStore.get('settings.agentMaxSteps', DEFAULT_AGENT_MAX_STEPS)),
-    agentReasoning: normalizeAgentReasoning(electronStore.get('settings.agentReasoning', DEFAULT_AGENT_REASONING)),
-    batchPublishEnabled: electronStore.get('settings.batchPublishEnabled', false) === true,
-    batchStorageMode: normalizeBatchStorageMode(electronStore.get('settings.batchStorageMode')),
-    batchMaxItems: normalizeBatchMaxItems(electronStore.get('settings.batchMaxItems')),
-    batchMaxBytes: normalizeBatchMaxBytes(electronStore.get('settings.batchMaxBytes')),
+    lowGraphicsPreference: normalizeLowGraphicsPreference(getInitialSetting('lowGraphicsPreference')),
+    agentPermissionMode: getInitialSetting('agentPermissionMode', 'ask'),
+    agentMaxSteps: normalizeAgentMaxSteps(getInitialSetting('agentMaxSteps', DEFAULT_AGENT_MAX_STEPS)),
+    agentReasoning: normalizeAgentReasoning(getInitialSetting('agentReasoning', DEFAULT_AGENT_REASONING)),
+    batchPublishEnabled: getInitialSetting('batchPublishEnabled', false) === true,
+    batchStorageMode: normalizeBatchStorageMode(getInitialSetting('batchStorageMode')),
+    batchMaxItems: normalizeBatchMaxItems(getInitialSetting('batchMaxItems')),
+    batchMaxBytes: normalizeBatchMaxBytes(getInitialSetting('batchMaxBytes')),
   },
   mutations: {
     [TOGGLE_THEME](state: App, currentTheme: Theme) {
@@ -464,15 +489,16 @@ const app = {
     },
     // eslint-disable-next-line @typescript-eslint/explicit-module-boundary-types
     [SET_LOW_GRAPHICS_PREFERENCE]({ commit, state }: any, payload: { preference: LowGraphicsPreference }): void {
-      commit(SET_LOW_GRAPHICS_PREFERENCE, payload.preference)
-      electronStore.set('settings.lowGraphicsPreference', payload.preference)
+      const preference = normalizeLowGraphicsPreference(payload.preference)
+      commit(SET_LOW_GRAPHICS_PREFERENCE, preference)
+      electronStore.set('settings.lowGraphicsPreference', preference)
       // Main stores the effective value for windows opened later, and broadcasts
       // the *preference* so open windows recompute it against their own detection.
       ipcRenderer.send(
         'setting',
         'lowGraphics',
-        payload.preference,
-        effectiveLowGraphicsMode(payload.preference, state.app.lowGraphicsDetected),
+        preference,
+        effectiveLowGraphicsMode(preference, state.lowGraphicsDetected),
       )
     },
     [SET_BATCH_MAX_BYTES]({ commit }: any, payload: App): void {

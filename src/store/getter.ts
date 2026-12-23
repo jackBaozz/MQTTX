@@ -1,4 +1,4 @@
-import { effectiveLowGraphicsMode } from '@/utils/lowGraphics'
+import { effectiveLowGraphicsMode, type LowGraphicsPreference } from '@/utils/lowGraphics'
 
 const getters = {
   currentTheme: (state: State) => state.app.currentTheme,
@@ -32,6 +32,8 @@ const getters = {
   decompressGzip: (state: State) => state.app.decompressGzip,
   maxPayloadDisplaySize: (state: State) => state.app.maxPayloadDisplaySize,
   enableHardwareAcceleration: (state: State) => state.app.enableHardwareAcceleration,
+  lowGraphicsPreference: (state: State): LowGraphicsPreference => state.app.lowGraphicsPreference,
+  lowGraphicsDetected: (state: State): boolean => state.app.lowGraphicsDetected,
   lowGraphicsMode: (state: State): boolean =>
     effectiveLowGraphicsMode(state.app.lowGraphicsPreference, state.app.lowGraphicsDetected),
   batchPublishEnabled: (state: State): boolean => state.app.batchPublishEnabled,

@@ -133,7 +133,15 @@ let allowList: Map<ServiceName, Set<string>> | undefined
  * calls to the same method are queued rather than allowed to overlap. Windows
  * cannot coordinate this among themselves; main is the single point that can.
  */
-const SERIALIZED_METHODS = new Set(['connectionService.import', 'connectionTransferService.importPackage'])
+const SQLITE_TRANSACTION_QUEUE = 'sqlite:transaction'
+const SERIALIZED_METHODS = new Set([
+  'connectionService.import',
+  'connectionTransferService.importPackage',
+  'messageService.pushMsgsToConnection',
+  'messageService.importMsgsToConnection',
+  'widgetService.updateMany',
+  'dashboardService.updateOrders',
+])
 
 const inFlight = new Map<string, Promise<unknown>>()
 
@@ -178,6 +186,6 @@ export const registerDatabaseBridge = (): void => {
     )
     const invoke = () => target.apply(service, callArgs) as Promise<unknown>
     const key = `${String(serviceName)}.${method}`
-    return SERIALIZED_METHODS.has(key) ? serialized(key, invoke) : invoke()
+    return SERIALIZED_METHODS.has(key) ? serialized(SQLITE_TRANSACTION_QUEUE, invoke) : invoke()
   })
 }

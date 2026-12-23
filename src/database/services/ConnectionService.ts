@@ -368,7 +368,7 @@ export default class ConnectionService {
     if (query === undefined) {
       return undefined
     }
-    if (options.remember !== false) electronStore.set('leatestId', id)
+    if (options.remember !== false && electronStore.get('leatestId') !== id) electronStore.set('leatestId', id)
     return ConnectionService.entityToModel(query)
   }
 

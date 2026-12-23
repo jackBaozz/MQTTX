@@ -648,6 +648,7 @@ export default class ConnectionsDetail extends Vue {
 
   private activeTopic = ''
   private messageQueryVersion = 0
+  private countersConnectionId = ''
   private connectionTopbarHeight = 0
   private topbarResizeObserver: ResizeObserver | null = null
   private showContextmenu = false
@@ -752,10 +753,7 @@ export default class ConnectionsDetail extends Vue {
     const oldMsgBottom = 160
     const offset = val - oldInputHeight
     this.msgBottom = oldMsgBottom + offset
-    const timer = setTimeout(() => {
-      this.setMessageListHeight()
-      clearTimeout(timer)
-    }, 500)
+    this.$nextTick(() => this.setMessageListHeight())
   }
 
   @Watch('titleName')
@@ -1103,7 +1101,8 @@ export default class ConnectionsDetail extends Vue {
     // are authoritative between full reloads, so refetching them on every
     // filter/tab/search switch would rescan the whole connection index.
     const live = this.recordMsgs
-    const countersKnown = Boolean(live) && (live.list?.length > 0 || live.total > 0)
+    const sameConnection = this.countersConnectionId === this.curConnectionId
+    const countersKnown = sameConnection && Boolean(live) && (live.list?.length > 0 || live.total > 0)
     const messages = await messageService.get(this.curConnectionId, {
       limit,
       msgType: this.msgType,
@@ -1112,6 +1111,7 @@ export default class ConnectionsDetail extends Vue {
       ...(countersKnown ? { includeCounts: false } : {}),
     })
     if (version !== this.messageQueryVersion) return
+    this.countersConnectionId = this.curConnectionId
     // A skipped aggregate must not zero out the live counters.
     const { total, publishedTotal, receivedTotal } = countersKnown ? live : messages
     this.recordMsgs = {
@@ -2692,6 +2692,7 @@ export default class ConnectionsDetail extends Vue {
   }
 
   private resetMessages() {
+    this.countersConnectionId = ''
     this.recordMsgs.list = []
     this.recordMsgs.total = 0
     this.recordMsgs.publishedTotal = 0

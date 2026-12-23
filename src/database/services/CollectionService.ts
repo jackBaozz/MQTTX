@@ -133,11 +133,8 @@ export default class CollectionService {
   }
 
   public async getAll(): Promise<ConnectionModelTree[] | undefined> {
-    // Two queries total: the collection tree and every connection grouped in
+    // Two queries total: the collection tree and every connection partitioned in
     // memory by parentId (the old path ran one query per collection).
-    const topConnections: ConnectionEntity[] = await this.connectionRepository.find({
-      parentId: null,
-    })
     const query: CollectionEntity[] = await this.collectionRepository.manager
       .getTreeRepository(CollectionEntity)
       .findTrees()
@@ -145,10 +142,14 @@ export default class CollectionService {
       return
     }
 
+    const topConnections: ConnectionModel[] = []
     const connectionsByParent = new Map<string, ConnectionModel[]>()
-    const childConnections: ConnectionEntity[] = await this.connectionRepository.find()
-    for (const connection of childConnections) {
-      if (!connection.parentId) continue
+    const allConnections: ConnectionEntity[] = await this.connectionRepository.find()
+    for (const connection of allConnections) {
+      if (!connection.parentId) {
+        topConnections.push(connection as ConnectionModel)
+        continue
+      }
       const group = connectionsByParent.get(connection.parentId)
       if (group) {
         group.push(connection as ConnectionModel)
@@ -166,7 +167,7 @@ export default class CollectionService {
       isEdit: false,
       orderId: treeNode.orderId,
     }))
-    return [...collectionTree, ...(topConnections as ConnectionModel[])] as ConnectionModelTree[]
+    return [...collectionTree, ...topConnections] as ConnectionModelTree[]
   }
 
   public async getCollectionsForExport(connectionId?: string): Promise<CollectionBackup[]> {

@@ -121,6 +121,7 @@ export default class Home extends Vue {
    * Runs once per window: the renderer does not change while the app is open.
    */
   private detectLowGraphics() {
+    if (!this.$store.getters.enableHardwareAcceleration) return
     const software = detectSoftwareRenderer(readWebGLRenderer)
     if (software === null) return
     this.$store.commit('SET_LOW_GRAPHICS_DETECTED', software)

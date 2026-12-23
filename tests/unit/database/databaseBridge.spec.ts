@@ -214,4 +214,49 @@ describe('database bridge protocol', () => {
     expect(progressA[progressA.length - 1]).to.equal(1)
     expect(progressB[progressB.length - 1]).to.equal(1)
   })
+
+  it('serializes overlapping messageService.pushMsgsToConnection writes cleanly', async () => {
+    const services = useServices()
+    const conn = await services.connectionService.create({
+      name: 'bridge-write-conn',
+      clientId: 'bridge-write-conn',
+      host: 'localhost',
+      port: 1883,
+      protocol: 'mqtt',
+      clean: true,
+      keepalive: 60,
+      connectTimeout: 10000,
+      reconnect: false,
+      reconnectPeriod: 4000,
+      username: '',
+      password: '',
+      path: '',
+      ssl: false,
+      ca: '',
+      cert: '',
+      key: '',
+      mqttVersion: '5.0',
+      unreadMessageCount: 0,
+      isCollection: false,
+      createAt: '2026-12-24 00:00:00:000',
+      updateAt: '2026-12-24 00:00:00:000',
+      subscriptions: [],
+      messages: [],
+    })
+    const connId = conn!.id!
+    const makeMsg = (index: number): MessageModel => ({
+      id: `bridge-msg-${index}`,
+      topic: 'sensor/temp',
+      payload: `value-${index}`,
+      qos: 0,
+      retain: false,
+      out: false,
+      createAt: `2026-12-24 00:00:0${index % 10}:000`,
+    })
+    const batches = Array.from({ length: 5 }, (_, batchIndex) => [makeMsg(batchIndex * 2), makeMsg(batchIndex * 2 + 1)])
+    await Promise.all(batches.map((batch) => callService('messageService', 'pushMsgsToConnection', [batch, connId])))
+    const stored = await services.messageService.get(connId, { limit: 20 })
+    expect(stored.total).to.equal(10)
+    expect(stored.list).to.have.length(10)
+  })
 })

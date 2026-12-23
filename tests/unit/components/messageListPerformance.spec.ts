@@ -4,6 +4,7 @@ import { EventEmitter } from 'events'
 import Vue from 'vue'
 import { shallowMount } from '@vue/test-utils'
 import MessageList from '@/components/MessageList.vue'
+import MsgLeftItem from '@/components/MsgLeftItem.vue'
 import ConnectionsDetail from '@/views/connections/ConnectionsDetail.vue'
 import { Container } from 'typedi'
 import { MAX_MESSAGES_COUNT } from '@/utils/constant'
@@ -255,6 +256,46 @@ describe('message batches and pagination', () => {
     expect(Object.isFrozen(ignored)).to.equal(false)
   })
 
+  it('refetches counts when switching connections and skips counts on same connection', async () => {
+    const originalGet = Container.get
+    const calls: Array<{ connectionId: string; includeCounts?: boolean }> = []
+    ;(Container as any).get = () => ({
+      get: async (connectionId: string, opts: { includeCounts?: boolean }) => {
+        calls.push({ connectionId, includeCounts: opts.includeCounts })
+        return connectionId === 'a'
+          ? { list: [message('a1')], total: 12, receivedTotal: 10, publishedTotal: 2, limit: 20, page: 1 }
+          : { list: [message('b1')], total: 3, receivedTotal: 2, publishedTotal: 1, limit: 20, page: 1 }
+      },
+    })
+    const context: any = {
+      messageQueryVersion: 0,
+      countersConnectionId: '',
+      curConnectionId: 'a',
+      msgType: 'all',
+      activeTopic: '',
+      searchParams: { topic: '', payload: '' },
+      recordMsgs: { list: [], total: 0, receivedTotal: 0, publishedTotal: 0 },
+    }
+    try {
+      await options.methods.getMessages.call(context)
+      expect(calls[0]).to.deep.equal({ connectionId: 'a', includeCounts: undefined })
+      expect(context.recordMsgs.total).to.equal(12)
+
+      await options.methods.getMessages.call(context)
+      expect(calls[1]).to.deep.equal({ connectionId: 'a', includeCounts: false })
+      expect(context.recordMsgs.total).to.equal(12)
+
+      context.curConnectionId = 'b'
+      await options.methods.getMessages.call(context)
+      expect(calls[2]).to.deep.equal({ connectionId: 'b', includeCounts: undefined })
+      expect(context.recordMsgs.total).to.equal(3)
+      expect(context.recordMsgs.receivedTotal).to.equal(2)
+      expect(context.recordMsgs.publishedTotal).to.equal(1)
+    } finally {
+      Container.get = originalGet
+    }
+  })
+
   describe('paging live messages with a shared timestamp', () => {
     const incoming = Array.from({ length: MAX_MESSAGES_COUNT + 5 }, (_, i) => ({
       ...message(`live-${100 + i}`),
@@ -399,6 +440,49 @@ describe('message batches and pagination', () => {
       expect(Object.isFrozen(displayed)).to.equal(true)
       expect(Object.isFrozen(incoming)).to.equal(false)
       expect(() => (incoming.meta = 'updated by another consumer')).not.to.throw()
+    }
+  })
+})
+
+describe('MsgLeftItem Prism JSON highlighting', () => {
+  const mountBubble = (payload: string) =>
+    shallowMount(MsgLeftItem, {
+      sync: false,
+      propsData: {
+        msgId: 'm1',
+        topic: 'demo/json',
+        qos: 0,
+        payload,
+        createAt: '2026-12-24 00:00:00:000',
+        meta: JSON.stringify({ msgType: 'JSON' }),
+      },
+      computed: {
+        jsonHighlight: () => true,
+        theme: () => 'light',
+        maxPayloadDisplaySize: () => 512 * 1024,
+      },
+      mocks: { $t: (key: string) => key },
+    })
+
+  it('renders Prism token spans for JSON payloads within the size cap', () => {
+    const wrapper = mountBubble('{"hello":"world","n":1}')
+    try {
+      const code = wrapper.find('code.language-json')
+      expect(code.exists()).to.equal(true)
+      expect(code.html()).to.include('token')
+    } finally {
+      wrapper.destroy()
+    }
+  })
+
+  it('skips Prism highlighting when payload exceeds 16KB', () => {
+    const large = JSON.stringify({ data: 'a'.repeat(17 * 1024) })
+    const wrapper = mountBubble(large)
+    try {
+      expect(wrapper.find('code.language-json').exists()).to.equal(false)
+      expect(wrapper.find('pre').text()).to.equal(large)
+    } finally {
+      wrapper.destroy()
     }
   })
 })
