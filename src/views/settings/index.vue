@@ -138,55 +138,55 @@
 
       <el-divider></el-divider>
 
-      <el-row class="settings-item" type="flex" justify="space-between">
-        <el-col :span="20">
-          <label>{{ $t('settings.syncOsTheme') }}</label>
-          <el-tooltip
-            placement="top"
-            :effect="currentTheme !== 'light' ? 'light' : 'dark'"
-            :open-delay="500"
-            :content="$t('settings.syncOsThemeDesc')"
-          >
-            <a href="javascript:;" class="icon-oper">
-              <i class="el-icon-warning-outline"></i>
-            </a>
-          </el-tooltip>
-        </el-col>
-        <el-col :span="4">
-          <el-switch
-            :value="syncOsTheme"
-            active-color="var(--color-action-green)"
-            inactive-color="#A2A9B0"
-            @change="handleSyncOsThemeSwitchChange"
-          >
-          </el-switch>
-        </el-col>
-      </el-row>
-
-      <el-divider></el-divider>
-
-      <el-row class="settings-item" type="flex" justify="space-between" align="middle">
-        <el-col :span="20">
-          <label>{{ $t('settings.theme') }}</label>
-        </el-col>
-        <el-col :span="4">
-          <el-select
-            class="settings-options"
-            :value="currentTheme"
-            size="mini"
-            :disabled="syncOsTheme"
-            @change="handleSelectChange('theme', $event)"
-          >
-            <el-option
-              v-for="(theme, index) in themeOptions"
-              :key="index"
-              :label="$t(`settings.${theme.value}`)"
-              :value="theme.value"
+      <!-- Syncing with the OS disables the theme picker, so the two share one card across two columns. -->
+      <div class="settings-item-group">
+        <el-row class="settings-item" type="flex" justify="space-between">
+          <el-col :span="20">
+            <label>{{ $t('settings.syncOsTheme') }}</label>
+            <el-tooltip
+              placement="top"
+              :effect="currentTheme !== 'light' ? 'light' : 'dark'"
+              :open-delay="500"
+              :content="$t('settings.syncOsThemeDesc')"
             >
-            </el-option>
-          </el-select>
-        </el-col>
-      </el-row>
+              <a href="javascript:;" class="icon-oper">
+                <i class="el-icon-warning-outline"></i>
+              </a>
+            </el-tooltip>
+          </el-col>
+          <el-col :span="4">
+            <el-switch
+              :value="syncOsTheme"
+              active-color="var(--color-action-green)"
+              inactive-color="#A2A9B0"
+              @change="handleSyncOsThemeSwitchChange"
+            >
+            </el-switch>
+          </el-col>
+        </el-row>
+        <el-row class="settings-item" type="flex" justify="space-between" align="middle">
+          <el-col :span="20">
+            <label>{{ $t('settings.theme') }}</label>
+          </el-col>
+          <el-col :span="4">
+            <el-select
+              class="settings-options"
+              :value="currentTheme"
+              size="mini"
+              :disabled="syncOsTheme"
+              @change="handleSelectChange('theme', $event)"
+            >
+              <el-option
+                v-for="(theme, index) in themeOptions"
+                :key="index"
+                :label="$t(`settings.${theme.value}`)"
+                :value="theme.value"
+              >
+              </el-option>
+            </el-select>
+          </el-col>
+        </el-row>
+      </div>
 
       <el-divider></el-divider>
 
@@ -1284,6 +1284,47 @@ export default class Settings extends Vue {
 
     > .settings-item-wide {
       grid-column: 1 / -1;
+    }
+
+    // Related settings share one card across two columns (syncing with the OS disables the theme picker).
+    > .settings-item-group {
+      grid-column: span 2;
+      display: flex;
+      align-items: stretch;
+      min-width: 0;
+      padding: 12px 14px;
+      border: 1px solid var(--color-border-default);
+      border-radius: 8px;
+      background-color: var(--color-bg-normal);
+
+      > .settings-item {
+        flex: 1 1 0;
+        min-width: 0;
+        margin: 0;
+        padding: 0;
+        border: none;
+        border-radius: 0;
+        background: transparent;
+        flex-direction: column;
+        align-items: stretch;
+        justify-content: flex-start;
+        gap: 8px;
+
+        &:first-child {
+          padding-right: 14px;
+          border-right: 1px solid var(--color-border-default);
+        }
+
+        &:last-child {
+          padding-left: 14px;
+        }
+
+        > ::v-deep .el-col {
+          width: 100%;
+          max-width: 100%;
+          text-align: left;
+        }
+      }
     }
 
     > .settings-item-field {
