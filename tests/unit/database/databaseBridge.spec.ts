@@ -83,6 +83,9 @@ describe('database bridge protocol', () => {
   it('rejects private, unknown and constructor calls', async () => {
     for (const [service, method] of [
       ['connectionService', 'assertNoImportConflicts'],
+      ['connectionTransferService', 'applyCertificates'],
+      ['connectionTransferService', 'persistWillForOverwrite'],
+      ['connectionTransferService', 'normalizeIncomingPackage'],
       ['collectionService', 'travelModel'],
       ['nopeService', 'get'],
       ['settingService', 'constructor'],
@@ -149,5 +152,66 @@ describe('database bridge protocol', () => {
     expect(progressSent).to.equal(progressA.length + progressB.length)
     // Callbacks are released once their call settles, so nothing leaks.
     expect(sent.filter(({ channel }) => channel === PROGRESS_CHANNEL)).to.have.length(progressSent)
+  })
+
+  it('supports progress callbacks at position 2 for connectionTransferService.importPackage', async () => {
+    const progressA: unknown[] = []
+    const progressB: unknown[] = []
+    const makePkg = (id: string) => ({
+      format: 'mqttx-connection-package',
+      formatVersion: 1,
+      appVersion: '1.13.3-plus',
+      exportedAt: '2026-01-01T00:00:00.000Z',
+      counts: { collections: 0, connections: 1, subscriptions: 0 },
+      options: { includesSecrets: true, includesCertificates: true, includesDrafts: true, encrypted: false },
+      collections: [],
+      connections: [
+        {
+          id,
+          name: id,
+          clientId: id,
+          host: 'localhost',
+          port: 1883,
+          protocol: 'mqtt',
+          clean: true,
+          keepalive: 60,
+          connectTimeout: 10,
+          reconnect: false,
+          reconnectPeriod: 4000,
+          username: '',
+          password: '',
+          path: '',
+          ssl: false,
+          ca: '',
+          cert: '',
+          key: '',
+          mqttVersion: '5.0',
+          unreadMessageCount: 0,
+          isCollection: false,
+          parentId: null,
+          createAt: '2026-01-01 00:00:00',
+          updateAt: '2026-01-01 00:00:00',
+          subscriptions: [],
+        },
+      ],
+    })
+    const [resA, resB] = await Promise.all([
+      callService<{ added: number }>('connectionTransferService', 'importPackage', [
+        makePkg('pkg-a'),
+        { mode: 'append-all', regenerateClientId: true },
+        (p: unknown) => progressA.push(p),
+      ]),
+      callService<{ added: number }>('connectionTransferService', 'importPackage', [
+        makePkg('pkg-b'),
+        { mode: 'append-all', regenerateClientId: true },
+        (p: unknown) => progressB.push(p),
+      ]),
+    ])
+    expect(resA.added).to.equal(1)
+    expect(resB.added).to.equal(1)
+    expect(progressA).to.not.be.empty
+    expect(progressB).to.not.be.empty
+    expect(progressA[progressA.length - 1]).to.equal(1)
+    expect(progressB[progressB.length - 1]).to.equal(1)
   })
 })

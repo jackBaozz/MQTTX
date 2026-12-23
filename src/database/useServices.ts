@@ -1,5 +1,6 @@
 import { Container } from 'typedi'
 import ConnectionService from './services/ConnectionService'
+import ConnectionTransferService from './services/ConnectionTransferService'
 import WillService from './services/WillService'
 import SettingService from './services/SettingService'
 import CollectionService from './services/CollectionService'
@@ -16,6 +17,7 @@ import WidgetService from './services/WidgetService'
 
 type Services = {
   connectionService: ConnectionService
+  connectionTransferService: ConnectionTransferService
   willService: WillService
   settingService: SettingService
   collectionService: CollectionService
@@ -43,6 +45,7 @@ export default function useServices(): Services {
     return createRendererServices(createServiceProxy)
   }
   const connectionService = Container.get(ConnectionService)
+  const connectionTransferService = Container.get(ConnectionTransferService)
   const willService = Container.get(WillService)
   const settingService = Container.get(SettingService)
   const collectionService = Container.get(CollectionService)
@@ -59,6 +62,7 @@ export default function useServices(): Services {
 
   return {
     connectionService,
+    connectionTransferService,
     willService,
     settingService,
     collectionService,
@@ -82,6 +86,7 @@ const createRendererServices = (
 ): Services => {
   rendererServices ??= {
     connectionService: createServiceProxy<ConnectionService>('connectionService'),
+    connectionTransferService: createServiceProxy<ConnectionTransferService>('connectionTransferService'),
     willService: createServiceProxy<WillService>('willService'),
     settingService: createServiceProxy<SettingService>('settingService'),
     collectionService: createServiceProxy<CollectionService>('collectionService'),

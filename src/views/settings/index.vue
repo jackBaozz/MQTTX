@@ -280,7 +280,7 @@
 
       <el-row class="settings-item" type="flex" justify="space-between" align="middle">
         <el-col :span="20">
-          <label>{{ $t('settings.dataRecovery') }}</label>
+          <label>{{ $t('settings.dataRecoveryWithMessages') }}</label>
         </el-col>
         <el-col :span="4">
           <el-button class="settings-btn" type="primary" size="mini" icon="el-icon-upload2" @click="handleImportData">
@@ -291,11 +291,45 @@
 
       <el-row class="settings-item" type="flex" justify="space-between" align="middle">
         <el-col :span="20">
-          <label>{{ $t('settings.dataBackup') }}</label>
+          <label>{{ $t('settings.dataBackupWithMessages') }}</label>
         </el-col>
 
         <el-col :span="4">
           <el-button class="settings-btn" type="primary" size="mini" icon="el-icon-printer" @click="handleExportData">
+          </el-button>
+        </el-col>
+      </el-row>
+      <el-divider></el-divider>
+
+      <el-row class="settings-item" type="flex" justify="space-between" align="middle">
+        <el-col :span="20">
+          <label>{{ $t('settings.importConnectionConfig') }}</label>
+        </el-col>
+        <el-col :span="4">
+          <el-button
+            class="settings-btn"
+            type="primary"
+            size="mini"
+            icon="el-icon-upload2"
+            @click="handleImportConnectionPackage"
+          >
+          </el-button>
+        </el-col>
+      </el-row>
+      <el-divider></el-divider>
+
+      <el-row class="settings-item" type="flex" justify="space-between" align="middle">
+        <el-col :span="20">
+          <label>{{ $t('settings.exportConnectionConfig') }}</label>
+        </el-col>
+        <el-col :span="4">
+          <el-button
+            class="settings-btn"
+            type="primary"
+            size="mini"
+            icon="el-icon-printer"
+            @click="handleExportConnectionPackage"
+          >
           </el-button>
         </el-col>
       </el-row>
@@ -553,6 +587,7 @@
 
       <ImportData :visible.sync="showImportData" />
       <ExportData :visible.sync="showExportData" />
+      <ConnectionTransferDialog :visible.sync="showTransferDialog" :mode="transferDialogMode" />
       <ClearUpHistoryData :visible.sync="showHistoryData" />
     </div>
 
@@ -728,6 +763,7 @@ import { ipcRenderer } from 'electron'
 import { app as remoteApp } from '@electron/remote'
 import ImportData from '@/components/ImportData.vue'
 import ExportData from '@/components/ExportData.vue'
+import ConnectionTransferDialog, { TransferDialogMode } from '@/components/ConnectionTransferDialog.vue'
 import ClearUpHistoryData from '@/components/ClearUpHistoryData.vue'
 import ClickOutside from 'vue-click-outside'
 import throttle from 'lodash/throttle'
@@ -758,7 +794,15 @@ import PayloadSizeControl from '@/components/PayloadSizeControl.vue'
 import AiProviderIcon from '@/components/AiProviderIcon.vue'
 
 @Component({
-  components: { ImportData, ExportData, ClearUpHistoryData, MCPSettings, PayloadSizeControl, AiProviderIcon },
+  components: {
+    ImportData,
+    ExportData,
+    ConnectionTransferDialog,
+    ClearUpHistoryData,
+    MCPSettings,
+    PayloadSizeControl,
+    AiProviderIcon,
+  },
   directives: {
     ClickOutside,
   },
@@ -879,6 +923,8 @@ export default class Settings extends Vue {
   private AIAPIHostOptions = AIAPIHostOptions
   private showImportData = false
   private showExportData = false
+  private showTransferDialog = false
+  private transferDialogMode: TransferDialogMode = 'export'
   private showHistoryData = false
   private minBatchMaxItems = MIN_BATCH_MAX_ITEMS
   private maxBatchMaxItems = MAX_BATCH_MAX_ITEMS
@@ -992,6 +1038,16 @@ export default class Settings extends Vue {
 
   private handleExportData() {
     this.showExportData = true
+  }
+
+  private handleImportConnectionPackage() {
+    this.transferDialogMode = 'import'
+    this.showTransferDialog = true
+  }
+
+  private handleExportConnectionPackage() {
+    this.transferDialogMode = 'export'
+    this.showTransferDialog = true
   }
 
   private handleCleanupHistoryData() {

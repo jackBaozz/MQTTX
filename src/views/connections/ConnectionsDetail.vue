@@ -180,6 +180,9 @@
                   <el-dropdown-item command="exportData">
                     <i class="iconfont icon-export-data"></i>{{ $t('connections.exportData') }}
                   </el-dropdown-item>
+                  <el-dropdown-item command="exportConnectionPackage">
+                    <i class="iconfont icon-export-data"></i>{{ $t('connections.exportConnectionPackage') }}
+                  </el-dropdown-item>
                   <el-dropdown-item command="importData">
                     <i class="iconfont icon-import-data"></i>{{ $t('connections.importData') }}
                   </el-dropdown-item>
@@ -356,6 +359,11 @@
     </div>
     <ExportData :visible.sync="showExportData" :connection="record" />
     <ImportData :visible.sync="showImportData" />
+    <ConnectionTransferDialog
+      :visible.sync="showConnectionExportDialog"
+      mode="export"
+      :preselect-connection-id="record.id"
+    />
     <TimedMessage ref="timedMessage" :visible.sync="showTimedMessage" @setTimerSuccess="setTimerSuccess" />
     <UseScript ref="useScript" :visible.sync="showUseScript" @setScript="handleSetScript" />
     <SyncTopicTreeDialog
@@ -410,6 +418,7 @@ import ResponseInformation from './ResponseInformation.vue'
 import Contextmenu from '@/components/Contextmenu.vue'
 import ExportData from '@/components/ExportData.vue'
 import ImportData from '@/components/ImportData.vue'
+import ConnectionTransferDialog from '@/components/ConnectionTransferDialog.vue'
 import TimedMessage from '@/components/TimedMessage.vue'
 import UseScript from '@/components/UseScript.vue'
 import MsgTypeTabs from '@/components/MsgTypeTabs.vue'
@@ -465,6 +474,7 @@ type CommandType =
   | 'disconnect'
   | 'deleteConnect'
   | 'exportData'
+  | 'exportConnectionPackage'
   | 'importData'
   | 'timedMessage'
   | 'syncToTopicTree'
@@ -483,6 +493,7 @@ type CommandType =
     Contextmenu,
     ExportData,
     ImportData,
+    ConnectionTransferDialog,
     TimedMessage,
     MessageList,
     UseScript,
@@ -554,6 +565,7 @@ export default class ConnectionsDetail extends Vue {
   private showClientInfo = true
   private showExportData = false
   private showImportData = false
+  private showConnectionExportDialog = false
   private showTimedMessage = false
   private showUseScript = false
   private showTitleTooltip = false
@@ -1008,6 +1020,9 @@ export default class ConnectionsDetail extends Vue {
         break
       case 'exportData':
         this.handleExportData()
+        break
+      case 'exportConnectionPackage':
+        this.handleExportConnectionPackage()
         break
       case 'importData':
         this.handleImportData()
@@ -2435,6 +2450,10 @@ export default class ConnectionsDetail extends Vue {
   // Show export data dialog
   private handleExportData() {
     this.showExportData = true
+  }
+
+  private handleExportConnectionPackage() {
+    this.showConnectionExportDialog = true
   }
 
   // Show import data dialog

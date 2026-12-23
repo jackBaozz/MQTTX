@@ -44,6 +44,8 @@ export default class MyDialog extends Vue {
   @Prop({ default: false }) public btnDisabled!: boolean
   // Dialog margin-top value
   @Prop({ default: '15vh' }) public top!: string
+  // Append dialog element directly to document.body (avoids ancestor stacking-context trapping)
+  @Prop({ default: false }) public appendToBody!: boolean
 
   private showDialog: boolean = this.visible
 

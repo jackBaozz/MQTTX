@@ -292,6 +292,8 @@ Backing up to `JSON` also keeps connection groups: nested and empty groups, thei
 
 Connections remain disconnected after recovery. See [Advanced settings](https://mqttx.app/docs/advanced#backup-and-restore) for JSON compatibility and import conflict rules.
 
+To sync connections and subscriptions across machines without historical messages, use **Export Connection Config… / Import Connection Config…** (available from the connection list `+` dropdown, connection context menu, connection detail `⋯` menu, and **Settings > Advanced**). Connection packages use the `mqttx-connection-package` format (`formatVersion: 1`), supporting full or selective tree export, plaintext passwords by default or optional `scrypt + AES-256-GCM` passphrase encryption, embedded certificate files, publish drafts/properties, and lossless `$binary` encoding. Imports use smart merge without a mode switcher: the preview table automatically matches local connections by `id → name → host:port+clientId`—**existing connections default to unchecked and Skip with a notice explaining why** (check a row manually to force **Overwrite**, preserving local IDs and blocking active connections), while **new connections default to checked and Add**. Search and select directly in the table; on success, the list refreshes in place without disconnecting other live sessions.
+
 ![mqttx-advance](../assets/mqttx-advance.png)
 
 ### MQTTX Agent

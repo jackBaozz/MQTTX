@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron'
 import useServices from '@/database/useServices'
 import ConnectionService from '@/database/services/ConnectionService'
+import ConnectionTransferService from '@/database/services/ConnectionTransferService'
 import WillService from '@/database/services/WillService'
 import SettingService from '@/database/services/SettingService'
 import CollectionService from '@/database/services/CollectionService'
@@ -39,6 +40,7 @@ const CALLBACK_TOKEN = '__mqttx_db_callback__'
  */
 const CALLBACK_POSITIONS: Partial<Record<ServiceName, Record<string, number>>> = {
   connectionService: { import: 1 },
+  connectionTransferService: { importPackage: 2 },
 }
 
 const isCallbackToken = (value: unknown): value is { [CALLBACK_TOKEN]: number } =>
@@ -58,6 +60,22 @@ const isFunction = (value: unknown): value is (...args: unknown[]) => unknown =>
 const BLOCKED_METHODS: Partial<Record<ServiceName, readonly string[]>> = {
   collectionService: ['buildTreeLayer', 'travelModel'],
   connectionService: ['assertNoImportConflicts', 'importOneConnection', 'saveConnection'],
+  connectionTransferService: [
+    'normalizeIncomingPackage',
+    'hasCertificatePath',
+    'readCertificatesForEntity',
+    'readSingleCertificate',
+    'loadCollectionsForConnections',
+    'orderCollectionsParentFirst',
+    'loadLocalSnapshot',
+    'buildWillEntity',
+    'persistWillForOverwrite',
+    'buildConnectionEntityFields',
+    'replaceSubscriptions',
+    'applyCertificates',
+    'rollbackCertFiles',
+    'generateUniqueId',
+  ],
   topicNodeService: [
     'createTopicNodeEntity',
     'establishNodeEntityRelationships',
@@ -81,6 +99,7 @@ const buildAllowList = (): Map<ServiceName, Set<string>> => {
   const allow = new Map<ServiceName, Set<string>>()
   const classes = {
     connectionService: ConnectionService,
+    connectionTransferService: ConnectionTransferService,
     willService: WillService,
     settingService: SettingService,
     collectionService: CollectionService,
@@ -114,7 +133,7 @@ let allowList: Map<ServiceName, Set<string>> | undefined
  * calls to the same method are queued rather than allowed to overlap. Windows
  * cannot coordinate this among themselves; main is the single point that can.
  */
-const SERIALIZED_METHODS = new Set(['connectionService.import'])
+const SERIALIZED_METHODS = new Set(['connectionService.import', 'connectionTransferService.importPackage'])
 
 const inFlight = new Map<string, Promise<unknown>>()
 

@@ -358,11 +358,18 @@
 
 /* Dropdown */
 .el-dropdown-menu__item--divided:before {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 6px;
+  margin: 0;
   background-color: var(--color-bg-messagebox);
 }
 .el-dropdown-menu__item--divided {
   position: relative;
   margin-top: 6px;
+  padding-top: 6px;
   border-top: 1px solid var(--color-border-default);
 }
 .el-dropdown-menu__item.is-disabled {

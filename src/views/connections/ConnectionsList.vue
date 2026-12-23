@@ -19,6 +19,12 @@
             <el-dropdown-item command="newGroup">
               <i class="el-icon-folder"></i>{{ $t('connections.newCollection') }}
             </el-dropdown-item>
+            <el-dropdown-item command="exportConnectionPackage" divided>
+              <i class="iconfont icon-export-data"></i>{{ $t('connections.exportConnectionPackage') }}
+            </el-dropdown-item>
+            <el-dropdown-item command="importConnectionPackage">
+              <i class="iconfont icon-import-data"></i>{{ $t('connections.importConnectionPackage') }}
+            </el-dropdown-item>
           </el-dropdown-menu>
         </el-dropdown>
         <el-tooltip
@@ -168,6 +174,9 @@
         <a href="javascript:;" :class="['context-menu__item', { disabled: getDisabledStatus() }]" @click="handleEdit">
           <i class="iconfont icon-edit"></i>{{ $t('common.edit') }}
         </a>
+        <a href="javascript:;" class="context-menu__item" @click="handleExportConnectionPackage">
+          <i class="iconfont icon-export-data"></i>{{ $t('connections.exportConnectionPackage') }}
+        </a>
         <a href="javascript:;" class="context-menu__item danger" @click="handleDelete">
           <i class="iconfont icon-delete"></i>{{ $t('common.delete') }}
         </a>
@@ -187,6 +196,11 @@
           <i class="iconfont icon-delete"></i>{{ $t('connections.deleteCollection') }}
         </a>
       </contextmenu>
+      <ConnectionTransferDialog
+        :visible.sync="showTransferDialog"
+        :mode="transferDialogMode"
+        :preselect-connection-id="exportPreselectId || undefined"
+      />
     </div>
   </div>
 </template>
@@ -195,6 +209,7 @@
 import { Component, Vue, Watch } from 'vue-property-decorator'
 import { Getter, Action } from 'vuex-class'
 import Contextmenu from '@/components/Contextmenu.vue'
+import ConnectionTransferDialog, { TransferDialogMode } from '@/components/ConnectionTransferDialog.vue'
 import { ipcRenderer } from 'electron'
 import { TreeNode, ElTree } from 'element-ui/types/tree'
 import { getClientId, getCollectionId } from '@/utils/idGenerator'
@@ -210,6 +225,7 @@ import { AGENT_DATA_CHANGED, AgentDataChangedPayload } from '@/utils/ai/agent/ag
 @Component({
   components: {
     Contextmenu,
+    ConnectionTransferDialog,
   },
 })
 export default class ConnectionsList extends Vue {
@@ -228,6 +244,9 @@ export default class ConnectionsList extends Vue {
   private connectionId: string = this.$route.params.id
   private showContextmenu = false
   private showCollectionsContextmenu = false
+  private showTransferDialog = false
+  private transferDialogMode: TransferDialogMode = 'export'
+  private exportPreselectId = ''
   private selectedConnection: ConnectionModel | null = null
   private selectedCollection: CollectionModel | null = null
   private contextmenuConfig: ContextmenuModel = {
@@ -554,7 +573,7 @@ export default class ConnectionsList extends Vue {
       return
     }
     if (!this.showContextmenu) {
-      const { x, y } = getContextmenuPosition(event as MouseEvent, 180, 256)
+      const { x, y } = getContextmenuPosition(event as MouseEvent, 180, 288)
       this.contextmenuConfig.left = x
       this.contextmenuConfig.top = y
       this.connectionMenuAnchor = null
@@ -699,6 +718,17 @@ export default class ConnectionsList extends Vue {
       }
     }
     return disabled
+  }
+
+  private handleExportConnectionPackage() {
+    const id = this.selectedConnection?.id
+    this.showContextmenu = false
+    if (!id) {
+      return
+    }
+    this.exportPreselectId = id
+    this.transferDialogMode = 'export'
+    this.showTransferDialog = true
   }
 
   private handleEdit() {
@@ -876,7 +906,7 @@ export default class ConnectionsList extends Vue {
     this.showCollectionsContextmenu = false
   }
 
-  private handleCommand(command: 'newConnection' | 'newGroup') {
+  private handleCommand(command: 'newConnection' | 'newGroup' | 'exportConnectionPackage' | 'importConnectionPackage') {
     switch (command) {
       case 'newConnection':
         this.$router.push({
@@ -886,6 +916,16 @@ export default class ConnectionsList extends Vue {
         break
       case 'newGroup':
         this.handleNewCollectionOnTop()
+        break
+      case 'exportConnectionPackage':
+        this.exportPreselectId = ''
+        this.transferDialogMode = 'export'
+        this.showTransferDialog = true
+        break
+      case 'importConnectionPackage':
+        this.exportPreselectId = ''
+        this.transferDialogMode = 'import'
+        this.showTransferDialog = true
         break
       default:
         break

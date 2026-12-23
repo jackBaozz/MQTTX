@@ -177,6 +177,35 @@ function handleIpcMessages() {
     }
   })
 
+  ipcMain.handle(
+    'exportConnectionPackage',
+    async (
+      event,
+      options: { filename: string; payload: string },
+    ): Promise<{ status: 'saved' | 'cancelled' | 'error'; filePath?: string; error?: string }> => {
+      const targetWindow = BrowserWindow.fromWebContents(event.sender) ?? win
+      if (!targetWindow || targetWindow.isDestroyed()) {
+        return { status: 'error', error: 'No active window' }
+      }
+      try {
+        const result = await dialog.showSaveDialog(targetWindow, {
+          title: 'Save file',
+          defaultPath: options.filename,
+          filters: [
+            { name: 'MQTTX Connection Package', extensions: ['json'] },
+            { name: 'All Files', extensions: ['*'] },
+          ],
+        })
+        if (result.canceled || !result.filePath) {
+          return { status: 'cancelled' }
+        }
+        await require('fs').promises.writeFile(result.filePath, options.payload, 'utf8')
+        return { status: 'saved', filePath: result.filePath }
+      } catch (err) {
+        return { status: 'error', error: err instanceof Error ? err.message : String(err) }
+      }
+    },
+  )
   ipcMain.on('exportTextData', (event: Electron.IpcMainEvent, ...args: any[]) => {
     const [filename, content, type] = args
     if (win) {
