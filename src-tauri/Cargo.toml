@@ -1,0 +1,59 @@
+[package]
+name = "mqttx"
+version = "1.13.3"
+description = "MQTT desktop client"
+authors = ["EMQX Team <yusf@emqx.io>"]
+edition = "2021"
+license = "Apache-2.0"
+
+[lib]
+name = "mqttx_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "mqttx"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2.5.5", features = [] }
+
+[dependencies]
+tauri = { version = "2.10.2", features = [] }
+tauri-plugin-dialog = "2.6.0"
+tauri-plugin-opener = "2.5.4"
+tauri-plugin-process = "2.3.1"
+
+rusqlite = { version = "0.32.1", features = ["bundled"] }
+tokio = { version = "1.49.0", features = ["full"] }
+tokio-rustls = { version = "0.26.4", default-features = false, features = ["ring", "tls12", "logging"] }
+rustls = { version = "0.23.42", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+rustls-pki-types = "1.15.0"
+rustls-platform-verifier = "0.6.2"
+tokio-tungstenite = { version = "0.26.2", features = ["__rustls-tls"] }
+futures-util = "0.3.32"
+
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.149"
+uuid = { version = "1.21.0", features = ["v4"] }
+chrono = "0.4.44"
+flate2 = "1.1.9"
+crc32fast = "1.5.0"
+
+aes-gcm = "0.10.3"
+ring = "0.17.14"
+sha1 = "0.10.6"
+sha2 = "0.10.9"
+base64 = "0.22.1"
+hex = "0.4.3"
+rand = "0.8.5"
+
+dirs = "6.0.0"
+parking_lot = "0.12.5"
+pem = "3.0.6"
+quick-xml = "0.38.4"
+thiserror = "2.0.18"
+anyhow = "1.0.102"
+tracing = "0.1.44"
+url = "2.5.8"
+http = "1.4.0"
+log = "0.4.29"
