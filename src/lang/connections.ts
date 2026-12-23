@@ -2176,4 +2176,20 @@ export default {
     hu: 'Nincs exportálható kapcsolat',
     ko: '내보낼 연결이 없습니다',
   },
+  autoScroll: {
+    zh: '自动滚动',
+    en: 'Auto Scroll',
+    tr: 'Otomatik Kaydır',
+    ja: '自動スクロール',
+    hu: 'Automatikus görgetés',
+    ko: '자동 스크롤',
+  },
+  autoScrollTip: {
+    zh: '关闭后收到新消息不再自动滚到底部，方便向上翻看；新消息仍会继续追加在下方。',
+    en: 'When disabled, new messages stop auto-scrolling so you can read older messages while new ones keep appending below.',
+    tr: 'Kapatıldığında yeni mesajlar otomatik kaydırmayı durdurur; yeni mesajlar alta eklenmeye devam ederken yukarıdaki mesajları okuyabilirsiniz.',
+    ja: 'オフにすると新着メッセージで自動的に末尾へスクロールしなくなり、過去のメッセージを読みながら下部に新着が追加され続けます。',
+    hu: 'Kikapcsolva az új üzenetek nem görgetik le automatikusan a listát, így felfelé olvashat, miközben az új üzenetek alul továbbra is érkeznek.',
+    ko: '끄면 새 메시지가 도착해도 자동으로 맨 아래로 스크롤되지 않아 이전 메시지를 볼 수 있으며, 새 메시지는 아래에 계속 추가됩니다.',
+  },
 }

@@ -260,21 +260,40 @@
       <div class="connections-body">
         <div ref="filterBar" class="filter-bar" :style="{ top: bodyTopValue, left: detailLeftValue }">
           <div class="message-type">
-            <el-select
-              class="received-type-select"
-              size="mini"
-              v-model="receivedMsgType"
-              @change="handleReceivedMsgTypeChange"
-            >
-              <el-option-group :label="$t('connections.receivedPayloadDecodedBy')">
-                <el-option
-                  v-for="type in ['Plaintext', 'JSON', 'Base64', 'Hex', 'CBOR', 'MsgPack']"
-                  :key="type"
-                  :value="type"
-                >
-                </el-option>
-              </el-option-group>
-            </el-select>
+            <div class="message-type-left">
+              <el-select
+                class="received-type-select"
+                size="mini"
+                v-model="receivedMsgType"
+                @change="handleReceivedMsgTypeChange"
+              >
+                <el-option-group :label="$t('connections.receivedPayloadDecodedBy')">
+                  <el-option
+                    v-for="type in ['Plaintext', 'JSON', 'Base64', 'Hex', 'CBOR', 'MsgPack']"
+                    :key="type"
+                    :value="type"
+                  >
+                  </el-option>
+                </el-option-group>
+              </el-select>
+              <el-tooltip
+                placement="bottom"
+                :effect="theme !== 'light' ? 'light' : 'dark'"
+                :open-delay="500"
+                :content="$t('connections.autoScrollTip')"
+              >
+                <div class="auto-scroll-control">
+                  <span class="auto-scroll-label" @click="toggleAutoScroll">{{ $t('connections.autoScroll') }}</span>
+                  <el-switch
+                    v-model="autoScroll"
+                    class="auto-scroll-switch"
+                    active-color="var(--color-action-green)"
+                    inactive-color="#A2A9B0"
+                    @change="handleAutoScrollChange"
+                  />
+                </div>
+              </el-tooltip>
+            </div>
             <div v-if="activeTopic" class="topic-filter">
               <el-tooltip
                 placement="bottom"
@@ -1067,6 +1086,7 @@ export default class ConnectionsDetail extends Vue {
   }
 
   private hideNewMsgsTip() {
+    if (this.autoScroll === false) return
     if (!this.moreMsgAfter && this.newMsgsCount > 0) {
       this.loadMessages()
     }
@@ -1105,6 +1125,15 @@ export default class ConnectionsDetail extends Vue {
     this.moreMsgBefore = this.recordMsgs.total > limit
   }
 
+  private async flushPendingReceiveWrites() {
+    if (!this.client) return
+    const writes = receiveWrites.get(this.client)
+    writes?.flush.next()
+    if (writes?.pending.size) {
+      await Promise.all(writes.pending)
+    }
+  }
+
   // Load More Messages after and before
   private async loadMoreMessages(mode: 'before' | 'after' = 'before') {
     if (this.shouldSkipLoading(mode)) return
@@ -1121,18 +1150,15 @@ export default class ConnectionsDetail extends Vue {
         version !== this.messageQueryVersion ||
         (mode === 'before' && (current !== this.recordMsgs.list || msgListRef.$el?.scrollTop > 0))
 
-      if (mode === 'before') {
-        // Read only after both buffered and in-flight rows are available to the history cursor.
-        const writes = receiveWrites.get(this.client)
-        writes?.flush.next()
-        if (writes?.pending.size) {
-          await Promise.all(writes.pending)
-          if (isStale()) return
-        }
-      }
+      // Flush buffered and in-flight rows so both history and forward paging see the latest cursor.
+      await this.flushPendingReceiveWrites()
+      if (isStale()) return
       const { curMsgId, list, moreMsg } = await this.fetchMoreMessages(mode, current)
       if (isStale()) return
       this.updatePaginationFlags(mode, moreMsg)
+      if (mode === 'after' && moreMsg === false) {
+        this.newMsgsCount = 0
+      }
       if (list.length > 0) {
         this.updateRecordMsgList(list, mode, current.slice())
         this.scrollToMessage(curMsgId as string, mode)
@@ -1200,16 +1226,19 @@ export default class ConnectionsDetail extends Vue {
     }, 50)
   }
 
-  private async loadMessages(opts: { limit?: number } = {}) {
-    const defaultOpts: { limit?: number } = { limit: 20 }
-    const { limit } = { ...defaultOpts, ...opts }
+  private async loadMessages(opts: { limit?: number; flush?: boolean } = {}) {
+    const defaultOpts: { limit?: number; flush?: boolean } = { limit: 20, flush: false }
+    const { limit, flush } = { ...defaultOpts, ...opts }
+    if (flush) {
+      await this.flushPendingReceiveWrites()
+    }
     await this.getMessages(limit)
-    this.scrollToBottom()
+    this.scrollToBottom(true)
   }
 
   private loadNewMsg() {
     this.msgType = 'all'
-    this.loadMessages()
+    this.loadMessages({ flush: true })
   }
 
   private getReceivedMsgType(): PayloadType {
@@ -1569,6 +1598,7 @@ export default class ConnectionsDetail extends Vue {
 
   private messageScroll?: ReturnType<typeof createMessageScroll>
   private followingBottom = true
+  private autoScroll = true
   // Background-connection unread counts, merged before hitting the store so a
   // busy connection does not re-render the sidebar per message.
   private unreadPending = new Map<string, number>()
@@ -1576,8 +1606,27 @@ export default class ConnectionsDetail extends Vue {
   private reloadOnVisible = false
   private unreadFlushTimer: number | null = null
 
-  private scrollToBottom() {
+  private scrollToBottom(force = false) {
+    if (!force && this.autoScroll === false) return
     this.$nextTick(() => this.messageScroll?.request())
+  }
+
+  private toggleAutoScroll() {
+    this.autoScroll = !this.autoScroll
+    this.handleAutoScrollChange(this.autoScroll)
+  }
+
+  private async handleAutoScrollChange(enabled: boolean) {
+    if (!enabled) {
+      this.messageScroll?.cancel()
+      this.followingBottom = false
+      return
+    }
+    if (this.newMsgsCount > 0 || this.moreMsgAfter) {
+      await this.loadMessages({ flush: true })
+    } else {
+      this.scrollToBottom(true)
+    }
   }
 
   // Set script
@@ -1872,15 +1921,40 @@ export default class ConnectionsDetail extends Vue {
       // the pipeline, so the list is simply reloaded from the database when the
       // window becomes visible again (see the visibilitychange listener in mounted).
       if (document.hidden) {
+        if (this.autoScroll === false) {
+          if (receivedMsgs.length > 0) {
+            this.moreMsgAfter = true
+            this.newMsgsCount += receivedMsgs.length
+          }
+          return
+        }
         this.reloadOnVisible = true
         return
       }
+
+      const newMsgsCountIncrement = (count: number) => (this.newMsgsCount += count)
+      const isReceivedMsg = msgType === 'received'
+
+      if (this.autoScroll === false) {
+        if (isReceivedMsg) {
+          this.moreMsgAfter = true
+          newMsgsCountIncrement(receivedMsgs.length)
+          return
+        }
+        if (this.newMsgsCount > 0 || this.moreMsgAfter) {
+          this.moreMsgAfter = true
+          newMsgsCountIncrement(publishedMsgs.length)
+          return
+        }
+        this.batchUpdateMsgs(msgs)
+        return
+      }
+
       const isScrollBottom = this.isScrollBottom()
 
       // Check scroll position and handle new message notifications
-      const newMsgsCountIncrement = (count: number) => (this.newMsgsCount += count)
-      const isReceivedMsg = msgType === 'received'
       if (isReceivedMsg && !isScrollBottom) {
+        this.moreMsgAfter = true
         newMsgsCountIncrement(receivedMsgs.length)
         return
       }
@@ -2681,6 +2755,7 @@ export default class ConnectionsDetail extends Vue {
   private handleVisibilityChange() {
     if (document.hidden || !this.reloadOnVisible) return
     this.reloadOnVisible = false
+    if (this.autoScroll === false) return
     this.loadMessages()
   }
 
@@ -2699,7 +2774,7 @@ export default class ConnectionsDetail extends Vue {
           }
         }
       },
-      () => this.followingBottom,
+      () => this.autoScroll !== false && this.followingBottom,
     )
     this.topbarResizeObserver = new ResizeObserver(() => this.setMessageListHeight())
     this.topbarResizeObserver.observe(this.$refs.connectionTopbar as HTMLElement)
@@ -2961,6 +3036,25 @@ export default class ConnectionsDetail extends Vue {
         }
         .message-type {
           @include flex-space-between;
+          .message-type-left {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-shrink: 0;
+          }
+          .auto-scroll-control {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            white-space: nowrap;
+            flex-shrink: 0;
+            .auto-scroll-label {
+              font-size: 12px;
+              color: var(--color-text-default);
+              cursor: pointer;
+              user-select: none;
+            }
+          }
           .received-type-select {
             width: 88px;
             ::v-deep .el-input__inner {

@@ -1,12 +1,19 @@
 interface MessageScroll {
   readonly pending: boolean
   request: () => void
+  cancel: () => void
   dispose: () => void
 }
 
 export function createMessageScroll(scroll: () => void, isFollowingBottom: () => boolean): MessageScroll {
   let frame: number | undefined
   let pending = false
+
+  const cancel = () => {
+    if (frame !== undefined) window.cancelAnimationFrame(frame)
+    frame = undefined
+    pending = false
+  }
 
   const request = () => {
     pending = true
@@ -37,8 +44,9 @@ export function createMessageScroll(scroll: () => void, isFollowingBottom: () =>
       return pending
     },
     request,
+    cancel,
     dispose: () => {
-      if (frame !== undefined) window.cancelAnimationFrame(frame)
+      cancel()
       document.removeEventListener('visibilitychange', handleVisibilityChange)
     },
   }

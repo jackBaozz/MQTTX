@@ -102,6 +102,16 @@ describe('Message scroll scheduling', () => {
     expect(calls).to.equal(1)
   })
 
+  it('cancels a scheduled frame and clears pending when cancel is called', () => {
+    scroll.request()
+    expect(scroll.pending).to.equal(true)
+    scroll.cancel()
+    expect(scroll.pending).to.equal(false)
+    expect(frames.size).to.equal(0)
+    flush()
+    expect(calls).to.equal(0)
+  })
+
   it('cancels pending scrolling and removes the visibility listener', () => {
     scroll.request()
     scroll.dispose()

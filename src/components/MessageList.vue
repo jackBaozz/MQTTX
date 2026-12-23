@@ -111,7 +111,8 @@ export default class MessageList extends Vue {
     if (scrollTop <= SCROLL_OFFSET_MAX_NUM) {
       this.scrollOffset = { offset: scrollTop, mode: 'before' }
     } else if (scrollBottom <= SCROLL_OFFSET_MAX_NUM) {
-      this.scrollOffset = { offset: scrollBottom, mode: 'after' }
+      const offset = scrollBottom <= 1 ? 0 : scrollBottom
+      this.scrollOffset = { offset, mode: 'after' }
       this.$emit('hideNewMsgsTip')
     }
   }
