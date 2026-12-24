@@ -3,6 +3,8 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { parse as csv } from 'json2csv'
+import { Container } from 'typedi'
+import ConnectionService from '@/database/services/ConnectionService'
 import ImportData from '@/components/ImportData.vue'
 
 describe('Desktop import form file loading', () => {
@@ -81,5 +83,55 @@ describe('Desktop import form file loading', () => {
     await load(JSON.stringify([group]), 'YAML')
     expect(form.record.fileContent).to.deep.equal([])
     expect(errors).to.deep.equal(['connections.fileContentRequired'])
+  })
+
+  it('rejects an unverified typed JSON path without opening progress or calling importJsonFile', async () => {
+    const originalGet = Container.get
+    let called = false
+    Container.get = ((type: unknown) =>
+      type === ConnectionService
+        ? {
+            importJsonFile: async () => {
+              called = true
+              return 'ok'
+            },
+          }
+        : {}) as typeof Container.get
+    try {
+      form.record.importFormat = 'JSON'
+      form.record.filePath = '/tmp/unverified.json'
+      form.record.fileName = ''
+      form.record.fileContent = []
+      await form.importData()
+      expect(called).to.equal(false)
+      expect(form.progressVisible).to.equal(false)
+      expect(errors).to.deep.equal(['connections.uploadFileTip'])
+    } finally {
+      Container.get = originalGet
+    }
+  })
+
+  it('clears fileContent before calling importJsonFile and hides progressVisible on error', async () => {
+    const originalGet = Container.get
+    const calls: Array<{ filePath: string; contentLengthAtCall: number }> = []
+    Container.get = ((type: unknown) =>
+      type === ConnectionService
+        ? {
+            importJsonFile: async (filePath: string) => {
+              calls.push({ filePath, contentLengthAtCall: form.record.fileContent.length })
+              return 'boom'
+            },
+          }
+        : {}) as typeof Container.get
+    try {
+      await load(JSON.stringify([legacy]), 'JSON')
+      expect(form.record.fileContent).to.have.lengthOf(1)
+      await form.importData()
+      expect(calls).to.deep.equal([{ filePath: path.join(directory, 'backup.json'), contentLengthAtCall: 0 }])
+      expect(form.progressVisible).to.equal(false)
+      expect(errors).to.deep.equal(['boom'])
+    } finally {
+      Container.get = originalGet
+    }
   })
 })

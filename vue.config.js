@@ -69,6 +69,18 @@ module.exports = {
       .loader('raw-loader')
       .end()
 
+    // Strip TypeORM, TypeDI, and all service/entity classes from the renderer bundle.
+    // The renderer only calls main-process services over IPC (see useRendererServices.ts).
+    // Keep the real useServices.ts in unit tests (in-memory SQLite) and main process builds.
+    if (process.env.NODE_ENV !== 'test') {
+      config
+        .plugin('renderer-use-services')
+        .use(webpack.NormalModuleReplacementPlugin, [
+          /[/\\]database[/\\]useServices(\.ts)?$/,
+          path.resolve(__dirname, 'src/database/useRendererServices.ts'),
+        ])
+    }
+
     // Use Electron mock in test environment
     if (process.env.NODE_ENV === 'test') {
       config.resolve.alias.set(

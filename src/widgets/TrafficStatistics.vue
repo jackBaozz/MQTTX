@@ -72,6 +72,23 @@ export default class TrafficStatistics extends Vue {
     return formattedValue
   }
 
+  public appendPoints(points: MetricsModel[]) {
+    if (points.length === 0) return
+    const nextX = [...this.chartData.xData]
+    const nextReceived = [...this.chartData.seriesData[0].data]
+    const nextSent = [...this.chartData.seriesData[1].data]
+    for (const point of points) {
+      nextX.push(point.label)
+      nextReceived.push(point.received)
+      nextSent.push(point.sent)
+    }
+    const maxPoints = 100
+    const start = nextX.length > maxPoints ? nextX.length - maxPoints : 0
+    this.chartData.xData = start > 0 ? nextX.slice(start) : nextX
+    this.chartData.seriesData[0].data = start > 0 ? nextReceived.slice(start) : nextReceived
+    this.chartData.seriesData[1].data = start > 0 ? nextSent.slice(start) : nextSent
+  }
+
   public updateChart() {
     if (this.chartData.xData.length >= 100) {
       this.chartData.xData.shift()

@@ -268,6 +268,16 @@ export default class TreeView extends Vue {
     }
   }
 
+  public syncManyChildren(parentIds: Iterable<string>) {
+    for (const parentId of parentIds) {
+      const node = this.treeRef.getNode(parentId) as unknown as { updateChildren(): void } | null
+      node?.updateChildren()
+    }
+    if (this.filterText) {
+      this.treeRef.filter(this.filterText)
+    }
+  }
+
   private defaultProps = {
     children: 'children',
     label: 'label',

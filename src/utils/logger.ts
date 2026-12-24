@@ -109,7 +109,7 @@ export const watchFileAppender = (
       filename,
       {
         persistent: true,
-        interval: 100,
+        interval: 500,
       },
       listener,
     )

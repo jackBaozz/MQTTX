@@ -15,7 +15,7 @@ import TopicNodeService from './services/TopicNodeService'
 import DashboardService from './services/DashboardService'
 import WidgetService from './services/WidgetService'
 
-type Services = {
+export type Services = {
   connectionService: ConnectionService
   connectionTransferService: ConnectionTransferService
   willService: WillService
@@ -41,8 +41,7 @@ export default function useServices(): Services {
   if (process.type === 'renderer') {
     // Required lazily so the main-process bundle never runs the renderer module
     // (it touches `ipcRenderer`, which does not exist there).
-    const { createServiceProxy } = require('./rendererServices') as typeof import('./rendererServices')
-    return createRendererServices(createServiceProxy)
+    return (require('./useRendererServices') as typeof import('./useRendererServices')).default()
   }
   const connectionService = Container.get(ConnectionService)
   const connectionTransferService = Container.get(ConnectionTransferService)
@@ -77,29 +76,4 @@ export default function useServices(): Services {
     dashboardService,
     widgetService,
   }
-}
-
-/** One proxy per service, built once: the proxies are lazy and hold no state. */
-let rendererServices: Services | undefined
-const createRendererServices = (
-  createServiceProxy: typeof import('./rendererServices').createServiceProxy,
-): Services => {
-  rendererServices ??= {
-    connectionService: createServiceProxy<ConnectionService>('connectionService'),
-    connectionTransferService: createServiceProxy<ConnectionTransferService>('connectionTransferService'),
-    willService: createServiceProxy<WillService>('willService'),
-    settingService: createServiceProxy<SettingService>('settingService'),
-    collectionService: createServiceProxy<CollectionService>('collectionService'),
-    subscriptionService: createServiceProxy<SubscriptionService>('subscriptionService'),
-    historyMessageHeaderService: createServiceProxy<HistoryMessageHeaderService>('historyMessageHeaderService'),
-    historyMessagePayloadService: createServiceProxy<HistoryMessagePayloadService>('historyMessagePayloadService'),
-    messageService: createServiceProxy<MessageService>('messageService'),
-    scriptService: createServiceProxy<ScriptService>('scriptService'),
-    agentMessageService: createServiceProxy<AgentMessageService>('agentMessageService'),
-    agentConversationService: createServiceProxy<AgentConversationService>('agentConversationService'),
-    topicNodeService: createServiceProxy<TopicNodeService>('topicNodeService'),
-    dashboardService: createServiceProxy<DashboardService>('dashboardService'),
-    widgetService: createServiceProxy<WidgetService>('widgetService'),
-  }
-  return rendererServices
 }

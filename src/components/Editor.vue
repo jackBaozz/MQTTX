@@ -50,6 +50,7 @@ export default class Editor extends Vue {
   // The value last emitted from within the editor. `@Watch('value')` short-circuits
   // on it, avoiding a second full-text `getValue()` copy per keystroke.
   private lastEmittedValue: string | undefined
+  private isAppending = false
   private contextmenuAdded = false
 
   @Watch('value')
@@ -279,6 +280,7 @@ export default class Editor extends Vue {
     this.editor = monaco.editor.create(id, options)
     // event changed
     this.editor.onDidChangeModelContent((event) => {
+      if (this.isAppending) return
       if (this.editor) {
         const value = (this.editor as monaco.editor.IStandaloneCodeEditor).getValue()
         if (value !== this.value) {
@@ -332,6 +334,7 @@ export default class Editor extends Vue {
     this.editor.getModifiedEditor().updateOptions(gutterOptions)
     this.editor.getModifiedEditor().updateOptions({ readOnly: this.disabled })
     this.editor.getModifiedEditor().onDidChangeModelContent((event) => {
+      if (this.isAppending) return
       if (this.editor) {
         const value = (this.editor as monaco.editor.IStandaloneDiffEditor).getModifiedEditor().getValue()
         if (value !== this.value) {
@@ -350,23 +353,43 @@ export default class Editor extends Vue {
 
   /**
    * Appends text incrementally (log tailing). `setValue` would retokenize the
-   * whole document on every appended line.
+   * whole document on every appended line. When `maxLength` is set, older lines
+   * are trimmed from the head so the Monaco model stays bounded in memory.
    */
-  public appendValue(chunk: string) {
+  public appendValue(chunk: string, maxLength?: number) {
     if (!this.editor) return
     const model =
       this.mode === 'diff'
         ? (this.editor as monaco.editor.IStandaloneDiffEditor).getModifiedEditor().getModel()
         : (this.editor as monaco.editor.IStandaloneCodeEditor).getModel()
     if (!model) return
-    const lastLine = model.getLineCount()
-    const column = model.getLineMaxColumn(lastLine)
-    model.applyEdits([
-      {
-        range: { startLineNumber: lastLine, startColumn: column, endLineNumber: lastLine, endColumn: column },
-        text: chunk,
-      },
-    ])
+    this.isAppending = true
+    try {
+      const lastLine = model.getLineCount()
+      const column = model.getLineMaxColumn(lastLine)
+      model.applyEdits([
+        {
+          range: { startLineNumber: lastLine, startColumn: column, endLineNumber: lastLine, endColumn: column },
+          text: chunk,
+        },
+      ])
+      if (maxLength && maxLength > 0) {
+        const totalLength = model.getValueLength()
+        if (totalLength > maxLength) {
+          const excess = totalLength - maxLength
+          const cutPos = model.getPositionAt(excess)
+          const endLine = Math.min(cutPos.lineNumber + 1, model.getLineCount())
+          model.applyEdits([
+            {
+              range: { startLineNumber: 1, startColumn: 1, endLineNumber: endLine, endColumn: 1 },
+              text: '',
+            },
+          ])
+        }
+      }
+    } finally {
+      this.isAppending = false
+    }
   }
   private defineTheme() {
     if (!baseThemesDefined) {

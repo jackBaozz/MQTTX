@@ -92,4 +92,71 @@ describe('Dashboard live values with the default settings', () => {
       Container.get = originalGet
     }
   })
+
+  it('skips live packet processing while hidden and reloads history on visibility restore', async () => {
+    const originalGet = Container.get
+    const originalHidden = Object.getOwnPropertyDescriptor(document, 'hidden')
+    let hidden = true
+    let historyCalls = 0
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
+    Container.get = ((type: unknown) =>
+      type === MessageService
+        ? {
+            getMessagesByTopicPattern: async () => {
+              historyCalls++
+              return []
+            },
+          }
+        : {}) as typeof Container.get
+    let wrapper: Wrapper<Vue> | undefined
+    try {
+      wrapper = shallowMount(DashboardView, {
+        propsData: { widgets },
+        stubs: ['el-tooltip'],
+        mocks: { $t: (key: string) => key },
+      })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      const initialCalls = historyCalls
+
+      // Unrelated topic while hidden must not schedule a history reload.
+      globalEventBus.emit(
+        'packetReceive',
+        {
+          cmd: 'publish',
+          topic: 'other/unrelated/topic',
+          payload: Buffer.from('123'),
+          qos: 1,
+          retain: false,
+        },
+        { id: 'other-connection' },
+      )
+      expect((wrapper.vm as any).reloadOnVisible).to.equal(false)
+
+      globalEventBus.emit(
+        'packetReceive',
+        {
+          cmd: 'publish',
+          topic: 'e2e/j01/line1/env',
+          payload: Buffer.from(JSON.stringify({ temp: 99, humidity: 88 })),
+          qos: 1,
+          retain: false,
+        },
+        { id: 'connection' },
+      )
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect((wrapper.vm as any).reloadOnVisible).to.equal(true)
+      expect((wrapper.vm as any).widgetDataStore).to.deep.equal({})
+
+      hidden = false
+      document.dispatchEvent(new Event('visibilitychange'))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect((wrapper.vm as any).reloadOnVisible).to.equal(false)
+      expect(historyCalls).to.be.greaterThan(initialCalls)
+    } finally {
+      wrapper?.destroy()
+      Container.get = originalGet
+      if (originalHidden) Object.defineProperty(document, 'hidden', originalHidden)
+      else Reflect.deleteProperty(document, 'hidden')
+    }
+  })
 })

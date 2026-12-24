@@ -2,8 +2,26 @@ import { Buffer } from 'buffer'
 import { IPublishPacket } from 'mqtt-packet/types'
 import time from '@/utils/time'
 
+export const MAX_TOPIC_TREE_PAYLOAD_LENGTH = 64 * 1024
+export const MAX_TOPIC_TREE_NODES = 10000
+
 // Label-to-child cache kept off the node so Vue does not observe it.
 const childIndex = new WeakMap<TopicTreeNode, Map<string, TopicTreeNode>>()
+// Total node count per host root, kept off the node so Vue does not observe it.
+const hostNodeCount = new WeakMap<TopicTreeNode, number>()
+
+function countTreeNodes(root: TopicTreeNode): number {
+  let count = 0
+  const stack: TopicTreeNode[] = [root]
+  while (stack.length > 0) {
+    const node = stack.pop()!
+    count++
+    if (node.children) {
+      for (const child of node.children) stack.push(child)
+    }
+  }
+  return count
+}
 
 function getChildIndex(node: TopicTreeNode): Map<string, TopicTreeNode> {
   const cached = childIndex.get(node)
@@ -34,13 +52,24 @@ export function updateTopicTreeNode(
     packet: IPublishPacket
     connectionInfo: ConnectionModel
   },
+  options?: {
+    maxPayloadLength?: number
+    maxNodes?: number
+  },
 ): {
   updatedNodes: TopicTreeNode[]
   newNodeParentId?: string
+  truncated?: boolean
 } {
   const { packet, connectionInfo } = rawData
   const { topic, payload, qos, retain, properties } = packet
-  const payloadString = Buffer.from(payload).toString()
+  const maxPayloadLength = options?.maxPayloadLength ?? MAX_TOPIC_TREE_PAYLOAD_LENGTH
+  const maxNodes = options?.maxNodes ?? MAX_TOPIC_TREE_NODES
+  const rawPayloadString = Buffer.from(payload).toString()
+  const payloadString =
+    rawPayloadString.length > maxPayloadLength
+      ? `${rawPayloadString.slice(0, maxPayloadLength)}… (${Buffer.byteLength(rawPayloadString, 'utf8')} bytes)`
+      : rawPayloadString
   const topicLevels = topic.split('/')
   const currentTime = time.getNowDate()
   const currentProperties = properties ?? {}
@@ -60,7 +89,14 @@ export function updateTopicTreeNode(
       children: [],
     }
     currentTree.push(hostNode)
+    hostNodeCount.set(hostNode, 1)
     isNewHost = true
+  }
+
+  let totalNodes = hostNodeCount.get(hostNode)
+  if (totalNodes === undefined) {
+    totalNodes = countTreeNodes(hostNode)
+    hostNodeCount.set(hostNode, totalNodes)
   }
 
   hostNode.messageCount++
@@ -69,6 +105,7 @@ export function updateTopicTreeNode(
   const pathNodes: TopicTreeNode[] = [hostNode]
   let newNodeCount = 0
   let newNodeParentId: string | undefined
+  let truncated = false
 
   let currentNode = hostNode
   let currentId = connectionInfo.id
@@ -79,6 +116,11 @@ export function updateTopicTreeNode(
     let childNode = siblings.get(level)
 
     if (!childNode) {
+      const missingNodes = topicLevels.length - i
+      if (totalNodes + missingNodes > maxNodes) {
+        truncated = true
+        break
+      }
       currentId = `${currentId}_${currentNode.children?.length ?? 0}`
       childNode = {
         id: currentId,
@@ -96,6 +138,7 @@ export function updateTopicTreeNode(
       }
       siblings.set(level, childNode)
       newNodeCount++
+      totalNodes++
       // First new node's parent is the only node el-tree must sync.
       if (newNodeParentId === undefined && !isNewHost) {
         newNodeParentId = currentNode.id
@@ -126,6 +169,7 @@ export function updateTopicTreeNode(
 
   // Each path node gains the nodes newly created below it.
   if (newNodeCount > 0) {
+    hostNodeCount.set(hostNode, totalNodes)
     const firstNewNodeIndex = pathNodes.length - newNodeCount
     for (let i = 0; i < pathNodes.length; i++) {
       const newNodesBelow = i < firstNewNodeIndex ? newNodeCount : pathNodes.length - 1 - i
@@ -146,7 +190,9 @@ export function updateTopicTreeNode(
     connectionInfo: node.connectionInfo,
   }))
 
-  return { updatedNodes: simplifiedUpdatedNodes, newNodeParentId }
+  return truncated
+    ? { updatedNodes: simplifiedUpdatedNodes, newNodeParentId, truncated: true }
+    : { updatedNodes: simplifiedUpdatedNodes, newNodeParentId }
 }
 
 /**
@@ -158,6 +204,7 @@ export function updateTopicTreeNode(
 export function updateSubTopicCounts(node: TopicTreeNode): number {
   if (!node.children || node.children.length === 0) {
     node.subTopicCount = 0
+    hostNodeCount.set(node, 1)
     return 1
   }
 
@@ -166,6 +213,7 @@ export function updateSubTopicCounts(node: TopicTreeNode): number {
     totalSubTopics += updateSubTopicCounts(child)
   }
   node.subTopicCount = totalSubTopics
+  hostNodeCount.set(node, totalSubTopics + 1)
   return totalSubTopics + 1
 }
 

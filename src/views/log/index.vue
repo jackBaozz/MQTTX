@@ -13,7 +13,7 @@
       <Editor
         ref="logEditor"
         id="log"
-        v-model="logValue"
+        :value="logValue"
         lineNumbers="on"
         renderHighlight="line"
         wordWrap="on"
@@ -51,6 +51,8 @@ export default class Logs extends Vue {
   private logValue = ''
   private selectedLogLevel: LogLevel = 'info'
   private stopLogWatcher?: () => void
+  private reloadOnVisible = false
+  private visibilityHandler?: () => void
 
   get editorTheme(): 'editor-log' | 'editor-log-dark' | 'editor-log-night' {
     switch (this.theme) {
@@ -67,42 +69,48 @@ export default class Logs extends Vue {
   // froze the page; only the tail matters for a log viewer.
   private static readonly TAIL_BYTES = 512 * 1024
 
-  private async loadData(): Promise<void> {
+  private loadData(): Promise<void> {
     const LOG_DIR = getOrCreateLogDir()
     const LOG_PATH = path.join(LOG_DIR, 'log')
+    this.selectedLogLevel = this.logLevel
     // if the log file was removed when the MQTTX running, log4js will not append message to file, so we should do nothing.
-    if (!fs.existsSync(LOG_PATH)) return
-    fs.stat(LOG_PATH, (statError, stats) => {
-      if (statError) {
-        this.onLogReadErrorHandle(statError)
-        return
-      }
-      const size = stats.size
-      const start = Math.max(0, size - Logs.TAIL_BYTES)
-      fs.open(LOG_PATH, 'r', (openError, fd) => {
-        if (openError) {
-          this.onLogReadErrorHandle(openError)
+    if (!fs.existsSync(LOG_PATH)) return Promise.resolve()
+    return new Promise((resolve) => {
+      fs.stat(LOG_PATH, (statError, stats) => {
+        if (statError) {
+          this.onLogReadErrorHandle(statError)
+          resolve()
           return
         }
-        const length = size - start
-        const buffer = Buffer.alloc(length)
-        fs.read(fd, buffer, 0, length, start, (readError, _bytes, result) => {
-          fs.close(fd, () => {})
-          if (readError) {
-            this.onLogReadErrorHandle(readError)
+        const size = stats.size
+        const start = Math.max(0, size - Logs.TAIL_BYTES)
+        fs.open(LOG_PATH, 'r', (openError, fd) => {
+          if (openError) {
+            this.onLogReadErrorHandle(openError)
+            resolve()
             return
           }
-          let text = result.toString('utf-8')
-          if (start > 0) {
-            // Drop the first (partial) line so the view starts on a real entry.
-            const firstNewline = text.indexOf('\n')
-            text = firstNewline >= 0 ? text.slice(firstNewline + 1) : text
-          }
-          this.logValue = text
+          const length = size - start
+          const buffer = Buffer.alloc(length)
+          fs.read(fd, buffer, 0, length, start, (readError, _bytes, result) => {
+            fs.close(fd, () => {})
+            if (readError) {
+              this.onLogReadErrorHandle(readError)
+              resolve()
+              return
+            }
+            let text = result.toString('utf-8')
+            if (start > 0) {
+              // Drop the first (partial) line so the view starts on a real entry.
+              const firstNewline = text.indexOf('\n')
+              text = firstNewline >= 0 ? text.slice(firstNewline + 1) : text
+            }
+            this.logValue = text
+            resolve()
+          })
         })
       })
     })
-    this.selectedLogLevel = this.logLevel
   }
 
   private scrollDown() {
@@ -112,12 +120,10 @@ export default class Logs extends Vue {
   }
 
   private appendLine(msg: string): void {
-    // Keep the reactive value in sync for v-model consumers, but push the text
-    // into Monaco incrementally: a full `setValue` retokenized the whole tail
-    // buffer on every appended line.
-    this.logValue = this.logValue + msg
+    // Push directly into Monaco with a rolling tail cap instead of growing a
+    // reactive string copy in Vue state.
     const logEditor: Editor | undefined = this.$refs.logEditor as Editor | undefined
-    logEditor?.appendValue(msg)
+    logEditor?.appendValue(msg, Logs.TAIL_BYTES)
   }
 
   private onLogReadErrorHandle(err: NodeJS.ErrnoException): void {
@@ -147,7 +153,38 @@ export default class Logs extends Vue {
   private mounted() {
     const LOG_DIR = getOrCreateLogDir()
     const LOG_PATH = path.join(LOG_DIR, 'log')
-    this.stopLogWatcher = watchFileAppender(LOG_PATH, this.onLogReadDataHandle, this.onLogReadErrorHandle)
+    const startWatcher = () => {
+      if (this.stopLogWatcher) return
+      this.stopLogWatcher = watchFileAppender(LOG_PATH, this.onLogReadDataHandle, this.onLogReadErrorHandle)
+    }
+    const stopWatcher = () => {
+      this.stopLogWatcher?.()
+      this.stopLogWatcher = undefined
+    }
+    if (typeof document === 'undefined' || !document.hidden) {
+      startWatcher()
+    } else {
+      this.reloadOnVisible = true
+    }
+
+    if (typeof document !== 'undefined') {
+      this.visibilityHandler = () => {
+        if (document.hidden) {
+          stopWatcher()
+          this.reloadOnVisible = true
+          return
+        }
+        if (this.reloadOnVisible) {
+          this.reloadOnVisible = false
+          Promise.resolve(this.loadData?.()).then(() => {
+            if (!this.visibilityHandler || document.hidden) return
+            startWatcher()
+            this.$nextTick(() => this.scrollDown?.())
+          })
+        }
+      }
+      document.addEventListener('visibilitychange', this.visibilityHandler)
+    }
 
     const timer = setTimeout(() => {
       this.$nextTick(() => {
@@ -158,7 +195,12 @@ export default class Logs extends Vue {
   }
 
   private beforeDestroy() {
+    if (typeof document !== 'undefined' && this.visibilityHandler) {
+      document.removeEventListener('visibilitychange', this.visibilityHandler)
+      this.visibilityHandler = undefined
+    }
     this.stopLogWatcher?.()
+    this.stopLogWatcher = undefined
   }
 }
 </script>

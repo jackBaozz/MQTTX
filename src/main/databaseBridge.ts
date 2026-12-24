@@ -39,7 +39,7 @@ const CALLBACK_TOKEN = '__mqttx_db_callback__'
  * payload) is delivered as data and never executed as a callback.
  */
 const CALLBACK_POSITIONS: Partial<Record<ServiceName, Record<string, number>>> = {
-  connectionService: { import: 1 },
+  connectionService: { import: 1, importJsonFile: 1 },
   connectionTransferService: { importPackage: 2 },
 }
 
@@ -136,6 +136,7 @@ let allowList: Map<ServiceName, Set<string>> | undefined
 const SQLITE_TRANSACTION_QUEUE = 'sqlite:transaction'
 const SERIALIZED_METHODS = new Set([
   'connectionService.import',
+  'connectionService.importJsonFile',
   'connectionTransferService.importPackage',
   'messageService.pushMsgsToConnection',
   'messageService.importMsgsToConnection',

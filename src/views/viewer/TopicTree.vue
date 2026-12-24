@@ -70,6 +70,8 @@ export default class TopicTree extends Vue {
   private infoPaneRatio = 1 / 3
   private isResizing = false
   private stopResizing: (() => void) | null = null
+  private pendingSyncParentIds = new Set<string>()
+  private needsFullTreeSync = false
 
   private handleNodeClick(data: TopicTreeNode) {
     this.selectedNode = data
@@ -94,12 +96,24 @@ export default class TopicTree extends Vue {
 
   private handlePacketReceive(packet: Packet, connectionInfo: ConnectionModel) {
     if (packet.cmd !== 'publish') return
+    const prevHostCount = this.data.length
     const { updatedNodes, newNodeParentId } = updateTopicTreeNode(this.data, {
       packet,
       connectionInfo,
     })
-    // Only the node that gained a child needs an el-tree sync.
-    if (newNodeParentId) {
+    // Only the node that gained a child needs an el-tree sync; defer DOM sync while hidden.
+    if (typeof document !== 'undefined' && document.hidden) {
+      if (this.data.length !== prevHostCount) {
+        this.needsFullTreeSync = true
+        this.pendingSyncParentIds.clear()
+      } else if (newNodeParentId && !this.needsFullTreeSync) {
+        this.pendingSyncParentIds.add(newNodeParentId)
+        if (this.pendingSyncParentIds.size > 50) {
+          this.needsFullTreeSync = true
+          this.pendingSyncParentIds.clear()
+        }
+      }
+    } else if (newNodeParentId) {
       const treeView = this.$refs.treeView as TreeView | undefined
       treeView?.syncChildren(newNodeParentId)
     }
@@ -122,6 +136,8 @@ export default class TopicTree extends Vue {
       const res = await topicNodeService.getTree()
       // Persisted counts may be stale; recompute before incremental updates.
       res.forEach((root) => updateSubTopicCounts(root))
+      this.pendingSyncParentIds.clear()
+      this.needsFullTreeSync = false
       this.data = res
     } catch (error) {
       this.$message.error(`Failed to get topic tree: ${(error as Error).toString()}`)
@@ -199,6 +215,21 @@ export default class TopicTree extends Vue {
     this.data = data
   }
 
+  private handleVisibilityChange() {
+    if (document.hidden) return
+    if (this.needsFullTreeSync) {
+      this.needsFullTreeSync = false
+      this.pendingSyncParentIds.clear()
+      this.data = [...this.data]
+      return
+    }
+    if (this.pendingSyncParentIds.size === 0) return
+    const ids = Array.from(this.pendingSyncParentIds)
+    this.pendingSyncParentIds.clear()
+    const treeView = this.$refs.treeView as TreeView | undefined
+    treeView?.syncManyChildren(ids)
+  }
+
   private async created() {
     const storedRatio = parseFloat(localStorage.getItem(INFO_PANE_RATIO_STORAGE_KEY) ?? '')
     if (Number.isFinite(storedRatio)) {
@@ -208,6 +239,9 @@ export default class TopicTree extends Vue {
     this.messageQueue = new MessageQueue<TopicTreeNode[]>()
     globalEventBus.on('packetReceive', this.handlePacketReceive)
     globalEventBus.on(AGENT_DATA_CHANGED, this.onAgentDataChanged)
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.handleVisibilityChange)
+    }
     if (!this.subscription) {
       this.subscribeMessageQueue()
     }
@@ -221,6 +255,11 @@ export default class TopicTree extends Vue {
   private beforeDestroy() {
     globalEventBus.off('packetReceive', this.handlePacketReceive)
     globalEventBus.off(AGENT_DATA_CHANGED, this.onAgentDataChanged)
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.handleVisibilityChange)
+    }
+    this.pendingSyncParentIds.clear()
+    this.needsFullTreeSync = false
     if (this.subscription) {
       this.subscription.unsubscribe()
       this.subscription = null

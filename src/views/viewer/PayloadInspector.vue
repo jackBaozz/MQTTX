@@ -91,6 +91,8 @@ import MsgTypeTabs from '@/components/MsgTypeTabs.vue'
 export default class PayloadInspector extends Vue {
   @Getter('activeConnection') private activeConnection!: ActiveConnection
 
+  private static readonly MAX_LOADED_MESSAGES = 2000
+
   private selectedConnectionId = ''
   private selectedTopic = ''
   private hasMoreMessages = true
@@ -166,20 +168,27 @@ export default class PayloadInspector extends Vue {
         includeCounts: false,
       })
 
+      // Freeze message records so Vue 2 skips recursive observation across historical payloads.
+      const frozenItems = result.list.map((msg) => Object.freeze(msg))
+      const nextList = append
+        ? (Object.freeze([...this.messagesData.list, ...frozenItems]) as MessageModel[])
+        : (Object.freeze(frozenItems) as MessageModel[])
+
       if (append) {
-        this.messagesData.list = [...this.messagesData.list, ...result.list]
+        this.messagesData.list = nextList
         this.messagesData.page = page
       } else {
         this.messagesData = {
           ...result,
-          list: result.list,
+          list: nextList,
           page: page,
           total: result.total,
           publishedTotal: result.publishedTotal,
           receivedTotal: result.receivedTotal,
         }
       }
-      this.hasMoreMessages = result.list.length >= this.messagesData.limit
+      this.hasMoreMessages =
+        result.list.length >= this.messagesData.limit && nextList.length < PayloadInspector.MAX_LOADED_MESSAGES
     } catch (error) {
       this.$log.error(`Failed to load messages: ${error}`)
       this.$message.error(this.$t('viewer.failedToLoadMessages') as string)

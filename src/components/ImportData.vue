@@ -254,7 +254,8 @@ export default class ImportData extends Vue {
       this.record.filePath = filePath
       const nameIndex = filePath.split('/').length - 1
       this.record.fileName = filePath.split('/')[nameIndex]
-      this.record.fileContent = fileContent
+      // Shallow freeze skips Vue 2's recursive getter/setter walk across large backups.
+      this.record.fileContent = Object.freeze(fileContent) as ConnectionBackupRecord[]
     }
   }
 
@@ -417,24 +418,38 @@ export default class ImportData extends Vue {
     this.confirmLoading = true
     try {
       const { connectionService } = useServices()
-      if (!this.record.fileContent.length) {
+      const useJsonFileImport =
+        this.record.importFormat === 'JSON' && Boolean(this.record.filePath) && Boolean(this.record.fileName)
+      if (!this.record.fileContent.length && !useJsonFileImport) {
         this.$message.error(this.$tc('connections.uploadFileTip'))
         return
       }
       this.progressVisible = true
-      const importDataResult = await connectionService.import(this.record.fileContent, (progress) => {
-        this.importMsgsProgress = progress
-      })
+      let importDataResult: string
+      if (useJsonFileImport && typeof connectionService.importJsonFile === 'function') {
+        // Release the renderer's parsed array before main reads the file directly from disk.
+        this.record.fileContent = []
+        importDataResult = await connectionService.importJsonFile(this.record.filePath, (progress) => {
+          this.importMsgsProgress = progress
+        })
+      } else {
+        importDataResult = await connectionService.import(this.record.fileContent, (progress) => {
+          this.importMsgsProgress = progress
+        })
+      }
       if (importDataResult === 'ok') {
+        this.record.fileContent = []
         this.$message.success(this.$tc('common.importSuccess'))
         setTimeout(() => {
           this.resetData()
           location.reload()
         }, 2000)
       } else {
+        this.progressVisible = false
         this.$message.error(importDataResult)
       }
     } catch (err) {
+      this.progressVisible = false
       const error = err as unknown as Error
       this.$message.error(error.toString())
     } finally {

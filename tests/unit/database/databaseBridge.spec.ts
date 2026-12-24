@@ -1,5 +1,8 @@
 import 'reflect-metadata'
 import { expect } from 'chai'
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
 import { ipcMain, ipcRenderer } from 'electron'
 import { createConnection, getConnectionManager } from 'typeorm'
 import { Container } from 'typedi'
@@ -258,5 +261,52 @@ describe('database bridge protocol', () => {
     const stored = await services.messageService.get(connId, { limit: 20 })
     expect(stored.total).to.equal(10)
     expect(stored.list).to.have.length(10)
+  })
+
+  it('supports progress callbacks at position 1 for connectionService.importJsonFile', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mqttx-bridge-import-'))
+    const file = path.join(dir, 'backup.json')
+    try {
+      fs.writeFileSync(
+        file,
+        JSON.stringify([
+          {
+            id: 'bridge-json-file',
+            name: 'bridge-json-file',
+            clientId: 'bridge-json-file',
+            host: 'localhost',
+            port: 1883,
+            protocol: 'mqtt',
+            clean: true,
+            keepalive: 60,
+            connectTimeout: 10000,
+            reconnect: false,
+            reconnectPeriod: 4000,
+            username: '',
+            password: '',
+            path: '',
+            ssl: false,
+            ca: '',
+            cert: '',
+            key: '',
+            mqttVersion: '5.0',
+            unreadMessageCount: 0,
+            subscriptions: [],
+            messages: [],
+          },
+        ]),
+      )
+      const progress: unknown[] = []
+      const result = await callService<string>('connectionService', 'importJsonFile', [
+        file,
+        (p: unknown) => progress.push(p),
+      ])
+      expect(result).to.equal('ok')
+      expect(progress).to.not.be.empty
+      expect(progress[progress.length - 1]).to.equal(1)
+      expect(await useServices().connectionService.get('bridge-json-file')).to.not.equal(undefined)
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

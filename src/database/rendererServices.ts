@@ -20,7 +20,7 @@ const CALLBACK_TOKEN = '__mqttx_db_callback__'
 
 /** Argument positions that take a callback; must match the bridge in main. */
 const CALLBACK_POSITIONS: Record<string, Record<string, number>> = {
-  connectionService: { import: 1 },
+  connectionService: { import: 1, importJsonFile: 1 },
   connectionTransferService: { importPackage: 2 },
 }
 

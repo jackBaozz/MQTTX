@@ -52,7 +52,6 @@ import time from '@/utils/time'
 import { MessageQueue } from '@/utils/messageQueue'
 import { getMessageId } from '@/utils/idGenerator'
 import TimeRangeSelect from '@/components/TimeRangeSelect.vue'
-import { ignoreQoS0Message } from '@/utils/mqttUtils'
 
 interface StoreMessageModel extends MessageModel {
   connectionId: string
@@ -78,60 +77,9 @@ export default class TrafficMonitor extends Vue {
   private selectedConnectionId = ''
   private subscription: Subscription | null = null
   private messageQueue: MessageQueue<StoreMessageModel> | null = null
+  private pendingHiddenMetrics: MetricsModel[] = []
 
   private timeRange: [string, string] = [time.getDateBefore(24 * 60), time.getNowDate()]
-
-  /**
-   * Update traffic rate
-   */
-  private updateTrafficRate(currentMetric: MetricsModel) {
-    const previousMetric = {
-      label: this.receivedBytesLastTime,
-      received: this.receivedBytes,
-      sent: this.sentBytes,
-    }
-
-    const rates = calculateTrafficRates([previousMetric, currentMetric])
-    if (rates.length === 0) return
-
-    const rate = rates[0]
-    this.receivedRateLastTime = currentMetric.label
-    this.receivedRate = rate.received
-    this.sentRate = rate.sent
-
-    this.updateRateChart()
-  }
-
-  /**
-   * Update accumulated traffic
-   */
-  private updateTrafficBytes(metric: MetricsModel) {
-    this.receivedBytesLastTime = metric.label
-    this.receivedBytes = metric.received
-    this.sentBytes = metric.sent
-
-    this.updateBytesChart()
-  }
-
-  /**
-   * Update rate chart
-   */
-  private updateRateChart() {
-    const rateRef = this.$refs.trafficStatsRate as TrafficStatistics
-    this.$nextTick(() => {
-      if (rateRef) rateRef.updateChart()
-    })
-  }
-
-  /**
-   * Update bytes chart
-   */
-  private updateBytesChart() {
-    const statsRef = this.$refs.trafficStatsBytes as TrafficStatistics
-    this.$nextTick(() => {
-      if (statsRef) statsRef.updateChart()
-    })
-  }
 
   /**
    * Handle new traffic metrics data
@@ -143,10 +91,57 @@ export default class TrafficMonitor extends Vue {
     const metrics = transformTrafficMessages(currentConnectionMessages)
     if (metrics.length === 0) return
 
-    metrics.forEach((metric) => {
-      this.updateTrafficRate(metric)
-      this.updateTrafficBytes(metric)
-    })
+    if (typeof document !== 'undefined' && document.hidden) {
+      this.pendingHiddenMetrics = [...this.pendingHiddenMetrics, ...metrics].slice(-100)
+      return
+    }
+
+    this.applyMetrics(metrics)
+  }
+
+  private applyMetrics(metrics: MetricsModel[]) {
+    let previousMetric: MetricsModel = {
+      label: this.receivedBytesLastTime,
+      received: this.receivedBytes,
+      sent: this.sentBytes,
+    }
+    const ratePoints: MetricsModel[] = []
+    const bytePoints: MetricsModel[] = []
+
+    for (const metric of metrics) {
+      if (previousMetric.label) {
+        const rates = calculateTrafficRates([previousMetric, metric])
+        if (rates.length > 0) {
+          const rate = rates[0]
+          this.receivedRateLastTime = metric.label
+          this.receivedRate = rate.received
+          this.sentRate = rate.sent
+          ratePoints.push({
+            label: metric.label,
+            received: rate.received,
+            sent: rate.sent,
+          })
+        }
+      }
+
+      this.receivedBytesLastTime = metric.label
+      this.receivedBytes = metric.received
+      this.sentBytes = metric.sent
+      bytePoints.push(metric)
+      previousMetric = metric
+    }
+
+    const rateRef = this.$refs.trafficStatsRate as TrafficStatistics | undefined
+    const statsRef = this.$refs.trafficStatsBytes as TrafficStatistics | undefined
+    if (ratePoints.length > 0) rateRef?.appendPoints(ratePoints)
+    if (bytePoints.length > 0) statsRef?.appendPoints(bytePoints)
+  }
+
+  private handleVisibilityChange() {
+    if (document.hidden || this.pendingHiddenMetrics.length === 0) return
+    const pending = this.pendingHiddenMetrics
+    this.pendingHiddenMetrics = []
+    this.applyMetrics(pending)
   }
 
   /**
@@ -160,6 +155,7 @@ export default class TrafficMonitor extends Vue {
    * Reset traffic statistics
    */
   private resetTrafficStats() {
+    this.pendingHiddenMetrics = []
     this.receivedBytesLastTime = ''
     this.receivedBytes = 0
     this.sentBytes = 0
@@ -273,39 +269,11 @@ export default class TrafficMonitor extends Vue {
   }
 
   /**
-   * Store messages to database
-   */
-  private async storeMessages(storeMessages: StoreMessageModel[]) {
-    const { messageService } = useServices()
-    const messagesByConnection = new Map<string, MessageModel[]>()
-
-    const filterQos0Messages = storeMessages.filter((msg) => !ignoreQoS0Message(msg.qos))
-
-    filterQos0Messages.forEach((msg) => {
-      const { connectionId, ...message } = msg
-      const list = messagesByConnection.get(connectionId) || []
-      list.push(message)
-      messagesByConnection.set(connectionId, list)
-    })
-
-    for (const [connectionId, messages] of messagesByConnection) {
-      try {
-        await messageService.pushMsgsToConnection(messages, connectionId)
-        if (this.$log.isDebugEnabled()) {
-          this.$log.debug(`Traffic Monitor: Saved ${messages.length} messages for connection ${connectionId}`)
-        }
-      } catch (error) {
-        this.$log.error(`Traffic Monitor: Failed to save messages for connection ${connectionId}: ${error}`)
-      }
-    }
-  }
-
-  /**
-   * Subscribe to message queue
+   * Subscribe to message queue.
+   * Persistence is owned by ConnectionsDetail; this view only updates metrics.
    */
   private async subscribeMessageQueue() {
-    this.subscription = this.messageQueue?.getMessageObservable().subscribe(async (messages) => {
-      await this.storeMessages(messages)
+    this.subscription = this.messageQueue?.getMessageObservable().subscribe((messages) => {
       this.handleMetricsUpdate(messages)
     }) as Subscription | null
   }
@@ -314,6 +282,9 @@ export default class TrafficMonitor extends Vue {
     await this.loadBrokerTrafficMetrics(this.selectedConnectionId)
     this.messageQueue = new MessageQueue<StoreMessageModel>(1000)
     globalEventBus.on('packetReceive', this.handlePacketReceive)
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.handleVisibilityChange)
+    }
     if (!this.subscription) {
       this.subscribeMessageQueue()
     }
@@ -321,6 +292,10 @@ export default class TrafficMonitor extends Vue {
 
   private beforeDestroy() {
     globalEventBus.off('packetReceive', this.handlePacketReceive)
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.handleVisibilityChange)
+    }
+    this.pendingHiddenMetrics = []
     if (this.subscription) {
       this.subscription.unsubscribe()
       this.subscription = null

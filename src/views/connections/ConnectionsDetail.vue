@@ -403,7 +403,7 @@ import pick from 'lodash/pick'
 import throttle from 'lodash/throttle'
 import { Subject, Subscription, fromEvent, merge, timer } from 'rxjs'
 import { Logger } from 'log4js'
-import { bufferTime, bufferWhen, map, filter, takeUntil, shareReplay, distinctUntilChanged } from 'rxjs/operators'
+import { bufferTime, bufferWhen, map, filter, takeUntil, share, distinctUntilChanged } from 'rxjs/operators'
 
 import time from '@/utils/time'
 import matchMultipleSearch from '@/utils/matchMultipleSearch'
@@ -2000,7 +2000,7 @@ export default class ConnectionsDetail extends Vue {
         return this.processReceivedMessage(topic, payload, packet, client.options?.protocolVersion)
       }),
       filter((message): message is MessageModel => message !== undefined),
-      shareReplay(1),
+      share(),
     )
 
     // Save once per second, or earlier when the user scrolls up for history.

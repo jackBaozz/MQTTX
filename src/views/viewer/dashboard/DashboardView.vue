@@ -124,6 +124,7 @@ export default class DashboardCanvas extends Vue {
   private messageQueue: MessageQueue<TimeSeriesDataPoint & { widgetId: string }> | null = null
   private subscription: Subscription | null = null
   private isLoadingHistoricalData = false
+  private reloadOnVisible = false
   private scriptService = useServices().scriptService
   // Schemas are immutable while the dashboard is open; caching them turns the
   // per-message `scriptService.get` (a SQLite read per received payload) into a
@@ -213,7 +214,16 @@ export default class DashboardCanvas extends Vue {
   private async initializeComponent(): Promise<void> {
     this.initializeMessageQueue()
     this.subscribeToGlobalEvents()
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', this.handleVisibilityChange)
+    }
     await this.reloadHistory()
+  }
+
+  private handleVisibilityChange(): void {
+    if (document.hidden || !this.reloadOnVisible) return
+    this.reloadOnVisible = false
+    this.reloadHistory()
   }
 
   /**
@@ -351,11 +361,22 @@ export default class DashboardCanvas extends Vue {
   private async handlePacketReceive(packet: Packet, connectionInfo: ConnectionModel): Promise<void> {
     if (packet.cmd !== 'publish') return
 
-    if (this.isLoadingHistoricalData) {
+    if (this.isLoadingHistoricalData || !this.widgets.length) {
       return
     }
 
     const publishPacket = packet as IPublishPacket
+
+    if (typeof document !== 'undefined' && document.hidden) {
+      // QoS 0 messages dropped by ignoreQoS0Message are not recovered on reload,
+      // matching ConnectionsDetail's visibility handling.
+      if (!this.reloadOnVisible && this.shouldProcessMessage(publishPacket)) {
+        if (this.getMatchingWidgets(publishPacket, connectionInfo).length > 0) {
+          this.reloadOnVisible = true
+        }
+      }
+      return
+    }
 
     if (!this.shouldProcessMessage(publishPacket)) {
       return
@@ -557,6 +578,9 @@ export default class DashboardCanvas extends Vue {
     }
 
     globalEventBus.off('packetReceive', this.handlePacketReceive)
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.handleVisibilityChange)
+    }
 
     if (this.messageQueue) {
       this.messageQueue = null

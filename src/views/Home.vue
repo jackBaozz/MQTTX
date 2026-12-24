@@ -29,7 +29,7 @@ import { ipcRenderer } from 'electron'
 import Ipc from '@/components/Ipc.vue'
 import Leftbar from '@/components/Leftbar.vue'
 import DatabaseError from '@/components/DatabaseError.vue'
-import { isAgentRoute } from '@/utils/ai/agent/agentRoute'
+import { agentRouteLocation, isAgentRoute } from '@/utils/ai/agent/agentRoute'
 import type AgentPanel from '@/components/agent/AgentPanel.vue'
 import { detectSoftwareRenderer, normalizeLowGraphicsPreference, readWebGLRenderer } from '@/utils/lowGraphics'
 import type { LowGraphicsPreference } from '@/utils/lowGraphics'
@@ -141,15 +141,14 @@ export default class Home extends Vue {
   }
 
   private onGlobalAgentKeydown(event: KeyboardEvent) {
-    if (!this.enableAgent || !this.agentActivated) return
+    if (!this.enableAgent || this.agentActivated) return
     if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'j') return
     if (this.$refs.agent) return // the mounted panel owns the shortcut now
     event.preventDefault()
     this.agentActivated = true
-    this.$nextTick(() => {
-      const agentRef = this.$refs.agent as AgentPanel | undefined
-      agentRef?.open('full')
-    })
+    // AgentPanel is an async chunk, so $refs.agent is not mounted on nextTick yet.
+    // Navigating to the Agent route opens it in full mode as soon as the chunk mounts.
+    this.$router.push(agentRouteLocation()).catch(() => undefined)
   }
 
   private beforeDestroy() {

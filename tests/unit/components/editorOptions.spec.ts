@@ -109,4 +109,41 @@ describe('Editor scrollbar and low-graphics options', () => {
     expect(ctx.contextmenuAdded).to.equal(false)
     expect(layoutCancelled).to.equal(true)
   })
+
+  it('suppresses model-change emits during appendValue and trims excess lines from the head', () => {
+    let text = 'line-1\nline-2\nline-3\n'
+    let emitted = 0
+    const model = {
+      getLineCount: () => text.split('\n').length,
+      getLineMaxColumn: (lineNumber: number) => (text.split('\n')[lineNumber - 1]?.length ?? 0) + 1,
+      getValueLength: () => text.length,
+      getPositionAt: (offset: number) => {
+        const before = text.slice(0, offset)
+        const parts = before.split('\n')
+        return { lineNumber: parts.length, column: parts[parts.length - 1].length + 1 }
+      },
+      applyEdits: (edits: Array<{ range: any; text: string }>) => {
+        for (const edit of edits) {
+          const { startLineNumber, startColumn, endLineNumber, endColumn } = edit.range
+          const lines = text.split('\n')
+          const toOffset = (line: number, col: number) =>
+            lines.slice(0, line - 1).reduce((sum, l) => sum + l.length + 1, 0) + (col - 1)
+          const start = toOffset(startLineNumber, startColumn)
+          const end = toOffset(endLineNumber, endColumn)
+          text = text.slice(0, start) + edit.text + text.slice(end)
+        }
+        // Mirror Monaco firing onDidChangeModelContent synchronously during applyEdits.
+        if (!ctx.isAppending) emitted++
+      },
+    }
+    const ctx = createContext({
+      isAppending: false,
+      editor: { getModel: () => model },
+    })
+
+    options.methods.appendValue.call(ctx, 'line-4\n', 20)
+    expect(emitted).to.equal(0)
+    expect(ctx.isAppending).to.equal(false)
+    expect(text).to.equal('line-3\nline-4\n')
+  })
 })

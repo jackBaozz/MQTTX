@@ -18,6 +18,7 @@ import { StreamDataExporter } from '@/main/streamExportData'
 import { Container } from 'typedi'
 import { CollectionBackup } from '@/utils/connectionBackup'
 import YAML from 'js-yaml'
+import XMLConvert from 'xml-js'
 import Excel from 'xlsx'
 
 const connection = (id: string, parentId: string | null = null): ConnectionModel => ({
@@ -138,6 +139,7 @@ describe('Desktop connection backup (native SQLite)', () => {
   }
 
   const exportBackup = async (format: 'JSON' | 'YAML' | 'XML' | 'CSV' | 'Excel' = 'JSON', connectionId?: string) => {
+    events = []
     output = path.join(directory, `backup.${format === 'Excel' ? 'xlsx' : format.toLowerCase()}`)
     configureServices(source)
     const win = { webContents: { send: (...event: any[]) => events.push(event as any) } } as unknown as BrowserWindow
@@ -442,4 +444,55 @@ describe('Desktop connection backup (native SQLite)', () => {
       }
     })
   }
+
+  it('imports JSON backup arrays, legacy single objects, and reports file/parse errors via importJsonFile', async () => {
+    const arrayFile = path.join(directory, 'backup-array.json')
+    fs.writeFileSync(arrayFile, JSON.stringify([collection('grp'), connection('c1', 'grp')]))
+    const progress: number[] = []
+    expect(await targetService.importJsonFile(arrayFile, (p) => progress.push(p))).to.equal('ok')
+    expect(await target.getRepository(ConnectionEntity).count()).to.equal(1)
+    expect(await target.getRepository(CollectionEntity).count()).to.equal(1)
+    expect(progress[progress.length - 1]).to.equal(1)
+
+    const singleFile = path.join(directory, 'backup-single.json')
+    fs.writeFileSync(singleFile, JSON.stringify(connection('legacy-single')))
+    expect(await targetService.importJsonFile(singleFile)).to.equal('ok')
+    expect(await target.getRepository(ConnectionEntity).count()).to.equal(2)
+
+    const badFile = path.join(directory, 'backup-bad.json')
+    fs.writeFileSync(badFile, '{ invalid json')
+    expect(await targetService.importJsonFile(badFile)).to.not.equal('ok')
+    expect(await targetService.importJsonFile(path.join(directory, 'missing.json'))).to.not.equal('ok')
+  })
+
+  it('streams YAML and XML exports cleanly across empty connections, multiple batches, and multiline payloads', async () => {
+    await seed(source, connection('empty-conn'))
+    await seed(source, connection('multi-conn'))
+    const batchMessages = Array.from({ length: 1005 }, (_, i) => ({
+      ...MessageService.modelToEntity(message(`stream-msg-${i}`), 'multi-conn'),
+      payload: i % 2 === 0 ? `line1-${i}\nline2-${i}` : `single-${i}`,
+      createAt: `2026-01-01 00:${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}:000`,
+    }))
+    for (let i = 0; i < batchMessages.length; i += 200) {
+      await source.getRepository(MessageEntity).insert(batchMessages.slice(i, i + 200))
+    }
+
+    const yamlContent = await exportBackup('YAML')
+    const parsedYaml = YAML.load(yamlContent) as ConnectionModel[]
+    expect(parsedYaml).to.have.lengthOf(2)
+    const yamlEmpty = parsedYaml.find((item) => item.id === 'empty-conn')!
+    const yamlMulti = parsedYaml.find((item) => item.id === 'multi-conn')!
+    expect(yamlEmpty.messages).to.deep.equal([])
+    expect(yamlMulti.messages).to.have.lengthOf(1005)
+    expect(yamlMulti.messages.some((m) => m.payload === 'line1-0\nline2-0')).to.equal(true)
+
+    const xmlContent = await exportBackup('XML')
+    const parsedXml = JSON.parse(XMLConvert.xml2json(xmlContent, { compact: true }))
+    const xmlConnections = parsedXml.root.oneConnection
+    expect(xmlConnections).to.have.lengthOf(2)
+    const xmlEmpty = xmlConnections.find((item: any) => item.id._text === 'empty-conn')
+    const xmlMulti = xmlConnections.find((item: any) => item.id._text === 'multi-conn')
+    expect(xmlEmpty.messages._text).to.equal('EMPTY_ARRAY')
+    expect(xmlMulti.messages).to.have.lengthOf(1005)
+  })
 })

@@ -47,6 +47,11 @@ const useConnection = () => {
     if (sqlConnection) {
       try {
         if (sqlConnection.isConnected) {
+          try {
+            await sqlConnection.query('PRAGMA optimize')
+          } catch (error) {
+            console.warn('[Database] PRAGMA optimize failed:', error)
+          }
           await sqlConnection.close()
         }
       } catch (error) {

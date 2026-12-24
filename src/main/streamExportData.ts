@@ -29,19 +29,6 @@ export class StreamDataExporter {
     this.win = win
   }
 
-  private async streamMessages(connectionId: string, onProgress?: (progress: number) => void): Promise<MessageModel[]> {
-    const { messageService } = useServices()
-    const messages: MessageModel[] = []
-    const messageGenerator = messageService.streamMessagesForExport(connectionId)
-
-    for await (const messageBatch of messageGenerator) {
-      messages.push(...messageBatch)
-      this.updateProgress(messageBatch.length, onProgress)
-    }
-
-    return messages
-  }
-
   private updateProgress(batchSize: number, onProgress?: (progress: number) => void): void {
     this.processedMessages += batchSize
     if (this.totalMessages > 0) {
@@ -150,30 +137,60 @@ export class StreamDataExporter {
   }
 
   private async exportYAML(connections: ConnectionModel[], onProgress?: (progress: number) => void): Promise<void> {
-    const connectionsWithMessages: ConnectionModel[] = []
+    const { messageService } = useServices()
+    this.fileDescriptor = fs.openSync(this.filePath, 'w')
 
     for (const connection of connections) {
-      const messages = await this.streamMessages(connection.id!, onProgress)
-      connectionsWithMessages.push({ ...connection, messages })
-    }
+      const { messages: _messages, ...connectionWithoutMessages } = connection
+      fs.writeSync(this.fileDescriptor, YAML.dump([connectionWithoutMessages]))
 
-    const yamlContent = YAML.dump(connectionsWithMessages)
-    fs.writeFileSync(this.filePath, yamlContent)
+      const messageGenerator = messageService.streamMessagesForExport(connection.id!)
+      let wroteMessages = false
+      for await (const messageBatch of messageGenerator) {
+        if (messageBatch.length === 0) continue
+        if (!wroteMessages) {
+          fs.writeSync(this.fileDescriptor, '  messages:\n')
+          wroteMessages = true
+        }
+        const dumped = YAML.dump(messageBatch)
+        fs.writeSync(this.fileDescriptor, dumped.replace(/^(?!$)/gm, '    '))
+        this.updateProgress(messageBatch.length, onProgress)
+      }
+      if (!wroteMessages) {
+        fs.writeSync(this.fileDescriptor, '  messages: []\n')
+      }
+    }
   }
 
   private async exportXML(connections: ConnectionModel[], onProgress?: (progress: number) => void): Promise<void> {
+    const { messageService } = useServices()
     this.fileDescriptor = fs.openSync(this.filePath, 'w')
     fs.writeSync(this.fileDescriptor, '<?xml version="1.0" encoding="utf-8"?>\n<root>\n')
 
     for (const connection of connections) {
-      const messages = await this.streamMessages(connection.id!, onProgress)
-      const connectionWithMessages = { ...connection, messages }
-      const jsonContent = replaceSpecialDataTypes(JSON.stringify(connectionWithMessages))
+      const { messages: _messages, ...connectionWithoutMessages } = connection
+      const jsonContent = replaceSpecialDataTypes(JSON.stringify(connectionWithoutMessages))
       let xmlContent = XMLConvert.json2xml(jsonContent, { compact: true, ignoreComment: true, spaces: 2 })
       xmlContent = xmlContent.replace(/<([0-9]*)>/g, '<oneConnection>').replace(/<(\/[0-9]*)>/g, '</oneConnection>')
 
       fs.writeSync(this.fileDescriptor, '<oneConnection>\n')
       fs.writeSync(this.fileDescriptor, xmlContent)
+
+      const messageGenerator = messageService.streamMessagesForExport(connection.id!)
+      let wroteMessages = false
+      for await (const messageBatch of messageGenerator) {
+        if (messageBatch.length === 0) continue
+        wroteMessages = true
+        const batchJson = replaceSpecialDataTypes(JSON.stringify({ messages: messageBatch }))
+        const batchXml = XMLConvert.json2xml(batchJson, { compact: true, ignoreComment: true, spaces: 2 })
+        fs.writeSync(this.fileDescriptor, '\n')
+        fs.writeSync(this.fileDescriptor, batchXml)
+        this.updateProgress(messageBatch.length, onProgress)
+      }
+      if (!wroteMessages) {
+        fs.writeSync(this.fileDescriptor, '\n  <messages>EMPTY_ARRAY</messages>')
+      }
+
       fs.writeSync(this.fileDescriptor, '\n</oneConnection>\n')
     }
 

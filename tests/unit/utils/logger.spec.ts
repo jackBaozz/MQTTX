@@ -193,4 +193,54 @@ describe('Log file watcher lifecycle', () => {
     expect(closed).to.have.lengthOf(1)
     expect(openFds.size).to.equal(0)
   })
+
+  it('pauses watching while hidden and waits for loadData before restarting on visible', async () => {
+    const options = (Logs as any).options
+    const originalHidden = Object.getOwnPropertyDescriptor(document, 'hidden')
+    let hidden = false
+    let releaseLoad!: () => void
+    let loadCalls = 0
+    let scrolled = 0
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
+    const context: any = {
+      onLogReadDataHandle: (buffer: Buffer) => data.push(buffer.toString()),
+      onLogReadErrorHandle: (error: NodeJS.ErrnoException) => errors.push(error),
+      loadData: () => {
+        loadCalls++
+        return new Promise<void>((resolve) => {
+          releaseLoad = resolve
+        })
+      },
+      scrollDown: () => {
+        scrolled++
+      },
+      $nextTick: (cb: () => void) => cb(),
+    }
+    try {
+      options.mounted.forEach((hook: () => void) => hook.call(context))
+      completeOpen()
+      expect(listeners).to.have.lengthOf(1)
+
+      hidden = true
+      document.dispatchEvent(new Event('visibilitychange'))
+      expect(listeners).to.have.lengthOf(0)
+      expect(unwatchCalls).to.have.lengthOf(1)
+
+      hidden = false
+      document.dispatchEvent(new Event('visibilitychange'))
+      expect(loadCalls).to.equal(1)
+      expect(listeners).to.have.lengthOf(0)
+
+      releaseLoad()
+      await Promise.resolve()
+      await Promise.resolve()
+      completeOpen()
+      expect(listeners).to.have.lengthOf(1)
+      expect(scrolled).to.equal(1)
+    } finally {
+      options.beforeDestroy.forEach((hook: () => void) => hook.call(context))
+      if (originalHidden) Object.defineProperty(document, 'hidden', originalHidden)
+      else Reflect.deleteProperty(document, 'hidden')
+    }
+  })
 })

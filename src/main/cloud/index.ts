@@ -53,13 +53,20 @@ export function initializeCloud(
       '-----END PUBLIC KEY-----\n',
   },
 ): void {
+  let initialized = false
   let invoke: CloudInvoke | undefined
   let failure: CloudIssue | undefined
-  try {
-    invoke = createCloudRuntime(environment, packagedDistribution)
-  } catch (error) {
-    logCloudFailure('initialization', error)
-    failure = cloudIssue(error)
+  // Defer runtime creation until the first authorized Cloud IPC call so startup
+  // avoids instantiating credential/device/auth/extension objects when unused.
+  const ensureRuntime = (): void => {
+    if (initialized) return
+    initialized = true
+    try {
+      invoke = createCloudRuntime(environment, packagedDistribution)
+    } catch (error) {
+      logCloudFailure('initialization', error)
+      failure = cloudIssue(error)
+    }
   }
   ipcMain.handle('cloud:invoke', async (event, method: unknown, args: unknown = {}) => {
     try {
@@ -72,6 +79,7 @@ export function initializeCloud(
       const local = url.protocol === 'app:' && url.hostname === '.' && url.pathname === '/index.html'
       if (frame !== event.sender.mainFrame || !(development || local)) throw new CloudError('OPERATION_DENIED')
       const request = parseCloudRequest(method, args)
+      ensureRuntime()
       if (!invoke) return { ok: false, error: failure }
       return { ok: true, data: await invoke(request.method, request.args, event.sender) }
     } catch (error) {

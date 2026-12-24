@@ -674,4 +674,48 @@ describe('Topic Tree In-Place Updates', () => {
     expect(sensors.children![1].id).to.equal('test-connection-id_0_1')
     expect(sensors.children![1].label).to.equal('humidity')
   })
+
+  it('truncates payloads above maxPayloadLength and caps node creation at maxNodes', () => {
+    const tree: TopicTreeNode[] = []
+    const longPayload = 'a'.repeat(120)
+    const first = updateTopicTreeNode(
+      tree,
+      { packet: { ...makePublishPacket('sensors/temp'), payload: Buffer.from(longPayload) }, connectionInfo },
+      { maxPayloadLength: 50, maxNodes: 3 },
+    )
+    expect(first.truncated).to.equal(undefined)
+    const tempNode = tree[0].children![0].children![0]
+    expect(tempNode.message!.payload).to.equal(`${'a'.repeat(50)}… (120 bytes)`)
+
+    // Tree now has 3 nodes (host + sensors + temp): new branch must be truncated.
+    const capped = updateTopicTreeNode(
+      tree,
+      { packet: makePublishPacket('actuators/valve'), connectionInfo },
+      { maxNodes: 3 },
+    )
+    expect(capped.truncated).to.equal(true)
+    expect(tree[0].children).to.have.lengthOf(1)
+    expect(tree[0].messageCount).to.equal(2)
+
+    // Existing paths continue updating normally even when the tree is at maxNodes.
+    const existing = updateTopicTreeNode(
+      tree,
+      { packet: { ...makePublishPacket('sensors/temp'), payload: Buffer.from('26') }, connectionInfo },
+      { maxNodes: 3 },
+    )
+    expect(existing.truncated).to.equal(undefined)
+    expect(tempNode.message!.payload).to.equal('26')
+    expect(tempNode.messageCount).to.equal(2)
+  })
+
+  it('does not create partial intermediate nodes when remaining depth exceeds maxNodes', () => {
+    const tree: TopicTreeNode[] = []
+    updateTopicTreeNode(tree, { packet: makePublishPacket('sensors/temp'), connectionInfo }, { maxNodes: 4 })
+    // Tree now has 3 nodes (host + sensors + temp), leaving room for only 1 more node.
+    const result = updateTopicTreeNode(tree, { packet: makePublishPacket('a/b/c'), connectionInfo }, { maxNodes: 4 })
+    expect(result.truncated).to.equal(true)
+    expect(tree[0].children).to.have.lengthOf(1)
+    expect(tree[0].children![0].label).to.equal('sensors')
+    expect(result.newNodeParentId).to.equal(undefined)
+  })
 })

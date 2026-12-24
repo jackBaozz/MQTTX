@@ -1,3 +1,4 @@
+import fs from 'fs'
 import { Service } from 'typedi'
 import MessageEntity from '@/database/models/MessageEntity'
 import chunk from 'lodash/chunk'
@@ -299,6 +300,21 @@ export default class ConnectionService {
     } catch (error) {
       console.error('Error updating connection:', error)
       return undefined
+    }
+  }
+
+  /**
+   * Reads a JSON backup file in the main process and imports it directly,
+   * avoiding Vue reactive overhead and cross-IPC backup cloning during import.
+   */
+  public async importJsonFile(filePath: string, getImportAllProgress?: (progress: number) => void): Promise<string> {
+    try {
+      const raw = await fs.promises.readFile(filePath, 'utf-8')
+      const parsed = JSON.parse(raw)
+      const records: ConnectionBackupRecord[] = Array.isArray(parsed) ? parsed : [parsed]
+      return await this.import(records, getImportAllProgress)
+    } catch (err) {
+      return err instanceof Error ? err.message : String(err)
     }
   }
 
