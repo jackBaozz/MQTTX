@@ -106,6 +106,7 @@ export default class ResponseInformation extends Vue {
   max-width: 280px;
   margin-left: 12px;
   -webkit-app-region: no-drag;
+  --app-region: no-drag;
 
   > span {
     min-width: 0;

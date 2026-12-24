@@ -101,9 +101,11 @@ export default class Leftbar extends Vue {
   display: flex;
   flex-direction: column;
   -webkit-app-region: drag;
+  --app-region: drag;
   border-right: 1px solid rgba(255, 255, 255, 0.05);
   a {
     -webkit-app-region: no-drag;
+    --app-region: no-drag;
   }
   & > .leftbar-top {
     flex: 1;

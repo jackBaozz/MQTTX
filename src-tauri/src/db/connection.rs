@@ -77,10 +77,26 @@ pub fn will_save_in_tx(conn: &Connection, will: &Value) -> Result<(String, Value
     let user_props_val = prop_val(obj, props, "userProperties");
     let user_props = json_stringify_opt(user_props_val.as_ref());
 
+    // Use INSERT ... ON CONFLICT("id") DO UPDATE instead of INSERT OR REPLACE,
+    // because OR REPLACE deletes the existing WillEntity row and triggers ON DELETE CASCADE
+    // on ConnectionEntity (which either wipes messages/subscriptions or fails on TopicNodeEntity FK).
     conn.execute(
         &format!(
-            "INSERT OR REPLACE INTO \"WillEntity\" ({}) \
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+            "INSERT INTO \"WillEntity\" ({}) \
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13) \
+             ON CONFLICT(\"id\") DO UPDATE SET \
+               \"lastWillTopic\" = excluded.\"lastWillTopic\", \
+               \"lastWillPayload\" = excluded.\"lastWillPayload\", \
+               \"lastWillPayloadType\" = excluded.\"lastWillPayloadType\", \
+               \"lastWillQos\" = excluded.\"lastWillQos\", \
+               \"lastWillRetain\" = excluded.\"lastWillRetain\", \
+               \"willDelayInterval\" = excluded.\"willDelayInterval\", \
+               \"payloadFormatIndicator\" = excluded.\"payloadFormatIndicator\", \
+               \"messageExpiryInterval\" = excluded.\"messageExpiryInterval\", \
+               \"contentType\" = excluded.\"contentType\", \
+               \"responseTopic\" = excluded.\"responseTopic\", \
+               \"correlationData\" = excluded.\"correlationData\", \
+               \"userProperties\" = excluded.\"userProperties\"",
             WILL_COLUMNS
         ),
         params![

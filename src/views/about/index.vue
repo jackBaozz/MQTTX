@@ -223,6 +223,7 @@ export default class About extends Vue {
   // shrinks to its text, so relying on `.titlebar` alone left everything
   // right of the title undraggable.
   -webkit-app-region: drag;
+  --app-region: drag;
 
   .titlebar {
     margin: 0;

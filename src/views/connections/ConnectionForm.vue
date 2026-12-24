@@ -1100,8 +1100,10 @@ export default class ConnectionForm extends Vue {
     min-height: 60px;
     padding: 0 16px;
     -webkit-app-region: drag;
+    --app-region: drag;
     a {
       -webkit-app-region: no-drag;
+      --app-region: no-drag;
     }
     .tail {
       .connect-btn-group {

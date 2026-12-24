@@ -243,11 +243,18 @@ export default class ConnectionInfo extends Vue {
       }
       const { connectionService } = useServices()
       if (this.connection.id) {
-        const res = await connectionService.update(this.connection.id, this.connection)
-        if (res) {
-          this.$emit('handleConnect', this.connection)
-        } else {
-          const msgError = this.$tc('common.editfailed')
+        try {
+          const res = await connectionService.update(this.connection.id, this.connection)
+          if (res) {
+            this.$emit('handleConnect', this.connection)
+          } else {
+            const msgError = this.$tc('common.editfailed')
+            this.$message.error(msgError)
+            this.$log.error(msgError)
+          }
+        } catch (error) {
+          const detail = error instanceof Error ? error.message : String(error)
+          const msgError = `${this.$tc('common.editfailed')}: ${detail}`
           this.$message.error(msgError)
           this.$log.error(msgError)
         }

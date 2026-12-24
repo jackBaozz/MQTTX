@@ -137,6 +137,7 @@ export const getUrl = (record: ConnectionModel): string => {
 
 export const createClient = async (
   record: ConnectionModel,
+  onClientCreated?: (client: TauriMqttClient) => void,
 ): Promise<{ curConnectClient: TauriMqttClient; connectUrl: string }> => {
   const options: IClientOptions = getClientOptions(record)
   const protocol = getMQTTProtocol(record)
@@ -204,7 +205,7 @@ export const createClient = async (
     },
   }
 
-  const curConnectClient = await createTauriMqttClient(connectionId, connectConfig)
+  const curConnectClient = await createTauriMqttClient(connectionId, connectConfig, onClientCreated)
   return { curConnectClient, connectUrl: url }
 }
 

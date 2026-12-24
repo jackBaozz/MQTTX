@@ -149,6 +149,7 @@ export default class Logs extends Vue {
     justify-content: space-between;
     .el-select {
       -webkit-app-region: no-drag;
+      --app-region: no-drag;
     }
   }
   .log-editor {

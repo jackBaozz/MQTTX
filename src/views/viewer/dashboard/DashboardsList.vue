@@ -245,9 +245,11 @@ export default class DashboardsList extends Vue {
     padding-left: 16px;
     border-bottom: 1px solid var(--color-border-default);
     -webkit-app-region: drag;
+    --app-region: drag;
 
     a {
       -webkit-app-region: no-drag;
+      --app-region: no-drag;
     }
 
     // Second-level navigation inside the Viewer tabs, not a page title.

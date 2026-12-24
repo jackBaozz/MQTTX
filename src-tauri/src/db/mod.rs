@@ -1222,4 +1222,151 @@ mod tests {
         assert_eq!(s["currentLang"], "en");
         assert_eq!(s["currentTheme"], "light");
     }
+
+    #[test]
+    fn connection_update_with_will_preserves_relations_and_topic_nodes() {
+        let tdb = TempDb::new();
+        let db = &tdb.db;
+
+        // 1. Connection with TopicNodeEntity referencing both connectionId and messageId (plus child node)
+        let created_with_tree = call(
+            db,
+            "connectionService",
+            "create",
+            vec![sample_conn("c-tree", "FreeMQTT", "cid-tree", None)],
+        );
+        call(
+            db,
+            "subscriptionService",
+            "updateSubscriptions",
+            vec![json!("c-tree"), json!([{ "topic": "testtopic/#", "qos": 0 }])],
+        );
+        call(
+            db,
+            "topicNodeService",
+            "saveTopicNodesWithMessages",
+            vec![
+                json!([
+                    { "id": "c-tree", "label": "broker.emqx.io", "messageCount": 1, "subTopicCount": 1, "connectionInfo": { "id": "c-tree" } },
+                    { "id": "c-tree_0", "label": "testtopic", "messageCount": 1, "subTopicCount": 0, "parentId": "c-tree", "message": { "id": "msg-tree-1", "topic": "testtopic/a", "payload": "hi", "qos": 0, "retain": false, "out": false, "createAt": "2026-01-01 00:00:00:000" } }
+                ]),
+                json!({ "skipMessages": false }),
+            ],
+        );
+
+        let mut full_tree_conn = created_with_tree.clone();
+        full_tree_conn["name"] = json!("FreeMQTT-Updated");
+        full_tree_conn["will"]["lastWillTopic"] = json!("status/free");
+        let updated_tree_conn = call(
+            db,
+            "connectionService",
+            "update",
+            vec![json!("c-tree"), full_tree_conn],
+        );
+        assert_eq!(updated_tree_conn["name"], "FreeMQTT-Updated");
+        assert_eq!(updated_tree_conn["will"]["lastWillTopic"], "status/free");
+        assert_eq!(
+            call(db, "subscriptionService", "getSubscriptions", vec![json!("c-tree")])
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            db.count_messages_by_connections(&["c-tree".to_string()]).unwrap(),
+            1
+        );
+        assert_eq!(
+            call(db, "topicNodeService", "getTree", vec![])[0]["children"][0]["label"],
+            "testtopic"
+        );
+
+        // 2. Connection without TopicNodeEntity: updating full record including will must NOT cascade-delete messages/subs
+        let created_plain = call(
+            db,
+            "connectionService",
+            "create",
+            vec![sample_conn("c-plain", "PlainMQTT", "cid-plain", None)],
+        );
+        call(
+            db,
+            "subscriptionService",
+            "updateSubscriptions",
+            vec![json!("c-plain"), json!([{ "topic": "a/b", "qos": 1 }])],
+        );
+        call(
+            db,
+            "messageService",
+            "pushMsgsToConnection",
+            vec![
+                json!({ "id": "msg-plain-1", "topic": "a/b", "payload": "1", "qos": 0, "retain": false, "out": false, "createAt": "2026-01-01 00:00:01:000" }),
+                json!("c-plain"),
+            ],
+        );
+        let mut full_plain = created_plain.clone();
+        full_plain["will"]["lastWillPayload"] = json!("bye-2");
+        let updated_plain = call(
+            db,
+            "connectionService",
+            "update",
+            vec![json!("c-plain"), full_plain],
+        );
+        assert_eq!(updated_plain["will"]["lastWillPayload"], "bye-2");
+        assert_eq!(
+            call(db, "subscriptionService", "getSubscriptions", vec![json!("c-plain")])
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            db.count_messages_by_connections(&["c-plain".to_string()]).unwrap(),
+            1
+        );
+
+        // 3. Re-saving parent TopicNodeEntity must succeed without FK failure and preserve child node
+        call(
+            db,
+            "topicNodeService",
+            "saveTopicNodesWithMessages",
+            vec![
+                json!([
+                    {
+                        "id": "c-tree",
+                        "label": "broker.emqx.io",
+                        "messageCount": 2,
+                        "subTopicCount": 1,
+                        "connectionInfo": { "id": "c-tree" }
+                    }
+                ]),
+                json!({ "skipMessages": true }),
+            ],
+        );
+        let tree_after = call(db, "topicNodeService", "getTree", vec![]);
+        assert_eq!(tree_after[0]["messageCount"], 2);
+        assert_eq!(tree_after[0]["children"][0]["id"], "c-tree_0");
+
+        // 4. Re-saving existing DashboardEntity must preserve its WidgetEntity rows
+        call(
+            db,
+            "dashboardService",
+            "create",
+            vec![json!({ "id": "d-keep", "name": "Ops v1" })],
+        );
+        call(
+            db,
+            "widgetService",
+            "create",
+            vec![json!({ "id": "w-keep", "dashboardId": "d-keep", "x": 0, "y": 0, "w": 4, "h": 2, "type": "bigNumber" })],
+        );
+        let dash_after = call(
+            db,
+            "dashboardService",
+            "create",
+            vec![json!({ "id": "d-keep", "name": "Ops v2" })],
+        );
+        assert_eq!(dash_after["name"], "Ops v2");
+        assert_eq!(dash_after["widgets"].as_array().unwrap().len(), 1);
+        assert_eq!(dash_after["widgets"][0]["id"], "w-keep");
+    }
 }

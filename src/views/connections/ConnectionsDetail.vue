@@ -798,33 +798,34 @@ export default class ConnectionsDetail extends Vue {
       return false
     }
     this.connectLoading = true
+    let createdClient: ConnectionMqttClient | undefined
     // new client
     try {
       const { id, name, host, protocol, port, path, clientId, mqttVersion } = this.record
-      const { curConnectClient } = await createClient(this.record)
-      this.client = curConnectClient
-      if (id) {
-        for (const event of ['connect', 'close', 'offline', 'reconnect'] as const) {
-          curConnectClient.on(event, () => {
-            if (this.activeConnection[id]?.client !== curConnectClient) return
-            this.changeActiveConnection({ id, client: curConnectClient, connected: event === 'connect' })
-          })
+      const { curConnectClient } = await createClient(this.record, (client) => {
+        createdClient = client
+        this.client = client
+        if (id) {
+          for (const event of ['connect', 'close', 'offline', 'reconnect'] as const) {
+            client.on(event, () => {
+              if (this.activeConnection[id]?.client !== client) return
+              this.changeActiveConnection({ id, client, connected: event === 'connect' })
+            })
+          }
+          this.$log.info(`Assigned ID ${id} to MQTTX client`)
+          client.on('connect', (conBack) => this.onConnect(conBack, { id, client, mqttVersion }))
+          client.on('error', this.onError)
+          client.on('reconnect', this.onReConnect)
+          client.on('disconnect', this.onDisconnect)
+          client.on('offline', this.onOffline)
+          this.onMessageArrived(client, id)
+          // Debug MQTT Packet Log
+          client.on('packetsend', (packet) => this.onPacketSent(packet, name))
+          client.on('packetreceive', (packet) =>
+            this.onPacketReceived(packet, { host, name, clientId, id, protocol, port, path }),
+          )
         }
-        this.$log.info(`Assigned ID ${id} to MQTTX client`)
-        curConnectClient.on('connect', (conBack) =>
-          this.onConnect(conBack, { id, client: curConnectClient, mqttVersion }),
-        )
-        curConnectClient.on('error', this.onError)
-        curConnectClient.on('reconnect', this.onReConnect)
-        curConnectClient.on('disconnect', this.onDisconnect)
-        curConnectClient.on('offline', this.onOffline)
-        this.onMessageArrived(curConnectClient, id)
-        // Debug MQTT Packet Log
-        curConnectClient.on('packetsend', (packet) => this.onPacketSent(packet, name))
-        curConnectClient.on('packetreceive', (packet) =>
-          this.onPacketReceived(packet, { host, name, clientId, id, protocol, port, path }),
-        )
-      }
+      })
 
       const protocolLogMap: ProtocolMap = {
         mqtt: 'MQTT/TCP connection',
@@ -836,6 +837,10 @@ export default class ConnectionsDetail extends Vue {
       this.$log.info(`Client ${name} connected using ${protocolLogMap[curOptionsProtocol]} at ${host}:${port}`)
     } catch (error) {
       const err = error as Error
+      createdClient?.removeAllListeners()
+      if (createdClient && this.client === createdClient) {
+        this.client = { connected: false, options: {} }
+      }
       this.connectLoading = false
       this.$notify({
         title: err.toString(),
@@ -2752,8 +2757,10 @@ export default class ConnectionsDetail extends Vue {
         padding: 0 16px;
         border-bottom: 0px;
         -webkit-app-region: drag;
+        --app-region: drag;
         a {
           -webkit-app-region: no-drag;
+          --app-region: no-drag;
         }
       }
       .connection-head {

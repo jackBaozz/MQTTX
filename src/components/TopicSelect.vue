@@ -75,5 +75,6 @@ export default class TopicSelect extends Vue {
 <style lang="scss">
 .topic-select {
   -webkit-app-region: no-drag;
+  --app-region: no-drag;
 }
 </style>

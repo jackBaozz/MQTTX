@@ -199,11 +199,19 @@ fn save_topic_node_row(
         _ => None,
     };
 
-    // Preserve existing parentId / connectionId / messageId if omitted on incremental update.
+    // Use INSERT ... ON CONFLICT("id") DO UPDATE instead of INSERT OR REPLACE so updating
+    // a parent TopicNodeEntity does not fail or cascade on child/closure FK references.
     conn.execute(
-        "INSERT OR REPLACE INTO \"TopicNodeEntity\" \
+        "INSERT INTO \"TopicNodeEntity\" \
          (\"id\", \"label\", \"messageCount\", \"subTopicCount\", \"connectionId\", \"parentId\", \"messageId\") \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) \
+         ON CONFLICT(\"id\") DO UPDATE SET \
+           \"label\" = excluded.\"label\", \
+           \"messageCount\" = excluded.\"messageCount\", \
+           \"subTopicCount\" = excluded.\"subTopicCount\", \
+           \"connectionId\" = excluded.\"connectionId\", \
+           \"parentId\" = excluded.\"parentId\", \
+           \"messageId\" = excluded.\"messageId\"",
         params![id, label, message_count, sub_topic_count, conn_id, parent_id, msg_id],
     )
     .map_err(|err| format!("Failed to save topic node '{}': {}", id, err))?;
@@ -538,10 +546,18 @@ pub fn dashboard_create(conn: &Connection, data: &Value) -> Result<Value, String
     let global_settings = json_stringify_opt(obj.get("globalSettings"));
     let now = now_sqlite_date();
 
+    // Use INSERT ... ON CONFLICT("id") DO UPDATE instead of INSERT OR REPLACE so
+    // saving an existing DashboardEntity does not cascade-delete its WidgetEntity rows.
     conn.execute(
-        "INSERT OR REPLACE INTO \"DashboardEntity\" \
+        "INSERT INTO \"DashboardEntity\" \
          (\"id\", \"name\", \"description\", \"orderId\", \"globalSettings\", \"createAt\", \"updateAt\") \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) \
+         ON CONFLICT(\"id\") DO UPDATE SET \
+           \"name\" = excluded.\"name\", \
+           \"description\" = excluded.\"description\", \
+           \"orderId\" = excluded.\"orderId\", \
+           \"globalSettings\" = excluded.\"globalSettings\", \
+           \"updateAt\" = excluded.\"updateAt\"",
         params![id, name, description, order_id, global_settings, now, now],
     )
     .map_err(|err| format!("Failed to create dashboard: {}", err))?;

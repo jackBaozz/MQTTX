@@ -633,6 +633,7 @@ export default class WidgetConfig extends Vue {
 
   .topbar {
     -webkit-app-region: drag;
+    --app-region: drag;
     position: sticky;
     top: 0;
     z-index: 1000;
@@ -650,6 +651,7 @@ export default class WidgetConfig extends Vue {
 
     a {
       -webkit-app-region: no-drag;
+      --app-region: no-drag;
     }
 
     .topbar-center h2 {

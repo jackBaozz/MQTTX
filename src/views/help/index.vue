@@ -370,10 +370,12 @@ export default class Help extends Vue {
   // The header is a flex row, so the h1 alone only covered the title text.
   // Drag the whole strip and keep the link clickable.
   -webkit-app-region: drag;
+  --app-region: drag;
 
   .ebook-link-wrap,
   .ebook-link {
     -webkit-app-region: no-drag;
+    --app-region: no-drag;
   }
 
   .ebook-link {

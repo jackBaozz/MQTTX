@@ -16,21 +16,7 @@ A version generator script that updates version information before builds.
 - After changing the version in package.json
 - This script is automatically run during the build process
 
-### 2. patch-mcp-sdk.js
-
-Fixes Node.js module import compatibility issues in the MCP SDK for Electron environments.
-
-**Problem**: Modern Node.js modules use the 'node:' prefix for built-in modules (e.g., 'node:fs'), but Electron and older Node.js versions don't fully support this syntax, leading to errors like "Cannot find module 'node:fs'".
-
-**Solution**: This script removes all 'node:' prefixes from import statements and require() calls in the MCP SDK files. It also patches the pkce-challenge module which has modern syntax issues.
-
-**What it modifies**:
-
-- Removes 'node:' prefixes from import statements in MCP SDK files
-- Converts require('node:module') to require('module')
-- Replaces the pkce-challenge module implementation with a compatible version
-
-### 3. patch-monaco-clipboard.js
+### 2. patch-monaco-clipboard.js
 
 Fixes clipboard functionality in Monaco Editor when running in Electron.
 
@@ -45,11 +31,13 @@ Fixes clipboard functionality in Monaco Editor when running in Electron.
 - Changes the condition `if (!result && platform.isWeb)` to `if (!result)` in Monaco's clipboard implementation
 - Adds comments explaining the patch for future reference
 
-### prepare-keyring.js
+### 3. patch-typeorm-uml.js
 
-An electron-builder `beforePack` hook that installs the keyring binaries for the supported desktop targets using the existing `yarn.lock`. Its isolated Yarn install ignores CPU/OS restrictions and skips lifecycle scripts, without changing the project's manifest or lockfile. All binaries are prepared before dependency collection is cached; platform file filters include only the target binary in each package.
+Fixes an issue in `typeorm-uml` where `relationMetadata` can be undefined when running `yarn db:diagram`.
 
-Run `yarn test:build` to check dependency preparation and file collection for macOS x64/ARM64, Windows x64/ia32, and Linux x64/ARM64. The tests use local package fixtures and require no registry downloads.
+### 4. check-commit-message.js
+
+Validates commit messages against the repository commit conventions (used by Husky `commit-msg` hook and PR policy CI).
 
 ## How to Use
 
@@ -66,13 +54,13 @@ node scripts/gen-version.js
 # Run Monaco Editor clipboard patch
 node scripts/patch-monaco-clipboard.js
 
-# Run MCP SDK patch
-node scripts/patch-mcp-sdk.js
+# Run typeorm-uml patch
+node scripts/patch-typeorm-uml.js
 ```
 
 ## When to Run Patches
 
 - After installing or updating dependencies
-- If you encounter clipboard issues in Monaco Editor within Electron
-- If you encounter import errors with the MCP SDK
+- If you encounter clipboard issues in Monaco Editor
+- If `yarn db:diagram` fails with a `relationMetadata` error
 - If you see version information missing in the application

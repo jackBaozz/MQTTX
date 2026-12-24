@@ -958,8 +958,10 @@ export default class ConnectionsList extends Vue {
     min-height: 10px;
     height: 59px;
     -webkit-app-region: drag;
+    --app-region: drag;
     a {
       -webkit-app-region: no-drag;
+      --app-region: no-drag;
     }
     .new-dropdown {
       &.is-new-window {

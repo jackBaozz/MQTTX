@@ -402,7 +402,27 @@ fn insert_message_chunk(
     }
     const COLS_PER_ROW: usize = 17;
     let chunk_size = (SQLITE_MAX_PARAMETERS / COLS_PER_ROW).max(1);
-    let verb = if replace { "INSERT OR REPLACE" } else { "INSERT" };
+    let on_conflict = if replace {
+        " ON CONFLICT(\"id\") DO UPDATE SET \
+           \"createAt\" = excluded.\"createAt\", \
+           \"out\" = excluded.\"out\", \
+           \"payload\" = excluded.\"payload\", \
+           \"qos\" = excluded.\"qos\", \
+           \"retain\" = excluded.\"retain\", \
+           \"topic\" = excluded.\"topic\", \
+           \"connection_id\" = excluded.\"connection_id\", \
+           \"payloadFormatIndicator\" = excluded.\"payloadFormatIndicator\", \
+           \"messageExpiryInterval\" = excluded.\"messageExpiryInterval\", \
+           \"topicAlias\" = excluded.\"topicAlias\", \
+           \"responseTopic\" = excluded.\"responseTopic\", \
+           \"correlationData\" = excluded.\"correlationData\", \
+           \"userProperties\" = excluded.\"userProperties\", \
+           \"subscriptionIdentifier\" = excluded.\"subscriptionIdentifier\", \
+           \"contentType\" = excluded.\"contentType\", \
+           \"meta\" = excluded.\"meta\""
+    } else {
+        ""
+    };
 
     for chunk in rows.chunks(chunk_size) {
         let placeholders = std::iter::repeat("(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
@@ -410,8 +430,8 @@ fn insert_message_chunk(
             .collect::<Vec<_>>()
             .join(", ");
         let sql = format!(
-            "{} INTO \"MessageEntity\" ({}) VALUES {}",
-            verb, MESSAGE_COLUMNS, placeholders
+            "INSERT INTO \"MessageEntity\" ({}) VALUES {}{}",
+            MESSAGE_COLUMNS, placeholders, on_conflict
         );
         let mut binds: Vec<SqlValue> = Vec::with_capacity(chunk.len() * COLS_PER_ROW);
         for r in chunk {

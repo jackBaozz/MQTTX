@@ -360,8 +360,15 @@ export class TauriMqttClient {
     this.closeEmittedAfterEnd = false
     this.disconnecting = false
     activeClients.set(this.connectionId, this)
-    await ensureSharedListeners()
-    await invoke<void>('mqtt_connect', { connectionId: this.connectionId, config })
+    try {
+      await ensureSharedListeners()
+      await invoke<void>('mqtt_connect', { connectionId: this.connectionId, config })
+    } catch (error) {
+      if (activeClients.get(this.connectionId) === this) {
+        activeClients.delete(this.connectionId)
+      }
+      throw error
+    }
   }
 
   public publish(
@@ -503,8 +510,10 @@ export class TauriMqttClient {
 export const createTauriMqttClient = async (
   connectionId: string,
   config: TauriMqttConnectConfig,
+  onClientCreated?: (client: TauriMqttClient) => void,
 ): Promise<TauriMqttClient> => {
   const client = new TauriMqttClient(connectionId, config.options ?? (config as TauriMqttClientOptions))
+  onClientCreated?.(client)
   await client.connect(config)
   return client
 }

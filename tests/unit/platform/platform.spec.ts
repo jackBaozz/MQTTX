@@ -4,6 +4,7 @@ import { initPlatformStore, platformStore } from '@/platform/store'
 import { openFileDialog, saveFileDialog } from '@/platform/dialog'
 import { createTauriMqttClient, TauriMqttClient } from '@/platform/mqtt'
 import type { TauriEvent, TauriGlobal } from '@/platform/tauri'
+import { initWindowDrag, isWindowDragTarget } from '@/platform/windowDrag'
 import { gunzipIfCompressed } from '@/utils/gzip'
 import sandbox from '@/utils/sandbox'
 
@@ -291,6 +292,75 @@ describe('platform bridge', () => {
       })
       expect(receivedB).to.have.length(0)
     })
+
+    it('attaches listeners via onClientCreated before mqtt_connect executes and cleans up on reject', async () => {
+      const mock = createMockTauri()
+      globalAny.window = { __TAURI__: mock.tauri }
+
+      let connectEvents = 0
+      let errorEvents = 0
+      mock.setInvokeHandler((cmd) => {
+        if (cmd === 'mqtt_connect') {
+          mock.emit('mqtt:connect', { connectionId: 'conn-race', connack: { sessionPresent: false } })
+          mock.emit('mqtt:error', { connectionId: 'conn-race', message: 'fast failure' })
+        }
+        return undefined
+      })
+
+      const client = await createTauriMqttClient(
+        'conn-race',
+        {
+          url: 'mqtt://localhost:1883',
+          options: { protocolVersion: 5, reconnectPeriod: 0 },
+        },
+        (created) => {
+          created.on('connect', () => {
+            connectEvents += 1
+          })
+          created.on('error', () => {
+            errorEvents += 1
+          })
+        },
+      )
+      expect(connectEvents).to.equal(1)
+      expect(errorEvents).to.equal(1)
+      await client.forceClose()
+
+      let rejectedClientEvents = 0
+      mock.setInvokeHandler((cmd) => {
+        if (cmd === 'mqtt_connect') {
+          return Promise.reject(new Error('connect rejected'))
+        }
+        return undefined
+      })
+
+      let caught: Error | undefined
+      try {
+        await createTauriMqttClient(
+          'conn-reject',
+          {
+            url: 'mqtt://localhost:1883',
+            options: { protocolVersion: 5, reconnectPeriod: 0 },
+          },
+          (created) => {
+            created.on('message', () => {
+              rejectedClientEvents += 1
+            })
+          },
+        )
+      } catch (err) {
+        caught = err as Error
+      }
+
+      expect(caught?.message).to.equal('connect rejected')
+      // Active client routing entry must be removed after a rejected connect.
+      mock.emit('mqtt:message', {
+        connectionId: 'conn-reject',
+        topic: 'sensors/temp',
+        payloadBase64: Buffer.from('should-not-deliver', 'utf8').toString('base64'),
+      })
+      expect(rejectedClientEvents).to.equal(0)
+    })
   })
 
   describe('dialog wrappers', () => {
@@ -324,6 +394,139 @@ describe('platform bridge', () => {
 
       expect(await openFileDialog()).to.equal(null)
       expect(await saveFileDialog()).to.equal(null)
+    })
+  })
+
+  describe('windowDrag', () => {
+    // jsdom 13 does not parse or inherit CSS custom properties, so stub
+    // getComputedStyle with inheritance for `--app-region` matching WKWebView.
+    const installAppRegionComputedStyle = (regions: WeakMap<Element, string>) => {
+      const original = window.getComputedStyle
+      window.getComputedStyle = ((el: Element) => {
+        const resolve = (prop: string): string => {
+          if (prop !== '--app-region') return ''
+          let cur: Element | null = el
+          while (cur) {
+            const val = regions.get(cur)
+            if (val !== undefined) return val
+            cur = cur.parentElement
+          }
+          return ''
+        }
+        return { getPropertyValue: resolve } as CSSStyleDeclaration
+      }) as typeof window.getComputedStyle
+      return () => {
+        window.getComputedStyle = original
+      }
+    }
+
+    it('matches inherited --app-region drag while excluding no-drag and interactive controls', () => {
+      const regions = new WeakMap<Element, string>()
+      const restore = installAppRegionComputedStyle(regions)
+
+      const container = document.createElement('div')
+      regions.set(container, 'drag')
+
+      const title = document.createElement('h1')
+      const link = document.createElement('a')
+      const button = document.createElement('button')
+      const dropdown = document.createElement('div')
+      dropdown.className = 'el-dropdown'
+      const dropdownIcon = document.createElement('i')
+      dropdown.appendChild(dropdownIcon)
+      const noDrag = document.createElement('div')
+      regions.set(noDrag, 'no-drag')
+      const plain = document.createElement('div')
+
+      container.appendChild(title)
+      container.appendChild(link)
+      container.appendChild(button)
+      container.appendChild(dropdown)
+      container.appendChild(noDrag)
+      document.body.appendChild(container)
+      document.body.appendChild(plain)
+
+      try {
+        expect(isWindowDragTarget(container)).to.equal(true)
+        expect(isWindowDragTarget(title)).to.equal(true)
+        expect(isWindowDragTarget(noDrag)).to.equal(false)
+        expect(isWindowDragTarget(plain)).to.equal(false)
+        expect(isWindowDragTarget(link)).to.equal(false)
+        expect(isWindowDragTarget(button)).to.equal(false)
+        expect(isWindowDragTarget(dropdownIcon)).to.equal(false)
+      } finally {
+        restore()
+        container.remove()
+        plain.remove()
+      }
+    })
+
+    it('starts dragging on left click and toggles maximize on double click with macOS move guard', () => {
+      const mock = createMockTauri()
+      let startDraggingCalls = 0
+      mock.tauri.window = {
+        getCurrentWindow: () => ({
+          startDragging: async () => {
+            startDraggingCalls += 1
+          },
+        }),
+      }
+      const regions = new WeakMap<Element, string>()
+      const restore = installAppRegionComputedStyle(regions)
+      const win = globalAny.window as { __TAURI__?: TauriGlobal }
+      const prevTauri = win.__TAURI__
+      win.__TAURI__ = mock.tauri
+
+      const dragArea = document.createElement('div')
+      regions.set(dragArea, 'drag')
+      document.body.appendChild(dragArea)
+
+      const cleanupMac = initWindowDrag({ isMacOS: true, doc: document })
+      try {
+        // Right click must be ignored
+        dragArea.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 2, detail: 1 }))
+        expect(startDraggingCalls).to.equal(0)
+
+        // Left single click starts dragging
+        const single = new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, detail: 1 })
+        dragArea.dispatchEvent(single)
+        expect(startDraggingCalls).to.equal(1)
+        expect(single.defaultPrevented).to.equal(true)
+
+        // macOS double click maximizes on mouseup only when cursor did not move
+        dragArea.dispatchEvent(
+          new MouseEvent('mousedown', { bubbles: true, button: 0, detail: 2, clientX: 20, clientY: 10 }),
+        )
+        dragArea.dispatchEvent(
+          new MouseEvent('mouseup', { bubbles: true, button: 0, detail: 2, clientX: 25, clientY: 10 }),
+        )
+        expect(mock.invoked.filter((e) => e.cmd === 'plugin:window|internal_toggle_maximize')).to.have.length(0)
+
+        dragArea.dispatchEvent(
+          new MouseEvent('mousedown', { bubbles: true, button: 0, detail: 2, clientX: 20, clientY: 10 }),
+        )
+        dragArea.dispatchEvent(
+          new MouseEvent('mouseup', { bubbles: true, button: 0, detail: 2, clientX: 20, clientY: 10 }),
+        )
+        expect(mock.invoked.filter((e) => e.cmd === 'plugin:window|internal_toggle_maximize')).to.have.length(1)
+      } finally {
+        cleanupMac()
+      }
+
+      const cleanupOther = initWindowDrag({ isMacOS: false, doc: document })
+      try {
+        dragArea.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, detail: 2 }))
+        expect(mock.invoked.filter((e) => e.cmd === 'plugin:window|internal_toggle_maximize')).to.have.length(2)
+      } finally {
+        cleanupOther()
+        restore()
+        dragArea.remove()
+        if (prevTauri === undefined) {
+          delete win.__TAURI__
+        } else {
+          win.__TAURI__ = prevTauri
+        }
+      }
     })
   })
 })

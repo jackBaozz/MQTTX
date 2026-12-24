@@ -10,6 +10,7 @@ import { appGetBootstrap, dbReady } from './platform/ipc'
 import { PlatformLogPlugin, platformLogger } from './platform/logger'
 import { initPlatformStore } from './platform/store'
 import { isTauri } from './platform/tauri'
+import { initWindowDrag } from './platform/windowDrag'
 import { setBootstrapSnapshot } from './utils/bootstrap'
 import Lang from './lang'
 import element from './utils/element'
@@ -21,6 +22,7 @@ const bootstrapApp = async (): Promise<void> => {
     const snapshot = await appGetBootstrap()
     const sharedData = snapshot?.sharedData && typeof snapshot.sharedData === 'object' ? { ...snapshot.sharedData } : {}
     setBootstrapSnapshot({ ...snapshot, sharedData })
+    initWindowDrag()
     await initPlatformStore(snapshot.store)
     try {
       await dbReady()

@@ -16,6 +16,8 @@ export interface TauriWindowHandle {
   maximize?: () => Promise<void>
   unmaximize?: () => Promise<void>
   isMaximized?: () => Promise<boolean>
+  toggleMaximize?: () => Promise<void>
+  startDragging?: () => Promise<void>
   outerPosition?: () => Promise<{ x: number; y: number }>
   outerSize?: () => Promise<{ width: number; height: number }>
 }

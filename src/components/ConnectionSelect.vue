@@ -78,5 +78,6 @@ export default class ConnectionSelect extends Vue {
 <style lang="scss">
 .connection-select {
   -webkit-app-region: no-drag;
+  --app-region: no-drag;
 }
 </style>
