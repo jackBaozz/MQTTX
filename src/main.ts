@@ -22,13 +22,6 @@ ipcRenderer.invoke('db-ready').then(async () => {
   const router = require('./router').default
   const App = require('./App.vue').default
   const VueLog4js = require('./plugins/logPlugin').default
-  // One-off: model ids that used the retired `-thinking` suffix become a reasoning level, and both
-  // values are written back before the UI reads them (see src/utils/ai/reasoning.ts)
-  try {
-    await store.dispatch('MIGRATE_LEGACY_AGENT_REASONING')
-  } catch (error) {
-    console.warn('[Agent] Legacy reasoning migration failed:', error)
-  }
 
   const LOG_DIR = getOrCreateLogDir()
   const LOG_PATH = path.join(LOG_DIR, 'log')

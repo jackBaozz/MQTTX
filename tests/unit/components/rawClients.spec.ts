@@ -14,7 +14,6 @@ import { createConnectionTools } from '@/utils/ai/agent/tools/connections'
 import { isConnectionConnected } from '@/utils/ai/agent/mentions'
 import { connectionBridge } from '@/utils/ai/agent/connectionBridge'
 import AgentPanel from '@/components/agent/AgentPanel.vue'
-import Script from '@/views/script/index.vue'
 
 const client = () => Object.assign(new EventEmitter(), { connected: false, socket: { bytes: 0 } })
 
@@ -283,27 +282,5 @@ describe('pending and established client lifecycle', () => {
       panelVm.$destroy()
       connectionBridge.unregister(view)
     }
-  })
-
-  it('ignores toggleAgent and askAgent safely before the async AgentPanel mounts', () => {
-    const scriptMethods = (Script as any).options.methods
-    const parent = { $refs: {}, $parent: null }
-    const detailContext = {
-      $parent: parent,
-      record: { id: 'a', name: 'Test' },
-      getAncestorRef: options.methods.getAncestorRef,
-      toggleAgent: options.methods.toggleAgent,
-      activateAgentPanel: options.methods.activateAgentPanel,
-      askAgent: options.methods.askAgent,
-    }
-    const scriptContext = {
-      $parent: parent,
-      getAncestorRef: scriptMethods.getAncestorRef,
-      toggleAgent: scriptMethods.toggleAgent,
-      activateAgentPanel: scriptMethods.activateAgentPanel,
-    }
-    expect(detailContext.toggleAgent()).to.equal(null)
-    expect(() => detailContext.askAgent('help')).not.to.throw()
-    expect(scriptContext.toggleAgent()).to.equal(null)
   })
 })

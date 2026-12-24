@@ -10,8 +10,12 @@ export const applyThemeChange = (theme: string): void => {
   ipcRenderer.send('setting', 'theme', theme)
 }
 
-export const applyLangChange = (lang: string): void => {
-  ipcRenderer.send('setting', 'lang', lang)
+export const applyLangChange = (lang: string, preference?: string): void => {
+  if (preference !== undefined) {
+    ipcRenderer.send('setting', 'lang', lang, preference)
+  } else {
+    ipcRenderer.send('setting', 'lang', lang)
+  }
 }
 
 /** Theme to use when "follow the operating system theme" is switched on */

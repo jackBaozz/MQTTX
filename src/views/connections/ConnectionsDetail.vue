@@ -72,18 +72,6 @@
             <ResponseInformation :key="curConnectionId" :response-information="responseInformation" />
           </div>
           <div class="connection-tail">
-            <el-tooltip
-              v-if="enableAgent"
-              placement="bottom"
-              :effect="theme !== 'light' ? 'light' : 'dark'"
-              :open-delay="500"
-              content="MQTTX Agent"
-            >
-              <a href="javascript:;" class="agent-btn" @click="toggleAgent">
-                <agent-icon />
-                <span>MQTTX Agent</span>
-              </a>
-            </el-tooltip>
             <transition name="el-fade-in">
               <template v-if="!showClientInfo && clientConnected">
                 <el-tooltip
@@ -442,8 +430,6 @@ import TimedMessage from '@/components/TimedMessage.vue'
 import UseScript from '@/components/UseScript.vue'
 import MsgTypeTabs from '@/components/MsgTypeTabs.vue'
 import MsgTip from '@/components/MsgTip.vue'
-import type AgentPanel from '@/components/agent/AgentPanel.vue'
-import AgentIcon from '@/components/agent/AgentIcon.vue'
 
 import sandbox from '@/utils/sandbox'
 import { hasMessagePayloadID, hasMessageHeaderID, compareMessageOrder } from '@/utils/historyRecordUtils'
@@ -503,7 +489,6 @@ type CommandType =
 
 @Component({
   components: {
-    AgentIcon,
     ConnectionInfo,
     ResponseInformation,
     MsgPublish,
@@ -539,7 +524,6 @@ export default class ConnectionsDetail extends Vue {
   @Getter('currentTheme') private theme!: Theme
   @Getter('showClientInfo') private clientInfoVisibles!: { [id: string]: boolean }
   @Getter('currentScript') private scriptOption!: ScriptState | null
-  @Getter('enableAgent') private enableAgent!: boolean
   @Getter('showConnectionList') private showConnectionList!: boolean
   @Getter('maxPayloadDisplaySize') private maxPayloadDisplaySize!: number
   @Getter('lowGraphicsMode') private lowGraphicsMode!: boolean
@@ -2590,86 +2574,18 @@ export default class ConnectionsDetail extends Vue {
     })
   }
 
-  /** Use a separate prompt when the local notification contains private diagnostic details. */
+  /** Shows a connection error or warning notification. */
   private notifyMsgWithAgent(
     msgTitle: string,
     options: { prompt?: string; callback?: () => void; type?: 'error' | 'warning' } = {},
   ) {
-    const { prompt = msgTitle, callback, type = 'error' } = options
-    const askAgentButton = `
-      <button id="notify-agent-button">Ask Agent</button>
-    `
-    const message = this.enableAgent ? askAgentButton : ''
-    const notify = this.$notify({
+    this.$notify({
       title: msgTitle,
-      dangerouslyUseHTMLString: true,
-      message,
-      type,
+      message: '',
+      type: options.type ?? 'error',
       duration: 4000,
       offset: 30,
     })
-
-    this.$nextTick(() => {
-      const button = document.getElementById('notify-agent-button')
-      if (button) {
-        button.addEventListener('click', () => {
-          this.askAgent(`${this.$tc('agent.promptError')}\n\`\`\`${prompt}\`\`\``)
-          notify.close()
-          callback?.()
-        })
-      }
-    })
-  }
-
-  /**
-   * Asks Agent a question about this connection and shows the Agent panel. The connection is
-   * mentioned, so the Agent reads it with get_connection.
-   * @param askMsg The question to ask Agent.
-   */
-  private askAgent(askMsg: string) {
-    const agentRef = this.toggleAgent()
-    if (!agentRef) return
-    agentRef.sendMessage({
-      content: askMsg,
-      attachments: [],
-      connections: this.record.id ? [{ id: this.record.id, name: this.record.name }] : [],
-    })
-  }
-
-  private getAncestorRef(refName: string) {
-    let parent = this.$parent
-    while (parent) {
-      if (parent.$refs[refName]) {
-        return parent.$refs[refName]
-      }
-      parent = parent.$parent
-    }
-    return null
-  }
-
-  private toggleAgent() {
-    // Mount-on-demand: activating Home's flag first, then opening next tick,
-    // works even when the panel has never been mounted this session.
-    this.activateAgentPanel()
-    const agentRef = this.getAncestorRef('agent') as AgentPanel | null
-    if (!agentRef) return null
-    agentRef.open('float')
-    return agentRef
-  }
-
-  /**
-   * Home lazily mounts the AgentPanel (chunk + DB queries only load when the
-   * user actually opens the Agent), so toggle entries must opt in first.
-   */
-  private activateAgentPanel() {
-    let parent: Vue | null = this.$parent
-    while (parent) {
-      if (typeof (parent as any).agentActivated === 'boolean') {
-        ;(parent as any).agentActivated = true
-        return
-      }
-      parent = parent.$parent
-    }
   }
 
   private handleConnectionSelect(connectionId: string) {
@@ -2902,30 +2818,9 @@ export default class ConnectionsDetail extends Vue {
         }
         .edit-btn,
         .connect-btn,
-        .agent-btn,
         .new-window-btn,
         .clear-history-btn {
           margin-right: 16px;
-        }
-        .agent-btn {
-          display: inline-flex;
-          align-items: center;
-          gap: 5px;
-          // Same height as the connection select on the left
-          height: 28px;
-          padding: 0 12px;
-          border-radius: 999px;
-          border: 1px solid var(--color-border-default);
-          background: var(--color-bg-normal);
-          color: var(--color-text-title);
-          font-size: 13px;
-          svg {
-            color: var(--color-main-green);
-          }
-          &:hover {
-            border-color: var(--color-main-green);
-            color: var(--color-main-green);
-          }
         }
         .edit-btn {
           &.disabled {

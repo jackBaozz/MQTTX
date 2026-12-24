@@ -23,6 +23,14 @@ export default {
     hu: 'Nyelv',
     ko: '언어',
   },
+  followSystem: {
+    zh: '跟随系统',
+    en: 'Follow System',
+    tr: 'Sistemi takip et',
+    ja: 'システムに従う',
+    hu: 'Rendszer követése',
+    ko: '시스템 설정 따르기',
+  },
   automatically: {
     zh: '自动检查更新',
     en: 'Auto check update',

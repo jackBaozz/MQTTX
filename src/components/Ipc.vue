@@ -12,7 +12,7 @@ export default class Ipc extends Vue {
     ipcRenderer.on('setting', (event: any, ...args: any[]) => {
       const eventType: any = args[0]
       const value: any = args[1]
-      this.handleIcpEvents(eventType, value)
+      this.handleIcpEvents(eventType, value, args[2])
     })
     ipcRenderer.on('preferences', () => {
       this.$router.push({ path: '/settings' })
@@ -39,13 +39,14 @@ export default class Ipc extends Vue {
     ipcRenderer.removeAllListeners('newConnections')
   }
 
-  private handleIcpEvents(event: string, value: any): void {
+  private handleIcpEvents(event: string, value: any, extra?: any): void {
     switch (event) {
       case 'theme':
         this.$emit('setTheme', value)
         break
       case 'lang':
         this.$emit('setLang', value)
+        if (extra !== undefined) this.$emit('setLangPreference', extra)
         break
       case 'lowGraphics':
         // Broadcast from main after another window changed the preference.

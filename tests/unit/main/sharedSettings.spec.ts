@@ -268,4 +268,69 @@ describe('shared settings across renderer lifetimes', () => {
     expect(mainGlobal.lowGraphicsMode).to.equal(true)
     expect(mainGlobal.lowGraphicsDetected).to.equal(true)
   })
+
+  it('defaults langPreference to system and resolves SET_LANG_PREFERENCE against systemLang', async () => {
+    const storeWrites: Array<[string, unknown]> = []
+    const persisted: unknown[] = []
+    const remoteData: Record<string, unknown> = {}
+    const modules: Record<string, unknown> = {
+      vue: Vue,
+      log4js: { getLogger: () => ({ level: 'info' }) },
+      '@/utils/data': data,
+      '@/utils/ai/reasoning': reasoning,
+      '@/utils/settings': settings,
+      '@/utils/lowGraphics': lowGraphics,
+      '@/database/useServices': () => ({
+        settingService: { update: async (payload: unknown) => persisted.push(payload) },
+      }),
+      '@electron/remote': { getGlobal: () => remoteData },
+      electron: {
+        ipcRenderer: {
+          sendSync: () => ({ currentTheme: 'light', currentLang: 'zh', systemLang: 'zh' }),
+          send: () => {},
+        },
+      },
+      'electron-store': class {
+        store = { settings: {} }
+        get() {
+          return undefined
+        }
+        set(key: string, value: unknown) {
+          storeWrites.push([key, value])
+        }
+      },
+    }
+    const exports: any = {}
+    runInNewContext(storeSource, {
+      exports,
+      localStorage,
+      require: (id: string) => {
+        if (!(id in modules)) throw new Error(`Unexpected import ${id}`)
+        return modules[id]
+      },
+    })
+    const appStore = exports.default
+    expect(appStore.state.langPreference).to.equal('system')
+    expect(appStore.state.systemLang).to.equal('zh')
+
+    const commit = (name: string, value: unknown) => appStore.mutations[name](appStore.state, value)
+    const dispatch = (name: string, payload: unknown) =>
+      appStore.actions[name]({ commit, dispatch, state: appStore.state }, payload)
+
+    expect(await dispatch('SET_LANG_PREFERENCE', { langPreference: 'ja' })).to.equal('ja')
+    expect(appStore.state.langPreference).to.equal('ja')
+    expect(appStore.state.currentLang).to.equal('ja')
+    expect(remoteData.langPreference).to.equal('ja')
+    expect(remoteData.currentLang).to.equal('ja')
+    expect(storeWrites[0]).to.deep.equal([settings.LANG_PREFERENCE_SETTING_KEY, 'ja'])
+    expect(persisted[0]).to.deep.equal({ currentLang: 'ja' })
+
+    expect(await dispatch('SET_LANG_PREFERENCE', { langPreference: 'system' })).to.equal('zh')
+    expect(appStore.state.langPreference).to.equal('system')
+    expect(appStore.state.currentLang).to.equal('zh')
+    expect(remoteData.langPreference).to.equal('system')
+    expect(remoteData.currentLang).to.equal('zh')
+    expect(storeWrites[1]).to.deep.equal([settings.LANG_PREFERENCE_SETTING_KEY, 'system'])
+    expect(persisted[1]).to.deep.equal({ currentLang: 'zh' })
+  })
 })

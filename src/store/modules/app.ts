@@ -13,13 +13,22 @@ import {
   normalizeLowGraphicsPreference,
   type LowGraphicsPreference,
 } from '@/utils/lowGraphics'
-import { ENABLE_HARDWARE_ACCELERATION_SETTING_KEY, getEnableHardwareAccelerationSetting } from '@/utils/settings'
+import {
+  ENABLE_HARDWARE_ACCELERATION_SETTING_KEY,
+  LANG_PREFERENCE_SETTING_KEY,
+  detectSystemLanguage,
+  getEnableHardwareAccelerationSetting,
+  normalizeLanguagePreference,
+  resolveEffectiveLanguage,
+  type LanguagePreference,
+} from '@/utils/settings'
 
 const Store = require('electron-store')
 const electronStore = new Store()
 
 const TOGGLE_THEME = 'TOGGLE_THEME'
 const TOGGLE_LANG = 'TOGGLE_LANG'
+const SET_LANG_PREFERENCE = 'SET_LANG_PREFERENCE'
 const TOGGLE_AUTO_CHECK = 'TOGGLE_AUTO_CHECK'
 const TOGGLE_AUTO_RESUB = 'TOGGLE_AUTO_RESUB'
 const SET_MAX_RECONNECT_TIMES = 'SET_MAX_RECONNECT_TIMES'
@@ -103,6 +112,10 @@ const app = {
   state: {
     currentTheme: initialSettings.currentTheme || 'light',
     currentLang: initialSettings.currentLang || 'en',
+    langPreference: normalizeLanguagePreference(getInitialSetting('langPreference', initialSettings.langPreference)),
+    systemLang: detectSystemLanguage(
+      initialSettings.systemLang || (typeof navigator !== 'undefined' ? navigator.language : 'en'),
+    ),
     autoCheck: initialSettings.autoCheck,
     autoResub: initialSettings.autoResub,
     syncOsTheme: initialSettings.syncOsTheme,
@@ -149,6 +162,9 @@ const app = {
     },
     [TOGGLE_LANG](state: App, currentLang: Language) {
       state.currentLang = currentLang
+    },
+    [SET_LANG_PREFERENCE](state: App, langPreference: LanguagePreference) {
+      state.langPreference = langPreference
     },
     [TOGGLE_AUTO_CHECK](state: App, autoCheck: boolean) {
       state.autoCheck = autoCheck
@@ -311,6 +327,15 @@ const app = {
       commit(TOGGLE_LANG, payload.currentLang)
       settingData.currentLang = payload.currentLang
       await settingService.update(payload)
+    },
+    async SET_LANG_PREFERENCE({ commit, dispatch, state }: any, payload: { langPreference: LanguagePreference }) {
+      const preference = normalizeLanguagePreference(payload.langPreference)
+      commit(SET_LANG_PREFERENCE, preference)
+      electronStore.set(LANG_PREFERENCE_SETTING_KEY, preference)
+      settingData.langPreference = preference
+      const effectiveLang = resolveEffectiveLanguage(preference, state.systemLang)
+      await dispatch('TOGGLE_LANG', { currentLang: effectiveLang })
+      return effectiveLang
     },
     async TOGGLE_AUTO_CHECK({ commit }: any, payload: App) {
       const { settingService } = useServices()

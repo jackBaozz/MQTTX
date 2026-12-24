@@ -13,7 +13,7 @@
         <el-col :span="4">
           <el-select
             class="settings-options"
-            :value="currentLang"
+            :value="langPreference"
             size="mini"
             @change="handleSelectChange('lang', $event)"
           >
@@ -212,44 +212,6 @@
       </el-row>
 
       <el-divider></el-divider>
-    </div>
-
-    <div class="settings-advanced settings-grid">
-      <div class="settings-title">{{ $t('settings.extends') }}</div>
-      <el-divider></el-divider>
-      <el-row class="settings-item" type="flex" justify="space-between" align="middle">
-        <el-col :span="20">
-          <label>MQTTX CLI</label>
-          <el-tooltip placement="top" :effect="currentTheme !== 'light' ? 'light' : 'dark'" :open-delay="500">
-            <div slot="content" v-html="$t('settings.installCLITips')"></div>
-            <a href="javascript:;" class="icon-oper">
-              <i class="el-icon-warning-outline"></i>
-            </a>
-          </el-tooltip>
-        </el-col>
-        <el-col :span="4">
-          <el-button
-            class="settings-btn"
-            type="primary"
-            size="mini"
-            icon="el-icon-download"
-            :loading="installing"
-            @click="handleInstallCLI"
-          >
-          </el-button>
-        </el-col>
-      </el-row>
-      <el-divider></el-divider>
-      <el-dialog
-        width="50%"
-        :title="$t('settings.downloadingCLI')"
-        :close-on-click-modal="false"
-        :visible.sync="progressVisible"
-        :show-close="false"
-        append-to-body
-      >
-        <el-progress :percentage="progressValue" color="var(--color-main-green)"></el-progress>
-      </el-dialog>
     </div>
 
     <div class="settings-advanced settings-grid">
@@ -590,168 +552,6 @@
       <ConnectionTransferDialog :visible.sync="showTransferDialog" :mode="transferDialogMode" />
       <ClearUpHistoryData :visible.sync="showHistoryData" />
     </div>
-
-    <div class="settings-agent">
-      <button
-        type="button"
-        class="settings-title settings-agent-toggle"
-        :aria-expanded="agentSectionExpanded ? 'true' : 'false'"
-        @click="agentSectionExpanded = !agentSectionExpanded"
-      >
-        <span>MQTTX Agent</span>
-        <i :class="agentSectionExpanded ? 'el-icon-arrow-down' : 'el-icon-arrow-right'" aria-hidden="true"></i>
-      </button>
-      <el-divider></el-divider>
-      <el-collapse-transition>
-        <div v-show="agentSectionExpanded" class="settings-grid">
-          <el-row class="settings-item" type="flex" justify="space-between" align="middle">
-            <el-col :span="20">
-              <label>{{ $t('settings.enableAgent') }}</label>
-            </el-col>
-            <el-col :span="4">
-              <el-switch
-                :value="enableAgent"
-                active-color="var(--color-action-green)"
-                inactive-color="#A2A9B0"
-                @change="handleEnableAgentSwitchChange"
-              >
-              </el-switch>
-            </el-col>
-          </el-row>
-          <el-divider></el-divider>
-
-          <el-row class="settings-item settings-item-field">
-            <el-col :span="18">
-              <label>{{ $t('settings.agentApiHost') }}</label>
-            </el-col>
-            <el-col :span="6">
-              <el-autocomplete
-                size="mini"
-                type="text"
-                clearable
-                v-model.trim="aiConfig.openAIAPIHost"
-                :fetch-suggestions="queryAIAPIHost"
-                :disabled="!enableAgent"
-                placeholder="https://api.openai.com/v1"
-                @select="handleAIConfigHostSelected"
-                @change="handleAIConfigChanged('host')"
-              ></el-autocomplete>
-            </el-col>
-          </el-row>
-          <el-divider></el-divider>
-
-          <el-row class="settings-item settings-item-field">
-            <el-col :span="18">
-              <label>{{ $t('settings.agentApiKey') }}</label>
-            </el-col>
-            <el-col :span="6">
-              <el-input
-                size="mini"
-                v-model.trim="aiConfig.openAIAPIKey"
-                placeholder="sk-*******"
-                type="password"
-                clearable
-                :disabled="!enableAgent"
-                @clear="handleAIConfigChanged('apiKey')"
-                @blur="handleAIConfigChanged('apiKey')"
-              ></el-input>
-            </el-col>
-          </el-row>
-          <el-divider></el-divider>
-
-          <el-row class="settings-item settings-item-field">
-            <el-col :span="18">
-              <label>{{ $t('settings.model') }}</label>
-            </el-col>
-            <el-col :span="6" v-click-outside="handleClickPresetOutside">
-              <transition name="el-zoom-in-bottom">
-                <el-cascader-panel
-                  v-if="showAIModelsSelect"
-                  class="ai-models-select"
-                  :options="AImodelsOptions"
-                  :props="{ emitPath: false, label: 'label' }"
-                  :value="aiConfig.model"
-                  @change="handleAIConfigModelSelected"
-                >
-                  <template slot-scope="{ data }">
-                    <ai-provider-icon :provider="optionIconProvider(data)" :model="optionIconModel(data)" />
-                    <span>{{ data.label }}</span>
-                  </template>
-                </el-cascader-panel>
-              </transition>
-              <el-input
-                size="mini"
-                :value="modelInputFocused ? aiConfig.model : modelLabel"
-                placeholder="gpt-4o"
-                type="text"
-                clearable
-                spellcheck="false"
-                :disabled="!enableAgent"
-                @clear="handleAIConfigChanged('model')"
-                @blur="handleModelBlur"
-                @focus="handleModelFocus"
-                @input="handleModelInput"
-              ></el-input>
-            </el-col>
-          </el-row>
-          <el-divider></el-divider>
-
-          <el-row class="settings-item" type="flex" justify="space-between" align="middle">
-            <el-col :span="18">
-              <label>{{ $t('settings.agentReasoning') }}</label>
-            </el-col>
-            <el-col :span="6">
-              <el-select size="mini" :value="currentReasoning" :disabled="!enableAgent" @change="handleReasoningChange">
-                <el-option
-                  v-for="level in reasoningLevels"
-                  :key="level"
-                  :value="level"
-                  :label="$t(levelLabel(level))"
-                ></el-option>
-              </el-select>
-            </el-col>
-          </el-row>
-          <el-divider></el-divider>
-
-          <el-row class="settings-item" type="flex" justify="space-between" align="middle">
-            <el-col :span="18">
-              <label>{{ $t('settings.agentPermissionMode') }}</label>
-            </el-col>
-            <el-col :span="6">
-              <el-select
-                size="mini"
-                :value="agentPermissionMode"
-                :disabled="!enableAgent"
-                @change="handlePermissionModeChange"
-              >
-                <el-option :value="'ask'" :label="$t('settings.agentPermissionModeAsk')"></el-option>
-                <el-option :value="'auto'" :label="$t('settings.agentPermissionModeAuto')"></el-option>
-              </el-select>
-            </el-col>
-          </el-row>
-          <el-divider></el-divider>
-
-          <el-row class="settings-item" type="flex" justify="space-between" align="middle">
-            <el-col :span="20">
-              <label>{{ $t('settings.agentMaxSteps') }}</label>
-            </el-col>
-            <el-col :span="4">
-              <el-input-number
-                size="mini"
-                :value="agentMaxSteps"
-                :min="minAgentMaxSteps"
-                :max="maxAgentMaxSteps"
-                :disabled="!enableAgent"
-                @change="handleMaxStepsChange"
-              ></el-input-number>
-            </el-col>
-          </el-row>
-          <el-divider></el-divider>
-        </div>
-      </el-collapse-transition>
-    </div>
-
-    <MCP-settings v-if="enableAgent" />
   </div>
 </template>
 
@@ -759,20 +559,12 @@
 import { Component, Vue } from 'vue-property-decorator'
 import type { LowGraphicsPreference } from '@/utils/lowGraphics'
 import { Getter, Action } from 'vuex-class'
-import { ipcRenderer } from 'electron'
 import { app as remoteApp } from '@electron/remote'
 import ImportData from '@/components/ImportData.vue'
 import ExportData from '@/components/ExportData.vue'
 import ConnectionTransferDialog, { TransferDialogMode } from '@/components/ConnectionTransferDialog.vue'
 import ClearUpHistoryData from '@/components/ClearUpHistoryData.vue'
-import ClickOutside from 'vue-click-outside'
-import throttle from 'lodash/throttle'
-import { AImodelsOptions, AIAPIHostOptions, getModelLabel, getReasoningEfforts } from '@/utils/ai/models'
-import { effectiveReasoning, reasoningLabelKey, reasoningLevelsFor, type AgentReasoning } from '@/utils/ai/reasoning'
-import type { PermissionMode } from '@/utils/ai/agent/approval'
-import { isAutoConfirmedInSession, rememberAutoConfirmed } from '@/utils/ai/agent/permissionMode'
 import {
-  MAX_AGENT_MAX_STEPS,
   MIN_BATCH_MAX_ITEMS,
   MAX_BATCH_MAX_ITEMS,
   MIN_BATCH_MAX_BYTES,
@@ -781,7 +573,6 @@ import {
   normalizeBatchMaxItems,
   normalizeBatchMaxBytes,
   MAX_MAX_PAYLOAD_DISPLAY_SIZE,
-  MIN_AGENT_MAX_STEPS,
   MIN_MAX_PAYLOAD_DISPLAY_SIZE,
   normalizeMaxPayloadDisplaySize,
 } from '@/utils/data'
@@ -789,9 +580,8 @@ import { BATCH_SUMMARY_ITEMS, BATCH_SUMMARY_BYTES } from '@/utils/batchPayload'
 import { formatBytes } from '@/utils/formatter'
 
 import { applyLangChange, applyThemeChange, themeFromOs } from '@/utils/settingsEffects'
-import MCPSettings from '@/components/agent/MCPSettings.vue'
+import { normalizeLanguagePreference, resolveEffectiveLanguage, type LanguagePreference } from '@/utils/settings'
 import PayloadSizeControl from '@/components/PayloadSizeControl.vue'
-import AiProviderIcon from '@/components/AiProviderIcon.vue'
 
 @Component({
   components: {
@@ -799,27 +589,20 @@ import AiProviderIcon from '@/components/AiProviderIcon.vue'
     ExportData,
     ConnectionTransferDialog,
     ClearUpHistoryData,
-    MCPSettings,
     PayloadSizeControl,
-    AiProviderIcon,
-  },
-  directives: {
-    ClickOutside,
   },
 })
 export default class Settings extends Vue {
   @Action('TOGGLE_THEME') private actionTheme!: (payload: { currentTheme: string }) => void
   @Action('TOGGLE_LANG') private actionLang!: (payload: { currentLang: string }) => void
+  @Action('SET_LANG_PREFERENCE')
+  private actionSetLangPreference!: (payload: { langPreference: LanguagePreference }) => Promise<Language>
   @Action('TOGGLE_AUTO_CHECK') private actionAutoCheck!: (payload: { autoCheck: boolean }) => void
   @Action('TOGGLE_AUTO_RESUB') private actionAutoResub!: (payload: { autoResub: boolean }) => void
   @Action('TOGGLE_SYNC_OS_THEME') private actionSyncOsTheme!: (payload: { syncOsTheme: boolean }) => void
   @Action('SET_MAX_RECONNECT_TIMES') private actionMaxReconnectTimes!: (payload: { maxReconnectTimes: number }) => void
   @Action('TOGGLE_MULTI_TOPICS') private actionToggleMultiTopics!: (payload: { multiTopics: boolean }) => void
   @Action('TOGGLE_JSON_HIGHLIGHT') private actionToggleJsonHighlight!: (payload: { jsonHighlight: boolean }) => void
-  @Action('TOGGLE_ENABLE_AGENT') private actionToggleEnableAgent!: (payload: { enableAgent: boolean }) => void
-  @Action('SET_OPEN_AI_HOST') private actionSetOpenAIAPIHost!: (payload: { openAIAPIHost: string }) => void
-  @Action('SET_OPEN_AI_API_KEY') private actionSetOpenAIAPIKey!: (payload: { openAIAPIKey: string }) => void
-  @Action('SET_MODEL') private actionSetModel!: (payload: { model: App['model'] }) => void
   @Action('SET_LOG_LEVEL') private actionSetLogLevel!: (payload: { logLevel: LogLevel }) => void
   @Action('TOGGLE_IGNORE_QOS0_MESSAGE') private actionToggleIgnoreQoS0Message!: (payload: {
     ignoreQoS0Message: boolean
@@ -837,12 +620,6 @@ export default class Settings extends Vue {
   @Action('SET_LOW_GRAPHICS_PREFERENCE')
   private actionSetLowGraphicsPreference!: (payload: { preference: LowGraphicsPreference }) => void
 
-  @Action('SET_AGENT_PERMISSION_MODE') private actionSetAgentPermissionMode!: (payload: {
-    agentPermissionMode: PermissionMode
-  }) => void
-  @Action('SET_AGENT_MAX_STEPS') private actionSetAgentMaxSteps!: (payload: { agentMaxSteps: number }) => void
-  @Action('SET_AGENT_REASONING') private actionSetAgentReasoning!: (payload: { agentReasoning: AgentReasoning }) => void
-
   @Action('SET_BATCH_PUBLISH_ENABLED') private actionBatchPublishEnabled!: (payload: {
     batchPublishEnabled: boolean
   }) => void
@@ -854,19 +631,14 @@ export default class Settings extends Vue {
 
   @Getter('currentTheme') private currentTheme!: Theme
   @Getter('currentLang') private currentLang!: Language
+  @Getter('langPreference') private langPreference!: LanguagePreference
+  @Getter('systemLang') private systemLang!: Language
   @Getter('autoCheck') private autoCheck!: boolean
   @Getter('autoResub') private autoResub!: boolean
   @Getter('syncOsTheme') private syncOsTheme!: boolean
   @Getter('maxReconnectTimes') private maxReconnectTimes!: number
   @Getter('multiTopics') private multiTopics!: boolean
   @Getter('jsonHighlight') private jsonHighlight!: boolean
-  @Getter('enableAgent') private enableAgent!: boolean
-  @Getter('agentPermissionMode') private agentPermissionMode!: PermissionMode
-  @Getter('agentMaxSteps') private agentMaxSteps!: number
-  @Getter('agentReasoning') private agentReasoning!: AgentReasoning
-  @Getter('openAIAPIHost') private openAIAPIHost!: string
-  @Getter('openAIAPIKey') private openAIAPIKey!: string
-  @Getter('model') private model!: App['model']
   @Getter('logLevel') private logLevel!: LogLevel
   @Getter('ignoreQoS0Message') private ignoreQoS0Message!: boolean
   @Getter('topicWhitespaceDetection') private topicWhitespaceDetection!: boolean
@@ -879,48 +651,22 @@ export default class Settings extends Vue {
   @Getter('batchMaxItems') private batchMaxItems!: number
   @Getter('batchMaxBytes') private batchMaxBytes!: number
 
-  private showAIModelsSelect = false
-  private modelInputFocused = false
-  /** The Agent rows are secondary; keep them folded until the user opens the section. */
-  private agentSectionExpanded = false
-
-  get modelLabel(): string {
-    return getModelLabel(this.aiConfig.model)
+  get langOptions(): Options[] {
+    return [
+      { label: this.$t('settings.followSystem') as string, value: 'system' },
+      { label: '简体中文', value: 'zh' },
+      { label: 'English', value: 'en' },
+      { label: '日本語', value: 'ja' },
+      { label: 'Türkçe', value: 'tr' },
+      { label: 'Magyar', value: 'hu' },
+      { label: '한국어', value: 'ko' },
+    ]
   }
-
-  /** The levels the selected model offers */
-  get reasoningLevels(): AgentReasoning[] {
-    return reasoningLevelsFor(getReasoningEfforts(this.aiConfig.model))
-  }
-
-  /** The stored level as it applies to the selected model */
-  get currentReasoning(): AgentReasoning {
-    return effectiveReasoning(this.agentReasoning, getReasoningEfforts(this.aiConfig.model))
-  }
-
-  private langOptions: Options[] = [
-    { label: '简体中文', value: 'zh' },
-    { label: 'English', value: 'en' },
-    { label: '日本語', value: 'ja' },
-    { label: 'Türkçe', value: 'tr' },
-    { label: 'Magyar', value: 'hu' },
-    { label: '한국어', value: 'ko' },
-  ]
   private themeOptions: Options[] = [
     { label: 'Light', value: 'light' },
     { label: 'Dark', value: 'dark' },
     { label: 'Night', value: 'night' },
   ]
-  // The cascader reads `label` on every level, and providers are named by their value
-  private AImodelsOptions = AImodelsOptions.map((provider) => ({ ...provider, label: provider.value }))
-  // A model node only carries its own id, so remember which provider it came from for the model icon
-  private modelProviders: Record<string, string> = AImodelsOptions.reduce((providers, provider) => {
-    provider.children.forEach((child) => {
-      providers[child.value] = provider.value
-    })
-    return providers
-  }, {} as Record<string, string>)
-  private AIAPIHostOptions = AIAPIHostOptions
   private showImportData = false
   private showExportData = false
   private showTransferDialog = false
@@ -933,8 +679,6 @@ export default class Settings extends Vue {
   private defaultBatchMaxBytes = DEFAULT_BATCH_MAX_BYTES
   private batchSummaryItems = BATCH_SUMMARY_ITEMS
   private batchSummaryBytes = BATCH_SUMMARY_BYTES
-  private minAgentMaxSteps = MIN_AGENT_MAX_STEPS
-  private maxAgentMaxSteps = MAX_AGENT_MAX_STEPS
   private minPayloadDisplaySize = MIN_MAX_PAYLOAD_DISPLAY_SIZE
   private maxPayloadDisplaySizeLimit = MAX_MAX_PAYLOAD_DISPLAY_SIZE
   private payloadDisplaySizeStep = MIN_MAX_PAYLOAD_DISPLAY_SIZE
@@ -950,19 +694,6 @@ export default class Settings extends Vue {
     1024 * 1024,
     MAX_MAX_PAYLOAD_DISPLAY_SIZE,
   ]
-
-  private aiConfig: {
-    model: App['model']
-    openAIAPIKey: string
-    openAIAPIHost: string
-  } = {
-    model: 'gpt-4o',
-    openAIAPIKey: '',
-    openAIAPIHost: 'https://api.openai.com/v1',
-  }
-
-  // The plaintext key last loaded or saved, so an unchanged blur of the key input saves nothing
-  private decryptedAPIKey = ''
 
   private handleMaxPayloadDisplaySizeChange(value: number) {
     const normalizedValue = normalizeMaxPayloadDisplaySize(value)
@@ -982,8 +713,10 @@ export default class Settings extends Vue {
       this.actionTheme({ currentTheme: value as string })
       applyThemeChange(value as string)
     } else if (type === 'lang') {
-      this.actionLang({ currentLang: value as string })
-      applyLangChange(value as string)
+      const preference = normalizeLanguagePreference(value)
+      const effectiveLang = resolveEffectiveLanguage(preference, this.systemLang)
+      this.actionSetLangPreference({ langPreference: preference })
+      applyLangChange(effectiveLang, preference)
     }
   }
 
@@ -1054,30 +787,6 @@ export default class Settings extends Vue {
     this.showHistoryData = true
   }
 
-  private handleEnableAgentSwitchChange(value: boolean) {
-    this.actionToggleEnableAgent({ enableAgent: value })
-  }
-
-  private async handlePermissionModeChange(value: PermissionMode) {
-    // Choosing Auto is a risk the user must accept once per session, the same as in the Agent panel
-    if (value === 'auto' && !isAutoConfirmedInSession()) {
-      try {
-        await this.$confirm(this.$t('agent.autoConfirm') as string, this.$t('common.warning') as string, {
-          type: 'warning',
-        })
-      } catch {
-        // Cancelling keeps the stored mode
-        return
-      }
-      rememberAutoConfirmed()
-    }
-    this.actionSetAgentPermissionMode({ agentPermissionMode: value })
-  }
-
-  private handleMaxStepsChange(value: number) {
-    this.actionSetAgentMaxSteps({ agentMaxSteps: value })
-  }
-
   private handleBatchPublishEnabledChange(value: boolean) {
     this.actionBatchPublishEnabled({ batchPublishEnabled: value })
   }
@@ -1125,87 +834,10 @@ export default class Settings extends Vue {
     }
   }
 
-  private levelLabel(level: AgentReasoning): string {
-    return reasoningLabelKey(level, getReasoningEfforts(this.aiConfig.model))
-  }
-
-  private handleReasoningChange(value: AgentReasoning) {
-    this.actionSetAgentReasoning({ agentReasoning: value })
-  }
-
-  private async handleAIConfigChanged(action: 'apiKey' | 'model' | 'host') {
-    switch (action) {
-      case 'apiKey': {
-        const plainKey = this.aiConfig.openAIAPIKey.trim()
-        if (plainKey !== this.decryptedAPIKey) {
-          this.actionSetOpenAIAPIKey({ openAIAPIKey: await ipcRenderer.invoke('apiKey:encrypt', plainKey) })
-          this.decryptedAPIKey = plainKey
-        }
-        break
-      }
-      case 'model':
-        this.actionSetModel({ model: this.aiConfig.model || 'gpt-4o' })
-        break
-      case 'host':
-        this.actionSetOpenAIAPIHost({ openAIAPIHost: this.aiConfig.openAIAPIHost || 'https://api.openai.com/v1' })
-        break
-    }
-  }
-
-  /** A cascader node with children is a provider, a leaf is a model */
-  private optionIconProvider(data: { value: string; children?: unknown[] }): string {
-    return data.children ? data.value : this.modelProviders[data.value] || ''
-  }
-
-  private optionIconModel(data: { value: string; children?: unknown[] }): string {
-    return data.children ? '' : data.value
-  }
-
-  private handleAIConfigModelSelected(value: App['model']) {
-    this.aiConfig.model = value
-    this.actionSetModel({ model: value })
-    this.showAIModelsSelect = false
-  }
-
-  private handleModelFocus() {
-    this.modelInputFocused = true
-    this.showAIModelsSelect = true
-  }
-
-  private handleModelBlur() {
-    this.modelInputFocused = false
-    this.handleAIConfigChanged('model')
-  }
-
-  private handleModelInput(value: string) {
-    this.aiConfig.model = value.trim()
-    this.showAIModelsSelect = false
-  }
-
-  private handleAIConfigHostSelected({ value }: { value: string }) {
-    this.aiConfig.openAIAPIHost = value
-    this.actionSetOpenAIAPIHost({ openAIAPIHost: value })
-  }
-
-  private async getAIConfigs() {
-    this.aiConfig.model = this.model
-    this.aiConfig.openAIAPIHost = this.openAIAPIHost
-    this.decryptedAPIKey = await ipcRenderer.invoke('apiKey:decrypt', this.openAIAPIKey)
-    this.aiConfig.openAIAPIKey = this.decryptedAPIKey
-  }
-
   private handleLevelChange(val: LogLevel) {
     this.actionSetLogLevel({
       logLevel: val,
     })
-  }
-
-  private handleClickPresetOutside() {
-    this.showAIModelsSelect = false
-  }
-
-  private queryAIAPIHost(queryString: string, cb: (r: any[]) => void) {
-    cb(queryString ? this.AIAPIHostOptions.filter((item) => item.value.includes(queryString)) : this.AIAPIHostOptions)
   }
 
   private handleIgnoreQoS0MessageSwitchChange(value: boolean) {
@@ -1229,38 +861,7 @@ export default class Settings extends Vue {
   }
 
   private created() {
-    this.getAIConfigs()
     this.payloadDisplaySizeValue = this.maxPayloadDisplaySize
-  }
-
-  private progressVisible = false
-  private installing = false
-  private progressValue = 0
-
-  private handleInstallCLI() {
-    const throttledUpdate = throttle((progress, showProgress) => {
-      this.progressValue = parseFloat((progress * 100).toFixed(2))
-      this.progressVisible = showProgress
-    }, 200)
-    this.installing = true
-    ipcRenderer.send('installCLI')
-    ipcRenderer.on('downloadCLI', (event, ...args) => {
-      const progress = args[0]
-      const showProgress = args[1]
-      throttledUpdate(progress, showProgress)
-    })
-    ipcRenderer.on('installedCLI', () => {
-      this.installing = false
-    })
-  }
-
-  private unbindIpcEvents(): void {
-    ipcRenderer.removeAllListeners('downloadCLI')
-    ipcRenderer.removeAllListeners('installedCLI')
-  }
-
-  private destroyed(): void {
-    this.unbindIpcEvents()
   }
 }
 </script>
@@ -1270,7 +871,10 @@ export default class Settings extends Vue {
 
 .settings-view {
   position: relative;
-  padding: 0 16px;
+  height: auto;
+  min-height: 100%;
+  box-sizing: border-box;
+  padding: 0 16px 48px;
   -moz-user-select: none;
   -khtml-user-select: none;
   user-select: none;
@@ -1279,12 +883,13 @@ export default class Settings extends Vue {
     margin-top: 30px;
   }
 
-  // The Agent body is a bare grid now, so the sections are named explicitly.
   .settings-general,
-  .settings-appearance,
-  .settings-advanced,
-  .settings-agent {
-    margin-bottom: 56px;
+  .settings-appearance {
+    margin-bottom: 48px;
+  }
+
+  .settings-advanced {
+    margin-bottom: 0;
   }
 
   // The MCP section renders its own rows inside this view, so they need ::v-deep.
@@ -1388,40 +993,11 @@ export default class Settings extends Vue {
       ::v-deep .el-col:last-child {
         position: relative;
       }
-      // The card sits in the left column now: anchoring the picker to its right edge would push
-      // the provider list off-screen, so it opens towards the right instead.
-      ::v-deep .ai-models-select {
-        right: auto;
-        left: 0;
-      }
       ::v-deep .el-autocomplete,
       ::v-deep .el-input {
         width: 100%;
       }
     }
-  }
-
-  .settings-agent-toggle {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    width: 100%;
-    margin-bottom: 0;
-    padding: 0 0 8px;
-    border: none;
-    border-bottom: 1px solid var(--color-border-default);
-    background: transparent;
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-    i {
-      font-size: 12px;
-    }
-  }
-
-  // The toggle above draws the section line itself.
-  .settings-agent > .el-divider {
-    display: none;
   }
 
   .settings-item {
@@ -1451,7 +1027,7 @@ export default class Settings extends Vue {
     }
 
     &.el-select {
-      width: 108px;
+      width: 140px;
     }
 
     &.el-select ::v-deep .el-input .el-select__caret {
@@ -1486,46 +1062,6 @@ export default class Settings extends Vue {
     left: 5px;
     color: var(--color-text-default);
     cursor: help;
-  }
-  .ai-models-select {
-    position: absolute;
-    bottom: 36px;
-    right: 0px;
-    box-shadow: #00000014 0px 4px 12px;
-    background: var(--color-bg-normal);
-    border: 1px solid var(--color-border-default);
-    // The settings column is right aligned; the icon rows read better from the left
-    text-align: left;
-    .ai-provider-icon {
-      margin-right: 6px;
-    }
-    // Providers never show the check mark, so their rows skip the space reserved for it
-    ::v-deep .el-cascader-menu:first-child .el-cascader-node {
-      padding-left: 6px;
-    }
-    ::v-deep .el-cascader-menu:last-child {
-      width: 100%;
-    }
-    ::v-deep .el-cascader-menu,
-    ::v-deep i {
-      color: var(--color-text-default);
-    }
-    ::v-deep .el-cascader-menu {
-      border-right: 1px solid var(--color-border-default);
-      &:last-child {
-        border-right: none;
-      }
-    }
-    ::v-deep .el-cascader-node.is-active {
-      .el-icon-check.el-cascader-node__prefix {
-        color: var(--color-main-green);
-      }
-    }
-    ::v-deep .el-cascader-node:not(.is-disabled):hover,
-    ::v-deep .el-cascader-node:not(.is-disabled):focus {
-      background-color: transparent;
-      color: var(--color-main-green);
-    }
   }
 }
 </style>

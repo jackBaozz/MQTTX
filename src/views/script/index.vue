@@ -30,10 +30,6 @@
         </a>
       </div>
       <div>
-        <el-button class="agent-btn" plain size="mini" @click="toggleAgent">
-          <i class="iconfont icon-chat"></i>
-          MQTTX Agent
-        </el-button>
         <el-button class="upload-btn" size="mini" @click="showImportScript = true">{{ uploadButtonLabel }}</el-button>
         <el-button class="save-btn" type="primary" size="mini" @click="handleSave">{{ $t('common.save') }}</el-button>
         <el-tooltip
@@ -177,7 +173,6 @@ import Editor from '@/components/Editor.vue'
 import MyDialog from '@/components/MyDialog.vue'
 import useServers from '@/database/useServices'
 import ImportScript from '@/components/ImportScript.vue'
-import type AgentPanel from '@/components/agent/AgentPanel.vue'
 import { scriptTest } from '@/utils/scriptTest'
 import { globalEventBus } from '@/utils/globalEventBus'
 import { AGENT_DATA_CHANGED, AgentDataChangedPayload } from '@/utils/ai/agent/agentEvents'
@@ -192,7 +187,6 @@ import { AGENT_DATA_CHANGED, AgentDataChangedPayload } from '@/utils/ai/agent/ag
 export default class Script extends Vue {
   @Getter('currentScript') private scriptOption!: ScriptState | null
   @Getter('currentTheme') private theme!: Theme
-  @Getter('enableAgent') private enableAgent!: boolean
   // tab change
   private readonly functionTab: 'functionTab' = 'functionTab'
   private readonly schemaTab: 'schemaTab' = 'schemaTab'
@@ -580,43 +574,6 @@ message Person {
       this.save()
     }
   }
-
-  private getAncestorRef(refName: string) {
-    let parent = this.$parent
-    while (parent) {
-      if (parent.$refs[refName]) {
-        return parent.$refs[refName]
-      }
-      parent = parent.$parent
-    }
-    return null
-  }
-
-  private toggleAgent(show = true) {
-    // Mount-on-demand: activating Home's flag first works even when the panel
-    // has never been mounted this session.
-    this.activateAgentPanel()
-    const agentRef = this.getAncestorRef('agent') as AgentPanel | null
-    if (!agentRef) return null
-    if (show) agentRef.open('float')
-    else agentRef.closePanel()
-    return agentRef
-  }
-
-  /**
-   * Home lazily mounts the AgentPanel (chunk + DB queries only load when the
-   * user actually opens the Agent), so toggle entries must opt in first.
-   */
-  private activateAgentPanel() {
-    let parent: Vue | null = this.$parent
-    while (parent) {
-      if (typeof (parent as any).agentActivated === 'boolean') {
-        ;(parent as any).agentActivated = true
-        return
-      }
-      parent = parent.$parent
-    }
-  }
 }
 </script>
 
@@ -658,22 +615,6 @@ message Person {
       position: relative;
       top: 3px;
       font-weight: bold;
-    }
-    .agent-btn {
-      background: var(--color-bg-normal);
-      border: 1px solid var(--color-border-default);
-      color: var(--color-text-default);
-      transition: 0.1s;
-      &:hover {
-        color: var(--color-main-green);
-        border-color: var(--color-main-green);
-      }
-      i {
-        margin-right: 4px;
-        font-size: 12px;
-        font-weight: 600;
-        line-height: 1;
-      }
     }
     .upload-btn {
       background: var(--color-bg-normal);

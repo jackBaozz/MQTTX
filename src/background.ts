@@ -10,7 +10,6 @@ import { migrateDataIfNeeded } from './main/appDataPath'
 import { getCurrentLang } from './main/updateChecker'
 import getMenuTemplate from './main/getMenuTemplate'
 import newWindow from './main/newWindow'
-import installCLI from './main/installCLI'
 import { isAllowedExternalUrl } from './main/externalUrl'
 import { onSystemThemeChanged } from './main/systemTheme'
 import useConnection, { initOptionModel } from '@/database/useConnection'
@@ -19,8 +18,14 @@ import { dialog } from 'electron'
 import ORMConfig from './database/database.config'
 import version from '@/version'
 import { initialize } from '@electron/remote/main'
-import { initMCPHandlers, cleanupMCPConnections } from './main/ai/mcp/MCPManager'
-import { getEnableHardwareAccelerationSetting, getLowGraphicsPreferenceSetting } from '@/utils/settings'
+import {
+  detectSystemLanguage,
+  getEnableHardwareAccelerationSetting,
+  getLanguagePreferenceSetting,
+  getLowGraphicsPreferenceSetting,
+  normalizeLanguagePreference,
+  resolveEffectiveLanguage,
+} from '@/utils/settings'
 import { registerDatabaseBridge } from './main/databaseBridge'
 import { lowGraphicsOverride, normalizeLowGraphicsPreference } from '@/utils/lowGraphics'
 import { decryptAPIKey, encryptAPIKey, migrateAPIKey } from '@/utils/apiKey'
@@ -48,6 +53,16 @@ const isMac: boolean = process.platform === 'darwin'
 
 const getHardwareAccelerationSetting = (): boolean => {
   return getEnableHardwareAccelerationSetting(electronStore)
+}
+
+const getSystemLocale = (): string => {
+  const preferred = typeof app.getPreferredSystemLanguages === 'function' ? app.getPreferredSystemLanguages() : []
+  if (preferred.length > 0 && preferred[0]) return preferred[0]
+  if (typeof app.getLocale === 'function') {
+    const locale = app.getLocale()
+    if (locale) return locale
+  }
+  return Intl.DateTimeFormat().resolvedOptions().locale || 'en'
 }
 
 const enableHardwareAccelerationBySetting = getHardwareAccelerationSetting()
@@ -173,9 +188,20 @@ function handleIpcMessages() {
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed()) window.webContents.send('setting', ...args)
     }
-    if (settingType === 'lang' && win) {
-      menu = Menu.buildFromTemplate(getMenuTemplate(win, value))
-      Menu.setApplicationMenu(menu)
+    if (settingType === 'lang') {
+      // @ts-ignore - global.sharedData is attached during database initialization.
+      if (global.sharedData && typeof global.sharedData === 'object') {
+        // @ts-ignore - global.sharedData is attached during database initialization.
+        global.sharedData.currentLang = value
+        if (args[2] !== undefined) {
+          // @ts-ignore - global.sharedData is attached during database initialization.
+          global.sharedData.langPreference = normalizeLanguagePreference(args[2])
+        }
+      }
+      if (win) {
+        menu = Menu.buildFromTemplate(getMenuTemplate(win, value))
+        Menu.setApplicationMenu(menu)
+      }
     }
   })
   ipcMain.on('clickUpdate', (event: Electron.IpcMainEvent) => {
@@ -294,15 +320,8 @@ function handleIpcMessages() {
       })
     }
   })
-  ipcMain.on('installCLI', () => {
-    if (win) {
-      installCLI(win)
-    }
-  })
   ipcMain.handle('apiKey:encrypt', (_, plain: string) => encryptAPIKey(plain))
   ipcMain.handle('apiKey:decrypt', (_, stored: string) => decryptAPIKey(stored))
-  // Initialize MCP handlers
-  initMCPHandlers()
 }
 
 // handle event when APP quit
@@ -316,9 +335,6 @@ async function beforeAppQuit() {
     connectionsDestroyed = true
     await ConnectionDestroy()
   }
-
-  // cleanup MCP connections
-  cleanupMCPConnections()
 
   // quit APP
   app.quit()
@@ -354,13 +370,23 @@ async function initializeDatabase() {
       // A keychain failure must not block startup; the legacy value stays readable
       console.warn('[Settings] Failed to migrate the AI API key to safeStorage:', migrationError)
     }
+    const langPreference = getLanguagePreferenceSetting(electronStore)
+    const systemLocale = getSystemLocale()
+    const systemLang = detectSystemLanguage(systemLocale)
+    const effectiveLang = resolveEffectiveLanguage(langPreference, systemLocale)
     if (setting) {
+      if (setting.currentLang !== effectiveLang) {
+        await settingService.update({ currentLang: effectiveLang })
+        setting.currentLang = effectiveLang
+      }
       theme = setting.currentTheme
       autoCheckUpdate = setting.autoCheck
       //@ts-ignore - global.sharedData is attached at runtime during app init
       global.sharedData = {
         currentTheme: setting.currentTheme,
-        currentLang: setting.currentLang,
+        currentLang: effectiveLang,
+        langPreference,
+        systemLang,
         autoCheck: setting.autoCheck,
         autoResub: setting.autoResub,
         maxReconnectTimes: setting.maxReconnectTimes,
@@ -381,11 +407,17 @@ async function initializeDatabase() {
   } catch (error) {
     const err = error as unknown as Error
     console.error('ConnectionInit error:', err.toString())
+    const langPreference = getLanguagePreferenceSetting(electronStore)
+    const systemLocale = getSystemLocale()
+    const systemLang = detectSystemLanguage(systemLocale)
+    const effectiveLang = resolveEffectiveLanguage(langPreference, systemLocale)
     //@ts-ignore - global.sharedData is attached at runtime during app init
     global.sharedData = {
       connectDatabaseFailMessage: err.message,
       currentTheme: 'light',
-      currentLang: 'en',
+      currentLang: effectiveLang,
+      langPreference,
+      systemLang,
       syncOsTheme: false,
       topicWhitespaceDetection: electronStore.get('settings.topicWhitespaceDetection', false),
       decompressGzip: electronStore.get('settings.decompressGzip', false),

@@ -8,16 +8,11 @@
     <Ipc
       @setTheme="setTheme"
       @setLang="setLang"
+      @setLangPreference="setLangPreference"
       @setLowGraphicsPreference="setLowGraphicsPreference"
       @setLowGraphicsDetected="setLowGraphicsDetected"
     />
     <Update v-if="updateActive" />
-    <!--
-      Lazy like `cloudVisited`: mounting on startup would download and parse the
-      whole agent-panel chunk (ai SDK tree, 14 tools, 22 Prism languages) and run
-      conversation DB queries before the user ever opens the Agent.
-    -->
-    <AgentPanel ref="agent" v-if="enableAgent && agentActivated" />
   </div>
 </template>
 
@@ -29,10 +24,9 @@ import { ipcRenderer } from 'electron'
 import Ipc from '@/components/Ipc.vue'
 import Leftbar from '@/components/Leftbar.vue'
 import DatabaseError from '@/components/DatabaseError.vue'
-import { agentRouteLocation, isAgentRoute } from '@/utils/ai/agent/agentRoute'
-import type AgentPanel from '@/components/agent/AgentPanel.vue'
 import { detectSoftwareRenderer, normalizeLowGraphicsPreference, readWebGLRenderer } from '@/utils/lowGraphics'
 import type { LowGraphicsPreference } from '@/utils/lowGraphics'
+import { normalizeLanguagePreference } from '@/utils/settings'
 
 @Component({
   components: {
@@ -41,7 +35,6 @@ import type { LowGraphicsPreference } from '@/utils/lowGraphics'
     Cloud: () => import('@/views/cloud/index.vue'),
     Update: () => import('@/views/update/index.vue'),
     DatabaseError,
-    AgentPanel: () => import(/* webpackChunkName: "agent-panel" */ '@/components/agent/AgentPanel.vue'),
   },
 })
 export default class Home extends Vue {
@@ -49,7 +42,6 @@ export default class Home extends Vue {
   @Getter('currentLang') private getterLang!: Language
   @Getter('syncOsTheme') private syncOsTheme!: boolean
   @Getter('connectDatabaseFailMessage') private connectDatabaseFailMessage!: string
-  @Getter('enableAgent') private enableAgent!: boolean
   @Getter('lowGraphicsMode') private lowGraphicsMode!: boolean
   @Action('TOGGLE_THEME') private actionTheme!: (payload: { currentTheme: string }) => void
   @Action('TOGGLE_LANG') private actionLang!: (payload: { currentLang: string }) => void
@@ -57,12 +49,10 @@ export default class Home extends Vue {
   private actionSetLowGraphicsPreference!: (payload: { preference: LowGraphicsPreference }) => void
   private updateActive = false
   private cloudVisited = false
-  private agentActivated = false
 
   @Watch('$route.name', { immediate: true })
   private onRouteChanged(): void {
     if (this.$route.name === 'Cloud') this.cloudVisited = true
-    if (isAgentRoute(this.$route.name)) this.agentActivated = true
   }
 
   private setTheme(theme: Theme, persist = true): void {
@@ -84,7 +74,12 @@ export default class Home extends Vue {
   private setLang(currentLang: Language, persist = true): void {
     document.documentElement.lang = currentLang
     this.$i18n.locale = currentLang
-    if (persist) this.actionLang({ currentLang })
+    if (persist && currentLang !== this.getterLang) this.actionLang({ currentLang })
+  }
+
+  // Another window changed the language preference; commit only so we do not echo IPC back.
+  private setLangPreference(preference: string): void {
+    this.$store.commit('SET_LANG_PREFERENCE', normalizeLanguagePreference(preference))
   }
 
   /**
@@ -132,27 +127,9 @@ export default class Home extends Vue {
     this.detectLowGraphics()
     this.setTheme(this.getterTheme, false)
     this.setLang(this.getterLang, false)
-    // Cmd/Ctrl+J must work before the lazily mounted AgentPanel exists.
-    // Once mounted, the panel owns the shortcut, so this listener hands off.
-    document.addEventListener('keydown', this.onGlobalAgentKeydown)
     setTimeout(() => {
       this.updateActive = true
     }, 3000)
-  }
-
-  private onGlobalAgentKeydown(event: KeyboardEvent) {
-    if (!this.enableAgent || this.agentActivated) return
-    if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'j') return
-    if (this.$refs.agent) return // the mounted panel owns the shortcut now
-    event.preventDefault()
-    this.agentActivated = true
-    // AgentPanel is an async chunk, so $refs.agent is not mounted on nextTick yet.
-    // Navigating to the Agent route opens it in full mode as soon as the chunk mounts.
-    this.$router.push(agentRouteLocation()).catch(() => undefined)
-  }
-
-  private beforeDestroy() {
-    document.removeEventListener('keydown', this.onGlobalAgentKeydown)
   }
 }
 </script>

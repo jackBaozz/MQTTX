@@ -3,6 +3,8 @@ import { effectiveLowGraphicsMode, type LowGraphicsPreference } from '@/utils/lo
 const getters = {
   currentTheme: (state: State) => state.app.currentTheme,
   currentLang: (state: State) => state.app.currentLang,
+  langPreference: (state: State) => state.app.langPreference,
+  systemLang: (state: State) => state.app.systemLang,
   autoCheck: (state: State) => state.app.autoCheck,
   autoResub: (state: State) => state.app.autoResub,
   syncOsTheme: (state: State) => state.app.syncOsTheme,

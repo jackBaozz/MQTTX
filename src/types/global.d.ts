@@ -11,6 +11,7 @@ declare global {
   type Theme = 'light' | 'dark' | 'night'
 
   type Language = 'zh' | 'en' | 'ja' | 'tr' | 'hu' | 'ko'
+  type LanguagePreference = 'system' | Language
 
   type Protocol = 'ws' | 'wss' | 'mqtt' | 'mqtts'
 
@@ -94,6 +95,8 @@ declare global {
   interface App {
     currentTheme: Theme
     currentLang: Language
+    langPreference: LanguagePreference
+    systemLang: Language
     autoCheck: boolean
     autoResub: boolean
     syncOsTheme: boolean
