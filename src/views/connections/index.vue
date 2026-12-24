@@ -47,12 +47,13 @@
 <script lang="ts">
 import { Component, Vue, Watch } from 'vue-property-decorator'
 import { Action, Getter } from 'vuex-class'
+import type { MqttClient } from 'mqtt'
 import EmptyPage from '@/components/EmptyPage.vue'
 import ConnectionsList from './ConnectionsList.vue'
 import ConnectionsDetail from './ConnectionsDetail.vue'
 import useServices from '@/database/useServices'
 import { getDefaultRecord } from '@/utils/mqttUtils'
-import { stopBackgroundClient } from '@/utils/connectionLifecycle'
+import { forceCloseClient, isClientPendingOrReconnecting, stopBackgroundClient } from '@/utils/connectionLifecycle'
 import time from '@/utils/time'
 
 @Component({
@@ -115,6 +116,13 @@ export default class Connections extends Vue {
       const connectionsDetailRef: ConnectionsDetail | undefined = this.$refs.connectionsDetail as ConnectionsDetail
       if (connectionsDetailRef !== undefined) {
         connectionsDetailRef.forceStopToReconnect()
+      }
+      const existing = this.connectionId ? this.activeConnection?.[this.connectionId]?.client : undefined
+      if (existing && isClientPendingOrReconnecting(existing)) {
+        forceCloseClient(existing)
+        if (this.activeConnection?.[this.connectionId]?.client === existing) {
+          this.changeActiveConnection?.({ id: this.connectionId, client: existing, connected: false })
+        }
       }
     }
   }
@@ -284,6 +292,11 @@ export default class Connections extends Vue {
       connectionsDetailRef!.stopTimedSend()
     }
     await stopBackgroundClient(client)
+    if (pageIsOpen) {
+      ;(
+        connectionsDetailRef as unknown as { resetPendingState?: (client?: Partial<MqttClient>) => void }
+      )?.resetPendingState?.(client)
+    }
     // Only when the store entry still holds the client that was stopped
     if (this.activeConnection[id]?.client === client) {
       this.changeActiveConnection({ id, client, connected: false })

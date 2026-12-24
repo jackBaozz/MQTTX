@@ -399,7 +399,20 @@ import { matchTopicMethod } from '@/utils/topicMatch'
 import { createClient, ignoreQoS0Message } from '@/utils/mqttUtils'
 import { setPublishMQTT5Properties } from '@/utils/mqtt5Properties'
 import { bindMessagePipeline, tearDownMessagePipeline } from '@/utils/connectionMessagePipeline'
-import { DISCONNECT_TIMEOUT, destroyClientTransport } from '@/utils/connectionLifecycle'
+import {
+  ClientLifecycleHost,
+  ClientLifecycleMeta,
+  ClientLifecycleTarget,
+  DISCONNECT_TIMEOUT,
+  attachClientLifecycle,
+  destroyClientTransport,
+  forceCloseClient,
+  getClientLifecycle,
+  isClientPendingOrReconnecting,
+  isCurrentViewClient,
+  markClientClosed,
+  tearDownClientListeners,
+} from '@/utils/connectionLifecycle'
 import { decodePayloadByType, encodePayloadByType } from '@/utils/payloadEncoder'
 import { createMessageScroll } from '@/utils/messageScroll'
 import { decodeBatch, encodeBatchPayload, validateBatchSelection } from '@/utils/batchPublishing'
@@ -575,6 +588,7 @@ export default class ConnectionsDetail extends Vue {
   private showSyncTopicTreeDialog = false
 
   private connectLoading = false
+  private isPageDestroyed = false
   private connectionView: ConnectionView | null = null
   private disconnectLoding = false
   private disconnectTimer: number | null = null
@@ -766,30 +780,37 @@ export default class ConnectionsDetail extends Vue {
     this.connectLoading = true
     // new client
     try {
-      const { id, name, host, protocol, port, path, clientId, mqttVersion } = this.record
+      const { id, name, host, protocol, port, path, clientId, mqttVersion, reconnect } = this.record
+      if (this.client && !this.client.connected) {
+        forceCloseClient(this.client)
+      }
+      const existingActive = id ? this.activeConnection?.[id]?.client : undefined
+      if (existingActive && existingActive !== this.client && !existingActive.connected) {
+        forceCloseClient(existingActive)
+      }
       const { curConnectClient } = await createClient(this.record)
+      if (this.isPageDestroyed || (id && this.curConnectionId && this.curConnectionId !== id)) {
+        forceCloseClient(curConnectClient)
+        this.connectLoading = false
+        return false
+      }
+      this.reTryConnectTimes = 0
       this.client = curConnectClient
       if (id) {
-        for (const event of ['connect', 'close', 'offline', 'reconnect'] as const) {
-          curConnectClient.on(event, () => {
-            if (this.activeConnection[id]?.client !== curConnectClient) return
-            this.changeActiveConnection({ id, client: curConnectClient, connected: event === 'connect' })
-          })
+        const meta: ClientLifecycleMeta = {
+          id,
+          name,
+          host,
+          clientId,
+          mqttVersion,
+          protocol,
+          port,
+          path,
+          reconnect: Boolean(reconnect),
         }
+        attachClientLifecycle(curConnectClient, meta, this as unknown as ClientLifecycleHost)
         this.$log.info(`Assigned ID ${id} to MQTTX client`)
-        curConnectClient.on('connect', (conBack) =>
-          this.onConnect(conBack, { id, client: curConnectClient, mqttVersion }),
-        )
-        curConnectClient.on('error', this.onError)
-        curConnectClient.on('reconnect', this.onReConnect)
-        curConnectClient.on('disconnect', this.onDisconnect)
-        curConnectClient.on('offline', this.onOffline)
         this.onMessageArrived(curConnectClient as MqttClient, id)
-        // Debug MQTT Packet Log
-        curConnectClient.on('packetsend', (packet) => this.onPacketSent(packet, name))
-        curConnectClient.on('packetreceive', (packet) =>
-          this.onPacketReceived(packet, { host, name, clientId, id, protocol, port, path }),
-        )
       }
 
       const protocolLogMap: ProtocolMap = {
@@ -827,12 +848,28 @@ export default class ConnectionsDetail extends Vue {
     const { id } = connection
     if (!id) return
     const client = this.activeConnection[id]?.client
+    const currentClient = this.curConnectionId === id ? this.client : undefined
     const { connectionService, topicNodeService } = useServices()
     const res = await Promise.all([topicNodeService.deleteTopicNodesForConnection(id), connectionService.delete(id)])
     const [, deleted] = res
     if (deleted) {
-      // The client is gone from the app, so its message pipeline must not keep saving messages
-      if (client) tearDownMessagePipeline(client)
+      // The client is gone from the app, so stop it and tear down its listeners and message pipeline
+      const stopClient = (target?: Partial<MqttClient>) => {
+        if (!target) return
+        if (!forceCloseClient(target)) {
+          tearDownMessagePipeline(target)
+          tearDownClientListeners(target)
+        }
+      }
+      stopClient(client)
+      if (currentClient && currentClient !== client) {
+        stopClient(currentClient)
+      }
+      if (this.curConnectionId === id) {
+        this.client = { connected: false, options: {} }
+        this.connectLoading = false
+        this.reTryConnectTimes = 0
+      }
       this.$emit('delete')
       this.$message.success(this.$tc('common.deleteSuccess'))
       if (deleted.id) {
@@ -988,8 +1025,12 @@ export default class ConnectionsDetail extends Vue {
         this.client = client
         this.setClientsMessageListener()
       }
+      this.connectLoading = isClientPendingOrReconnecting(client)
+      this.reTryConnectTimes = getClientLifecycle(client)?.retryTimes ?? 0
     } else {
       this.client = { connected: false, options: {} }
+      this.connectLoading = false
+      this.reTryConnectTimes = 0
     }
   }
 
@@ -1360,9 +1401,15 @@ export default class ConnectionsDetail extends Vue {
           )
         }
       }
+      client.reconnecting = false
+      markClientClosed(client)
       destroyClientTransport(client)
       tearDownMessagePipeline(client)
+      tearDownClientListeners(client)
       this.disconnectLoding = false
+      if (this.client === client) {
+        this.connectLoading = false
+      }
       this.reTryConnectTimes = 0
 
       this.changeActiveConnection({
@@ -1407,7 +1454,16 @@ export default class ConnectionsDetail extends Vue {
     conBack: IConnackPacket,
     { id, client, mqttVersion }: { id: string; client: MqttClient; mqttVersion: string },
   ) {
-    this.connectLoading = false
+    const lifecycle = getClientLifecycle(client)
+    if (lifecycle) {
+      lifecycle.phase = 'connected'
+      lifecycle.retryTimes = 0
+    }
+    const isCurrent = isCurrentViewClient(this as unknown as ClientLifecycleHost, id, client)
+    if (isCurrent) {
+      this.connectLoading = false
+      this.reTryConnectTimes = 0
+    }
 
     const batchRequested = client.options?.properties?.userProperties?.['batch-publish'] !== undefined
     const batchSelected = validateBatchSelection(
@@ -1422,6 +1478,16 @@ export default class ConnectionsDetail extends Vue {
       batchRequested,
       batchSelected,
     })
+    if (typeof this.onMessageArrived === 'function' && typeof client.on === 'function') {
+      this.onMessageArrived(client, id)
+    }
+    const meta = lifecycle?.meta
+    this.$log.info(
+      `Successful connection for ${meta?.name ?? this.record?.name}@${
+        meta?.host ?? this.record?.host
+      }, MQTT.js onConnect trigger`,
+    )
+    if (!isCurrent) return
     if (mqttVersion === '5.0' && batchRequested && !batchSelected) {
       this.$message.warning(this.$t('connections.batchNegotiationRejected') as string)
     }
@@ -1434,24 +1500,39 @@ export default class ConnectionsDetail extends Vue {
     })
     this.setShowClientInfo(false)
     this.$emit('reload', false, false, this.handleReSubTopics)
-    this.$log.info(`Successful connection for ${this.record.name}@${this.record.host}, MQTT.js onConnect trigger`)
   }
 
   // Error callback
-  private onError(error: Error) {
+  private onError(error: Error, target?: ClientLifecycleTarget) {
+    const client = target?.client ?? this.client
+    const meta = target?.meta ?? getClientLifecycle(client)?.meta
+    const connectionId = meta?.id ?? this.curConnectionId
+    const isCurrent = isCurrentViewClient(this as unknown as ClientLifecycleHost, connectionId, client)
+    const name = meta?.name ?? this.record?.name
+    const host = meta?.host ?? this.record?.host
     const summary = connectionErrorSummary(error)
-    this.forceCloseTheConnection()
+    this.forceCloseTheConnection(client, meta)
+    this.$log.error(`Connection for ${name}@${host} failed, MQTT.js onError trigger, Error: ${summary}`)
+    if (!isCurrent) return
     this.notifyMsgWithAgent(error?.toString() || this.$tc('connections.connectFailed'), { prompt: summary })
-    this.$log.error(
-      `Connection for ${this.record.name}@${this.record.host} failed, MQTT.js onError trigger, Error: ${summary}`,
-    )
     this.$emit('reload')
   }
 
   // Reconnect callback
-  private onReConnect() {
-    if (!this.record.reconnect) {
-      this.forceCloseTheConnection()
+  private onReConnect(target?: ClientLifecycleTarget) {
+    const client = target?.client ?? this.client
+    const entry = getClientLifecycle(client)
+    const meta = target?.meta ?? entry?.meta
+    if (client?.disconnecting) return
+    const connectionId = meta?.id ?? this.curConnectionId
+    const isCurrent = isCurrentViewClient(this as unknown as ClientLifecycleHost, connectionId, client)
+    const shouldReconnect = meta ? meta.reconnect : Boolean(this.record?.reconnect)
+    const name = meta?.name ?? this.record?.name
+    const host = meta?.host ?? this.record?.host
+    const maxReconnectTimes = this.$store?.getters?.maxReconnectTimes ?? this.maxReconnectTimes
+    if (!shouldReconnect) {
+      this.forceCloseTheConnection(client, meta)
+      if (!isCurrent) return
       this.$notify({
         title: this.$tc('connections.connectFailed'),
         message: '',
@@ -1461,14 +1542,16 @@ export default class ConnectionsDetail extends Vue {
       })
       this.$emit('reload')
     } else {
-      this.reTryConnectTimes += 1
-      if (this.reTryConnectTimes > this.maxReconnectTimes) {
-        this.$log.warn('Max reconnect limit reached, stopping retries')
-        this.forceCloseTheConnection()
+      const nextRetry = entry ? (entry.retryTimes += 1) : (this.reTryConnectTimes += 1)
+      if (isCurrent) {
+        this.reTryConnectTimes = nextRetry
+      }
+      if (nextRetry > maxReconnectTimes) {
+        this.$log.warn(`Max reconnect limit reached for ${name}@${host}, stopping retries`)
+        this.forceCloseTheConnection(client, meta)
       } else {
-        this.$log.info(
-          `Retrying connection for ${this.record.name}@${this.record.host}, attempt: [${this.reTryConnectTimes}/${this.maxReconnectTimes}]`,
-        )
+        this.$log.info(`Retrying connection for ${name}@${host}, attempt: [${nextRetry}/${maxReconnectTimes}]`)
+        if (!isCurrent) return
         this.connectLoading = true
         this.$notify({
           title: this.$tc('connections.reconnect'),
@@ -1482,25 +1565,42 @@ export default class ConnectionsDetail extends Vue {
   }
 
   // Close connection callback
-  private onClose() {
-    this.$log.info(`Connection for ${this.record.name}@${this.record.host} closed, MQTT.js onClose trigger`)
-    this.connectLoading = false
+  private onClose(target?: ClientLifecycleTarget) {
+    const client = target?.client ?? this.client
+    const entry = getClientLifecycle(client)
+    const meta = target?.meta ?? entry?.meta
+    const name = meta?.name ?? this.record?.name
+    const host = meta?.host ?? this.record?.host
+    this.$log.info(`Connection for ${name}@${host} closed, MQTT.js onClose trigger`)
+    const stillRetrying = Boolean(client?.reconnecting && !client.disconnecting)
+    if (entry) {
+      entry.phase = stillRetrying ? 'reconnecting' : 'closed'
+    }
+    if (isCurrentViewClient(this as unknown as ClientLifecycleHost, meta?.id ?? this.curConnectionId, client)) {
+      this.connectLoading = stillRetrying
+    }
   }
 
   // Emitted after receiving disconnect packet from broker. MQTT 5.0 feature.
-  private onDisconnect(packet: IDisconnectPacket) {
+  private onDisconnect(packet: IDisconnectPacket, target?: ClientLifecycleTarget) {
     const reasonCode = packet.reasonCode!
     const reason = reasonCode === 0 ? 'Normal disconnection' : getErrorReason('5.0', reasonCode)
-    this.notifyMsgWithAgent(this.$t('connections.onDisconnect', { reason, reasonCode }) as string, { type: 'warning' })
+    const client = target?.client ?? this.client
+    const connectionId = target?.meta?.id ?? this.curConnectionId
+    if (isCurrentViewClient(this as unknown as ClientLifecycleHost, connectionId, client)) {
+      this.notifyMsgWithAgent(this.$t('connections.onDisconnect', { reason, reasonCode }) as string, {
+        type: 'warning',
+      })
+    }
     const logMessage = 'Received disconnect packet from Broker. MQTT.js onDisconnect trigger'
     this.$log.warn(logMessage)
   }
 
   // Emitted when the client goes offline.
-  private onOffline() {
-    this.$log.info(
-      `The connection ${this.record.name} (clientID ${this.record.clientId}) is offline. MQTT.js onOffline trigger`,
-    )
+  private onOffline(target?: ClientLifecycleTarget) {
+    const name = target?.meta?.name ?? this.record?.name
+    const clientId = target?.meta?.clientId ?? this.record?.clientId
+    this.$log.info(`The connection ${name} (clientID ${clientId}) is offline. MQTT.js onOffline trigger`)
   }
 
   /**
@@ -1554,23 +1654,47 @@ export default class ConnectionsDetail extends Vue {
     }
   }
 
-  private forceCloseTheConnection() {
-    if (this.client.end) {
-      this.client.end(true, () => {
-        this.reTryConnectTimes = 0
-        this.connectLoading = false
-        this.$log.warn(`MQTTX force closed the connection ${this.record.name} (Client ID: ${this.record.clientId})`)
-      })
+  private forceCloseTheConnection(targetClient?: Partial<MqttClient>, targetMeta?: ClientLifecycleMeta) {
+    const client = targetClient ?? this.client
+    const meta = targetMeta ?? getClientLifecycle(client)?.meta
+    const isCurrent = client === this.client
+    if (isCurrent) {
+      this.reTryConnectTimes = 0
+      this.connectLoading = false
+    }
+    const closed = forceCloseClient(client, () => {
+      this.$log.warn(
+        `MQTTX force closed the connection ${meta?.name ?? this.record?.name} (Client ID: ${
+          meta?.clientId ?? this.record?.clientId
+        })`,
+      )
+    })
+    if (closed) {
+      const connectionId = meta?.id ?? (isCurrent ? this.curConnectionId : undefined)
+      if (connectionId && this.activeConnection?.[connectionId]?.client === client) {
+        this.changeActiveConnection({ id: connectionId, client, connected: false })
+      }
     }
   }
 
   public forceStopToReconnect() {
-    if (this.client.reconnecting && this.client.connected === false) {
-      this.client.reconnecting = false
-      this.forceCloseTheConnection()
+    if (isClientPendingOrReconnecting(this.client)) {
+      const target = this.client
+      const meta = getClientLifecycle(target)?.meta
+      target.reconnecting = false
+      this.forceCloseTheConnection(target, meta)
       this.$log.warn(
-        `MQTTX force stopped reconnecting for ${this.record.name}@${this.record.host} - Client ID: ${this.record.clientId}`,
+        `MQTTX force stopped reconnecting for ${meta?.name ?? this.record?.name}@${
+          meta?.host ?? this.record?.host
+        } - Client ID: ${meta?.clientId ?? this.record?.clientId}`,
       )
+    }
+  }
+
+  public resetPendingState(targetClient?: Partial<MqttClient>) {
+    if (!targetClient || this.client === targetClient) {
+      this.connectLoading = false
+      this.reTryConnectTimes = 0
     }
   }
 
@@ -1968,7 +2092,6 @@ export default class ConnectionsDetail extends Vue {
       fromEvent(client, 'close').subscribe(() => {
         unsubscribe$.next()
         unsubscribe$.complete()
-        this.onClose()
       }),
     )
 
@@ -2559,13 +2682,18 @@ export default class ConnectionsDetail extends Vue {
     Object.keys(this.activeConnection).forEach((connectionID: string) => {
       const $connection = this.activeConnection[connectionID]
       const { client } = $connection
-      if (client.connected) {
+      if (client.connected || isClientPendingOrReconnecting(client)) {
         // The client outlives the page, so it may still hold the previous page's pipeline; onMessageArrived
         // replaces it, which keeps exactly one message listener bound to the page that is currently mounted
         this.onMessageArrived(client, connectionID)
+        const lifecycle = getClientLifecycle(client)
+        if (lifecycle) {
+          attachClientLifecycle(client, lifecycle.meta, this as unknown as ClientLifecycleHost)
+        }
       } else {
-        // A stopped client has no messages to process; drop any pipeline a previous page left behind
+        // A stopped client has no messages to process; drop any pipeline and listeners a previous page left behind
         tearDownMessagePipeline(client)
+        tearDownClientListeners(client)
       }
       this.changeActiveConnection({
         id: connectionID,
@@ -2594,6 +2722,9 @@ export default class ConnectionsDetail extends Vue {
 
   private created() {
     this.getConnectionValue(this.curConnectionId)
+    if (Object.keys(this.activeConnection).length > 0 && !this.activeConnection[this.curConnectionId]) {
+      this.setClientsMessageListener()
+    }
     this.connectionView = this.createConnectionView()
     connectionBridge.register(this.connectionView)
     globalEventBus.on(AGENT_DATA_CHANGED, this.onAgentDataChanged)
@@ -2701,6 +2832,7 @@ export default class ConnectionsDetail extends Vue {
   }
 
   private beforeDestroy() {
+    this.isPageDestroyed = true
     this.messageScroll?.dispose()
     this.messageScroll = undefined
     this.topbarResizeObserver?.disconnect()
@@ -2717,6 +2849,8 @@ export default class ConnectionsDetail extends Vue {
       window.clearTimeout(this.disconnectTimer)
       this.disconnectTimer = null
       destroyClientTransport(this.client)
+      tearDownMessagePipeline(this.client)
+      tearDownClientListeners(this.client)
     }
     if (this.connectionView) {
       connectionBridge.unregister(this.connectionView)

@@ -704,6 +704,7 @@ import useServices from '@/database/useServices'
 import { emptyToNull } from '@/utils/handleString'
 import { getClientId } from '@/utils/idGenerator'
 import { getMQTTProtocol, getDefaultRecord } from '@/utils/mqttUtils'
+import { forceCloseClient } from '@/utils/connectionLifecycle'
 import { payloadTypeOptions, payloadTypeToEditorLang, validatePayloadByType } from '@/utils/payloadEncoder'
 import KeyValueEditor from '@/components/KeyValueEditor.vue'
 import { LeftValues } from '@/utils/styles'
@@ -882,6 +883,10 @@ export default class ConnectionForm extends Vue {
       this.handleBack(id)
       this.$message.success(this.$tc('common.saveSuccess'))
     } else {
+      const existing = this.$store?.getters?.activeConnection?.[res.id]?.client
+      if (existing && !existing.connected) {
+        forceCloseClient(existing)
+      }
       // update ActiveConnection & connect
       this.changeActiveConnection({
         id: res.id,
