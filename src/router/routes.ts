@@ -41,6 +41,24 @@ const routes: Routes[] = [
           },
         ],
       },
+      {
+        path: '/monitor',
+        name: 'Monitor',
+        component: () => import('@/views/monitor/index.vue'),
+        redirect: '/monitor/dashboard',
+        children: [
+          {
+            path: 'dashboard',
+            name: 'MonitorDashboard',
+            component: () => import('@/views/monitor/MonitorDashboard.vue'),
+          },
+          {
+            path: 'producer',
+            name: 'MonitorProducer',
+            component: () => import('@/views/monitor/MonitorProducer.vue'),
+          },
+        ],
+      },
       { path: '/settings', name: 'Settings', component: () => import('@/views/settings/index.vue') },
       { path: '/about', name: 'About', component: () => import('@/views/about/index.vue') },
       { path: '/script', name: 'Script', component: () => import('@/views/script/index.vue') },

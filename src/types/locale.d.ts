@@ -17,6 +17,7 @@ type i18nLocaleModel = [
   'help',
   'update',
   'viewer',
+  'monitor',
   'agent',
   'cloud',
 ]

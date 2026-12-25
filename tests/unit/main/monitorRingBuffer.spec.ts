@@ -1,0 +1,247 @@
+import { expect } from 'chai'
+import { MonitorRingBuffer } from '@/main/monitor/MonitorRingBuffer'
+import { KeyValueStore, MonitorStore, SecretCodec } from '@/main/monitor/MonitorStore'
+import { clearMonitorCryptoCache, decryptMonitorPayload, encryptMonitorPayload } from '@/utils/monitorCrypto'
+import { MONITOR_SCHEMA_VERSION, MonitorMetricsPayload, ProducerTaskConfig } from '@/utils/monitorProtocol'
+
+const makeMetrics = (nodeId: string, ts: number, cpuPercent = 20): MonitorMetricsPayload => ({
+  schemaVersion: MONITOR_SCHEMA_VERSION,
+  ts,
+  nodeId,
+  hostname: nodeId,
+  platform: 'darwin',
+  osVersion: 'macOS 15',
+  arch: 'arm64',
+  source: 'local',
+  intervalSec: 3,
+  uptimeSec: 600,
+  cpu: { usagePercent: cpuPercent, cores: 8 },
+  memory: { totalBytes: 1000, usedBytes: 500, availableBytes: 500, usagePercent: 50 },
+  disks: [
+    { mount: '/', totalBytes: 1000, usedBytes: 300, freeBytes: 700, usagePercent: 30 },
+    { mount: '/data', totalBytes: 1000, usedBytes: 800, freeBytes: 200, usagePercent: 80 },
+  ],
+  network: [
+    { name: 'en0', rxBytesPerSec: 100, txBytesPerSec: 50, rxTotalBytes: 1000, txTotalBytes: 500 },
+    { name: 'en1', rxBytesPerSec: 40, txBytesPerSec: 10, rxTotalBytes: 400, txTotalBytes: 100 },
+  ],
+})
+
+const createMemoryStore = (): KeyValueStore & { dump: () => Record<string, unknown> } => {
+  const map = new Map<string, unknown>()
+  return {
+    get<T = unknown>(key: string, defaultValue?: T): T {
+      return (map.has(key) ? map.get(key) : defaultValue) as T
+    },
+    set(key: string, value: unknown) {
+      map.set(key, value)
+    },
+    dump() {
+      return Object.fromEntries(map.entries())
+    },
+  }
+}
+
+const fakeCodec: SecretCodec = {
+  encrypt: (plain: string) => `enc:${Buffer.from(plain, 'utf8').toString('base64')}`,
+  decrypt: (cipher: string) =>
+    cipher.startsWith('enc:') ? Buffer.from(cipher.slice(4), 'base64').toString('utf8') : '',
+}
+
+describe('MonitorRingBuffer', () => {
+  afterEach(() => {
+    clearMonitorCryptoCache()
+  })
+
+  it('evicts oldest points beyond maxPoints and aggregates disk/network summaries', () => {
+    const buffer = new MonitorRingBuffer(3)
+    for (let i = 1; i <= 5; i++) {
+      buffer.upsertMetrics(makeMetrics('node-a', i * 1000, i * 10), i * 1000)
+    }
+    const history = buffer.getHistory('node-a', 5, 6000)
+    expect(history.map((p) => p.ts)).to.deep.equal([3000, 4000, 5000])
+    expect(history[2].maxDiskPercent).to.equal(80)
+    expect(history[2].rxBytesPerSec).to.equal(140)
+    expect(history[2].txBytesPerSec).to.equal(60)
+  })
+
+  it('filters history by windowMinutes including realtime (0) and 1m', () => {
+    const buffer = new MonitorRingBuffer(10)
+    const now = 60 * 60 * 1000
+    buffer.upsertMetrics(makeMetrics('node-a', now - 20 * 60 * 1000), now - 20 * 60 * 1000)
+    buffer.upsertMetrics(makeMetrics('node-a', now - 10 * 60 * 1000), now - 10 * 60 * 1000)
+    buffer.upsertMetrics(makeMetrics('node-a', now - 2 * 60 * 1000), now - 2 * 60 * 1000)
+    buffer.upsertMetrics(makeMetrics('node-a', now - 30 * 1000), now - 30 * 1000)
+
+    expect(buffer.getHistory('node-a', 0, now)).to.have.lengthOf(4)
+    expect(buffer.getHistory('node-a', 1, now)).to.have.lengthOf(1)
+    expect(buffer.getHistory('node-a', 5, now)).to.have.lengthOf(2)
+    expect(buffer.getHistory('node-a', 15, now)).to.have.lengthOf(3)
+    expect(buffer.getHistory('node-a', 60, now)).to.have.lengthOf(4)
+  })
+
+  it('tracks online/stale/offline transitions, sorts snapshots, and clears selectively', () => {
+    const buffer = new MonitorRingBuffer(10)
+    const t0 = 1_000_000
+    buffer.upsertMetrics(makeMetrics('zeta-online', t0), t0)
+    buffer.upsertMetrics(makeMetrics('alpha-online', t0), t0)
+    buffer.upsertMetrics(makeMetrics('beta-stale', t0 - 60_000), t0 - 60_000)
+    buffer.upsertMetrics(makeMetrics('gamma-offline', t0), t0)
+    buffer.upsertStatus(
+      {
+        schemaVersion: MONITOR_SCHEMA_VERSION,
+        ts: t0 + 100,
+        nodeId: 'gamma-offline',
+        status: 'offline',
+        source: 'local',
+      },
+      t0 + 100,
+    )
+
+    expect(buffer.refreshOnlineStates(t0 + 100)).to.equal(true)
+    const sorted = buffer.getSnapshots(t0 + 100)
+    expect(sorted.map((s) => `${s.nodeId}:${s.status}`)).to.deep.equal([
+      'alpha-online:online',
+      'zeta-online:online',
+      'beta-stale:stale',
+      'gamma-offline:offline',
+    ])
+
+    expect(buffer.clear(true, t0 + 100)).to.equal(2)
+    expect(buffer.getSnapshots(t0 + 100).map((s) => s.nodeId)).to.deep.equal(['alpha-online', 'zeta-online'])
+
+    expect(buffer.clear(false, t0 + 100)).to.equal(2)
+    expect(buffer.getSnapshots(t0 + 100)).to.have.lengthOf(0)
+  })
+
+  it('records raw messages and reprocesses encrypted nodes live on unlock, wrong key, and re-lock', () => {
+    const buffer = new MonitorRingBuffer(10)
+    const now = Date.now()
+    const payload = makeMetrics('enc-node', now, 42)
+    const wire = JSON.stringify(encryptMonitorPayload(JSON.stringify(payload), 'mysecret'))
+
+    buffer.recordMessage('enc-node', {
+      ts: now,
+      topic: 'telemetry/nodes/enc-node/metrics',
+      kind: 'metrics',
+      encrypted: true,
+      decryptState: 'locked',
+      rawPayload: wire,
+    })
+    buffer.upsertEncryptedState('enc-node', wire, 'locked', undefined, now)
+
+    expect(buffer.getSnapshots(now)[0].decryptState).to.equal('locked')
+    expect(buffer.getSnapshots(now)[0].cpuPercent).to.equal(null)
+
+    // Wrong key -> failed
+    expect(buffer.reprocessEncryptedMessages(true, 'wrong', decryptMonitorPayload)).to.equal(true)
+    expect(buffer.getSnapshots(now)[0].decryptState).to.equal('failed')
+    expect(buffer.getNodeMessages('enc-node')[0].decryptState).to.equal('failed')
+
+    // Correct key -> unlocked live
+    expect(buffer.reprocessEncryptedMessages(true, 'mysecret', decryptMonitorPayload)).to.equal(true)
+    const unlocked = buffer.getSnapshots(now)[0]
+    expect(unlocked.decryptState).to.equal('decrypted')
+    expect(unlocked.cpuPercent).to.equal(42)
+    expect(buffer.getHistory('enc-node', 5, now)).to.have.lengthOf(1)
+    expect(buffer.getNodeMessages('enc-node')[0].decryptedPayload).to.equal(JSON.stringify(payload))
+
+    // Turn off decryption -> re-locked, plaintext cleared
+    expect(buffer.reprocessEncryptedMessages(false, '', decryptMonitorPayload)).to.equal(true)
+    const relocked = buffer.getSnapshots(now)[0]
+    expect(relocked.decryptState).to.equal('locked')
+    expect(relocked.cpuPercent).to.equal(null)
+    expect(buffer.getHistory('enc-node', 5, now)).to.have.lengthOf(0)
+  })
+})
+
+describe('MonitorStore', () => {
+  it('persists defaults and encrypts passphrases at rest without broker passwords', () => {
+    const kv = createMemoryStore()
+    const store = new MonitorStore(kv, fakeCodec)
+
+    const defaults = store.getConsumerConfig()
+    expect(defaults.topicPrefix).to.equal('telemetry/nodes')
+
+    const savedConsumer = store.saveConsumerConfig({
+      connectionId: 'conn-1',
+      topicPrefix: '/ops/monitor/',
+      windowMinutes: 60,
+      decryptEnabled: true,
+      decryptKey: 'consumerSecret',
+      thresholds: { cpuWarn: 80, cpuDanger: 70, memWarn: 75, memDanger: 90, diskWarn: 75, diskDanger: 95 },
+    })
+    expect(savedConsumer.topicPrefix).to.equal('ops/monitor')
+    expect(savedConsumer.thresholds.cpuDanger).to.equal(80)
+    expect(savedConsumer.decryptKey).to.equal('consumerSecret')
+    expect(store.saveConsumerConfig({ windowMinutes: 0 }).windowMinutes).to.equal(0)
+    expect(store.saveConsumerConfig({ windowMinutes: 1 }).windowMinutes).to.equal(1)
+
+    const task: ProducerTaskConfig = {
+      id: 'task-1',
+      name: 'Collect-mac',
+      source: 'local',
+      connectionId: 'conn-1',
+      topicPrefix: 'ops/monitor',
+      nodeId: 'mac dev 01',
+      intervalSec: 1,
+      encryptionEnabled: true,
+      encryptionKey: 'producerSecret',
+      metrics: { cpu: true, memory: true, disks: false, network: true },
+    }
+    const savedTask = store.saveProducer(task)
+    expect(savedTask.nodeId).to.equal('mac-dev-01')
+    expect(savedTask.intervalSec).to.equal(2)
+
+    const dumped = JSON.stringify(kv.dump())
+    expect(dumped).to.not.include('password')
+    expect(dumped).to.not.include('consumerSecret')
+    expect(dumped).to.not.include('producerSecret')
+    expect(store.getConsumerConfig().decryptKey).to.equal('consumerSecret')
+    expect(store.getProducers()[0].encryptionKey).to.equal('producerSecret')
+
+    expect(() =>
+      store.saveConsumerConfig({
+        decryptEnabled: true,
+        decryptKey: '',
+      }),
+    ).to.throw(/required/i)
+
+    expect(() =>
+      store.saveConsumerConfig({
+        decryptEnabled: true,
+        decryptKey: 'bad key',
+      }),
+    ).to.throw(/spaces/i)
+
+    expect(() =>
+      store.saveProducer({
+        ...task,
+        id: 'task-bad-key',
+        encryptionEnabled: true,
+        encryptionKey: 'bad key with space',
+      }),
+    ).to.throw(/spaces/i)
+
+    expect(() =>
+      store.saveProducer({
+        ...task,
+        id: 'task-bad-prefix',
+        topicPrefix: 'ops/+/monitor',
+      }),
+    ).to.throw(/wildcard/i)
+
+    expect(() =>
+      store.saveProducer({
+        ...task,
+        id: 'task-bad-url',
+        source: 'prometheus',
+        scrapeUrl: 'file:///etc/passwd',
+      }),
+    ).to.throw(/http/i)
+
+    expect(store.deleteProducer('task-1')).to.equal(true)
+    expect(store.deleteProducer('task-1')).to.equal(false)
+    expect(store.getProducers()).to.have.lengthOf(0)
+  })
+})

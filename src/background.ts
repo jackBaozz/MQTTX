@@ -30,6 +30,7 @@ import { registerDatabaseBridge } from './main/databaseBridge'
 import { lowGraphicsOverride, normalizeLowGraphicsPreference } from '@/utils/lowGraphics'
 import { decryptAPIKey, encryptAPIKey, migrateAPIKey } from '@/utils/apiKey'
 import { initializeCloud } from './main/cloud'
+import { cleanupMonitor, registerMonitorIpc } from './main/monitor/registerMonitorIpc'
 import './main/pathReady'
 
 console.log('[ENV] Node.js version:', process.versions.node)
@@ -170,6 +171,7 @@ let connectionsDestroyed = false
 function handleIpcMessages() {
   // Renderers call the database services through this; main keeps the only connection.
   registerDatabaseBridge()
+  registerMonitorIpc()
   ipcMain.on('setting', (event: Electron.IpcMainEvent, ...args: any[]) => {
     // Broadcast to every window: theme, language and low-graphics are app-wide
     // settings, so all open windows (main + newWindow) must follow together.
@@ -328,6 +330,9 @@ function handleIpcMessages() {
 async function beforeAppQuit() {
   // close all log appender and rename log file with date
   quitAndRenameLogger()
+
+  // Stop node monitor timers/MQTT clients before closing SQLite.
+  await cleanupMonitor()
 
   // close all SQLite connection - only if not already destroyed.
   // Await the close so WAL sidecar files are checkpointed before the app exits.

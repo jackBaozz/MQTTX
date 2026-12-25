@@ -46,6 +46,8 @@ export default class MyDialog extends Vue {
   @Prop({ default: '15vh' }) public top!: string
   // Append dialog element directly to document.body (avoids ancestor stacking-context trapping)
   @Prop({ default: false }) public appendToBody!: boolean
+  // Extra class forwarded to Element UI's el-dialog root element
+  @Prop({ default: '' }) public customClass!: string
 
   private showDialog: boolean = this.visible
 

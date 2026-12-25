@@ -355,6 +355,16 @@ The Viewer in the left menu bar provides MQTT data visualization:
 
 - **Payload Inspector**: examines the messages of one topic. Diff View compares each message with the previous one, and JSON Tree shows JSON payloads as a searchable tree that can also be visualized as a graph.
 
+### Node Monitor
+
+Click the **Node Monitor** button (server icon, `/monitor`) in the left sidebar to run both the **Consumer Dashboard** and **Producer Reporting** inside the desktop app. Collection and subscription run in the Electron main process, so switching to other pages does not interrupt active tasks.
+
+- **Supported platforms**: Local host collection supports GUI **macOS** and **Windows (Windows 10 / 11 / Windows Server 2016+)** using built-in Node.js `os` and system commands with no extra C++ native addons, collecting full host metrics automatically (CPU breakdown/per-core, load/queue, memory & swap, disk usage/inodes/I/O, network rate/MAC/packets/errors, TCP socket states, processes/threads, and file descriptors). Due to Electron 39 runtime constraints, **Windows Server 2008 R2 / 2012 R2 are not supported**, and **graphical Linux is not adapted in this release**.
+- **Dashboard (Consumer)**: Select a saved MQTT connection (with connectivity probing) and topic prefix (default `telemetry/nodes`, subscribing to `{prefix}/+/metrics` and `{prefix}/+/status`) to auto-discover nodes with online / stale / offline states, KPI cards, system overview, per-core CPU bars, ECharts live trend charts (5m / 15m / 60m), disk/I/O and network tables, and configurable warn/danger thresholds. History and recent raw messages stay in memory (up to 720 points per node) without polluting message history tables.
+- **Metrics Reporter (Producer)**: Creates local-host collection tasks (default name `Collect-{hostname}`, default interval `3` s, range 2–300 s). Connection selection includes **Test Connection / Test All** and requires a currently connected or verified broker before saving, with **Test Collect** previewing plaintext and encrypted payloads.
+- **Payload Encryption & Decryption**: Producer tasks support optional **AES-256-GCM** encryption (scrypt-derived key; non-empty passphrase with no spaces), encrypting metrics, status, and LWT payloads so brokers only see ciphertext. Consumers can enable decryption with a key in **Decryption** settings (applies live to cached messages) and click **Messages** on a node to toggle between raw wire ciphertext and decrypted original strings.
+- **Topic Convention & Isolation**: Monitor clients derive their own `clientId` so they never kick the main chat connection or overwrite the last active connection. Status messages (QoS 1, Retained) pair with MQTT LWT for offline detection.
+
 ### Others
 
 1. Connection operation

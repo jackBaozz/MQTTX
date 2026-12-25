@@ -1,0 +1,463 @@
+<template>
+  <my-dialog
+    :title="task ? $t('monitor.editTask') : $t('monitor.newTask')"
+    :visible.sync="showDialog"
+    width="620px"
+    :confirmLoading="saving"
+    :btnDisabled="confirmDisabled"
+    custom-class="monitor-dialog"
+    append-to-body
+    @confirm="handleSave"
+    @close="handleClose"
+  >
+    <el-form label-position="left" label-width="120px" size="small" class="producer-task-form">
+      <el-form-item :label="$t('monitor.taskName')">
+        <el-input v-model.trim="form.name" />
+      </el-form-item>
+      <el-form-item :label="$t('monitor.connection')">
+        <MonitorConnectionSelect
+          ref="connSelect"
+          v-model="form.connectionId"
+          width="100%"
+          show-test-all
+          show-status-hint
+          :trusted-connection-id="trustedConnectionId"
+          @verified-change="onConnectionVerifiedChange"
+        />
+      </el-form-item>
+      <el-form-item :label="$t('monitor.topicPrefix')">
+        <el-input v-model.trim="form.topicPrefix" />
+      </el-form-item>
+      <el-form-item :label="$t('monitor.nodeId')">
+        <el-input v-model.trim="form.nodeId" :placeholder="$t('monitor.nodeIdPlaceholder')" />
+      </el-form-item>
+      <el-form-item :label="$t('monitor.publishTopic')">
+        <div class="topic-preview-box">
+          <div class="topic-preview-row">
+            <span class="topic-preview-tag">{{ $t('monitor.logKindMetrics') }}</span>
+            <span class="topic-preview-value" :title="previewMetricTopic">{{ previewMetricTopic }}</span>
+            <i
+              class="el-icon-document-copy topic-copy-icon"
+              :title="$t('monitor.clickToCopy')"
+              @click="handleCopyText(previewMetricTopic)"
+            ></i>
+          </div>
+          <div class="topic-preview-row">
+            <span class="topic-preview-tag">{{ $t('monitor.logKindStatus') }}</span>
+            <span class="topic-preview-value" :title="previewStatusTopic">{{ previewStatusTopic }}</span>
+            <i
+              class="el-icon-document-copy topic-copy-icon"
+              :title="$t('monitor.clickToCopy')"
+              @click="handleCopyText(previewStatusTopic)"
+            ></i>
+          </div>
+        </div>
+      </el-form-item>
+      <el-form-item :label="$t('monitor.intervalSec')">
+        <el-input-number v-model="form.intervalSec" :min="2" :max="300" />
+      </el-form-item>
+      <el-form-item :label="$t('monitor.encryptionEnabled')">
+        <el-switch v-model="form.encryptionEnabled" />
+        <div v-if="form.encryptionEnabled" class="encrypt-hint">{{ $t('monitor.encryptionOnHint') }}</div>
+      </el-form-item>
+      <el-form-item v-if="form.encryptionEnabled" :label="$t('monitor.encryptionKey')" required>
+        <div class="key-input-row">
+          <el-input
+            v-model="form.encryptionKey"
+            type="password"
+            show-password
+            :placeholder="$t('monitor.encryptionKeyPlaceholder')"
+          />
+          <el-button size="small" icon="el-icon-refresh" @click="handleGenerateKey">
+            {{ $t('monitor.generateKey') }}
+          </el-button>
+          <el-button size="small" icon="el-icon-document-copy" :disabled="!form.encryptionKey" @click="handleCopyKey">
+            {{ $t('monitor.copyPayload') }}
+          </el-button>
+        </div>
+        <div v-if="encryptionKeyError" class="field-error">{{ encryptionKeyError }}</div>
+      </el-form-item>
+    </el-form>
+
+    <div class="test-collect-bar">
+      <div class="test-collect-left">
+        <el-button
+          size="small"
+          icon="el-icon-refresh"
+          :loading="testing"
+          :disabled="Boolean(encryptionKeyError)"
+          @click="handleTestCollect"
+        >
+          {{ $t('monitor.testCollect') }}
+        </el-button>
+        <span v-if="testStatus" :class="['test-status', { 'is-error': testError }]">{{ testStatus }}</span>
+      </div>
+      <el-radio-group
+        v-if="testPreviewWireJson && form.encryptionEnabled"
+        v-model="previewTab"
+        size="mini"
+        class="preview-tab-group"
+      >
+        <el-radio-button label="encrypted">{{ $t('monitor.previewEncryptedTab') }}</el-radio-button>
+        <el-radio-button label="plaintext">{{ $t('monitor.previewPlaintextTab') }}</el-radio-button>
+      </el-radio-group>
+    </div>
+    <pre v-if="activePreviewJson" class="payload-preview">{{ activePreviewJson }}</pre>
+  </my-dialog>
+</template>
+
+<script lang="ts">
+import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
+import os from 'os'
+import { clipboard, ipcRenderer } from 'electron'
+import { v4 as uuidv4 } from 'uuid'
+import MyDialog from '@/components/MyDialog.vue'
+import { generateRandomMonitorKey, validateMonitorPassphrase } from '@/utils/monitorCrypto'
+import {
+  DEFAULT_INTERVAL_SEC,
+  DEFAULT_MONITOR_TOPIC_PREFIX,
+  MonitorRunStatus,
+  ProducerTaskConfig,
+  isValidNodeId,
+  normalizeTopicPrefix,
+  sanitizeNodeId,
+} from '@/utils/monitorProtocol'
+import MonitorConnectionSelect from './MonitorConnectionSelect.vue'
+
+@Component({
+  components: {
+    MyDialog,
+    MonitorConnectionSelect,
+  },
+})
+export default class ProducerTaskDialog extends Vue {
+  @Prop({ default: false }) public visible!: boolean
+  @Prop({ default: null }) public task!: ProducerTaskConfig | null
+  @Prop({ default: 'stopped' }) public taskStatus!: MonitorRunStatus
+
+  private showDialog = this.visible
+  private form: ProducerTaskConfig = this.createDefaultForm()
+  private saving = false
+  private testing = false
+  private testStatus = ''
+  private testError = false
+  private testPreviewPlainJson = ''
+  private testPreviewWireJson = ''
+  private previewTab: 'plaintext' | 'encrypted' = 'plaintext'
+  private connectionVerified = false
+
+  private createDefaultForm(): ProducerTaskConfig {
+    const defaultNodeId = sanitizeNodeId(os.hostname()) || 'local-node'
+    return {
+      id: uuidv4(),
+      name: this.$t('monitor.defaultTaskName', { host: defaultNodeId }) as string,
+      source: 'local',
+      connectionId: '',
+      topicPrefix: DEFAULT_MONITOR_TOPIC_PREFIX,
+      nodeId: defaultNodeId,
+      intervalSec: DEFAULT_INTERVAL_SEC,
+      encryptionEnabled: false,
+      encryptionKey: '',
+      metrics: { cpu: true, memory: true, disks: true, network: true },
+    }
+  }
+
+  private get trustedConnectionId(): string {
+    return this.task && this.taskStatus === 'running' ? this.task.connectionId : ''
+  }
+
+  private get normalizedPreviewPrefix(): string {
+    const trimmed = (this.form.topicPrefix || '').trim()
+    const normalized = trimmed.replace(/^\/+|\/+$/g, '').replace(/\/{2,}/g, '/')
+    return normalized || DEFAULT_MONITOR_TOPIC_PREFIX
+  }
+
+  private get previewNodeSegment(): string {
+    return (this.form.nodeId || '').trim() || '<nodeId>'
+  }
+
+  private get previewMetricTopic(): string {
+    return `${this.normalizedPreviewPrefix}/${this.previewNodeSegment}/metrics`
+  }
+
+  private get previewStatusTopic(): string {
+    return `${this.normalizedPreviewPrefix}/${this.previewNodeSegment}/status`
+  }
+
+  private get encryptionKeyError(): string {
+    if (!this.form.encryptionEnabled) return ''
+    return validateMonitorPassphrase(this.form.encryptionKey) ? (this.$t('monitor.encryptionKeyInvalid') as string) : ''
+  }
+
+  private get confirmDisabled(): boolean {
+    return Boolean(this.encryptionKeyError)
+  }
+
+  private get activePreviewJson(): string {
+    if (this.form.encryptionEnabled && this.previewTab === 'encrypted' && this.testPreviewWireJson) {
+      return this.testPreviewWireJson
+    }
+    return this.testPreviewPlainJson
+  }
+
+  private handleGenerateKey() {
+    this.form.encryptionKey = generateRandomMonitorKey()
+  }
+
+  private async handleCopyText(text: string) {
+    if (!text) return
+    try {
+      clipboard.writeText(text)
+      this.$message.success(this.$t('common.copySuccess') as string)
+    } catch {
+      try {
+        await navigator.clipboard.writeText(text)
+        this.$message.success(this.$t('common.copySuccess') as string)
+      } catch {
+        this.$message.error(this.$t('common.copyFailed') as string)
+      }
+    }
+  }
+
+  private async handleCopyKey() {
+    await this.handleCopyText(this.form.encryptionKey || '')
+  }
+
+  private onConnectionVerifiedChange(verified: boolean) {
+    this.connectionVerified = verified
+  }
+
+  @Watch('visible')
+  private onVisibleChanged(val: boolean) {
+    this.showDialog = val
+    if (val) {
+      this.testStatus = ''
+      this.testError = false
+      this.testPreviewPlainJson = ''
+      this.testPreviewWireJson = ''
+      this.previewTab = 'plaintext'
+      this.connectionVerified = false
+      if (this.task) {
+        this.form = {
+          ...this.task,
+          source: 'local',
+          encryptionEnabled: this.task.encryptionEnabled === true,
+          encryptionKey: this.task.encryptionKey ?? '',
+          metrics: { cpu: true, memory: true, disks: true, network: true },
+        }
+      } else {
+        this.form = this.createDefaultForm()
+      }
+      this.$nextTick(() => {
+        const sel = this.$refs.connSelect as { refresh?: () => Promise<void> } | undefined
+        if (sel && sel.refresh) {
+          sel.refresh()
+        }
+      })
+    }
+  }
+
+  private async handleTestCollect() {
+    if (this.form.encryptionEnabled && validateMonitorPassphrase(this.form.encryptionKey)) {
+      this.$message.warning(this.$t('monitor.encryptionKeyInvalid') as string)
+      return
+    }
+    this.testing = true
+    this.testStatus = ''
+    this.testError = false
+    this.testPreviewPlainJson = ''
+    this.testPreviewWireJson = ''
+    try {
+      const nodeId = sanitizeNodeId(this.form.nodeId) || 'test-node'
+      const result: { payload: unknown; wirePayload: string; durationMs: number } = await ipcRenderer.invoke(
+        'monitor:testCollector',
+        {
+          source: 'local',
+          nodeId,
+          intervalSec: this.form.intervalSec,
+          encryptionEnabled: this.form.encryptionEnabled,
+          encryptionKey: this.form.encryptionKey,
+        },
+      )
+      this.testStatus = this.$t('monitor.testCollectOk', { ms: result.durationMs }) as string
+      this.testPreviewPlainJson = JSON.stringify(result.payload, null, 2)
+      if (this.form.encryptionEnabled && result.wirePayload) {
+        try {
+          this.testPreviewWireJson = JSON.stringify(JSON.parse(result.wirePayload), null, 2)
+        } catch {
+          this.testPreviewWireJson = result.wirePayload
+        }
+        this.previewTab = 'encrypted'
+      } else {
+        this.testPreviewWireJson = ''
+        this.previewTab = 'plaintext'
+      }
+    } catch (err) {
+      this.testError = true
+      this.testStatus = err instanceof Error ? err.message : String(err)
+    } finally {
+      this.testing = false
+    }
+  }
+
+  private async handleSave() {
+    if (!this.form.connectionId) {
+      this.$message.warning(this.$t('monitor.selectConnectionFirst') as string)
+      return
+    }
+    if (!this.connectionVerified) {
+      this.$message.warning(this.$t('monitor.verifyConnectionRequired') as string)
+      return
+    }
+    if (!isValidNodeId(this.form.nodeId)) {
+      this.$message.warning(this.$t('monitor.invalidNodeId') as string)
+      return
+    }
+    try {
+      this.form.topicPrefix = normalizeTopicPrefix(this.form.topicPrefix)
+    } catch (err) {
+      this.$message.warning(err instanceof Error ? err.message : String(err))
+      return
+    }
+    if (this.form.encryptionEnabled && validateMonitorPassphrase(this.form.encryptionKey)) {
+      this.$message.warning(this.$t('monitor.encryptionKeyInvalid') as string)
+      return
+    }
+
+    this.form.source = 'local'
+    this.form.metrics = { cpu: true, memory: true, disks: true, network: true }
+
+    this.saving = true
+    try {
+      const saved: ProducerTaskConfig = await ipcRenderer.invoke('monitor:saveProducerTask', this.form)
+      this.$message.success(this.$t('common.saveSuccess') as string)
+      this.$emit('saved', saved)
+      this.handleClose()
+    } catch (err) {
+      this.$message.error(err instanceof Error ? err.message : String(err))
+    } finally {
+      this.saving = false
+    }
+  }
+
+  private handleClose() {
+    this.showDialog = false
+    this.$emit('update:visible', false)
+  }
+}
+</script>
+
+<style lang="scss" scoped>
+.topic-preview-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 4px;
+  border: 1px solid var(--color-border-default);
+  background: var(--color-bg-primary);
+  .topic-preview-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    line-height: 1.4;
+    min-width: 0;
+  }
+  .topic-preview-tag {
+    flex-shrink: 0;
+    padding: 0 6px;
+    border-radius: 3px;
+    font-size: 11px;
+    color: var(--color-text-light);
+    background: var(--color-bg-tags);
+    border: 1px solid var(--color-border-default);
+  }
+  .topic-preview-value {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    color: var(--color-text-default);
+  }
+  .topic-copy-icon {
+    flex-shrink: 0;
+    cursor: pointer;
+    font-size: 13px;
+    color: var(--color-text-light);
+    &:hover {
+      color: var(--color-main-green);
+    }
+  }
+}
+.key-input-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  .el-input {
+    flex: 1;
+    min-width: 140px;
+  }
+}
+.field-error {
+  font-size: 12px;
+  color: var(--color-minor-red);
+  line-height: 1.4;
+  margin-top: 4px;
+}
+.encrypt-hint {
+  font-size: 12px;
+  color: var(--color-text-light);
+  line-height: 1.4;
+  margin-top: 4px;
+}
+.test-collect-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 6px;
+  .test-collect-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .test-status {
+    font-size: 12px;
+    color: var(--color-main-green);
+    &.is-error {
+      color: var(--color-minor-red);
+    }
+  }
+  .preview-tab-group {
+    margin-left: auto;
+    flex-shrink: 0;
+    ::v-deep .el-radio-button {
+      margin-right: 0;
+    }
+    ::v-deep .el-radio-button__inner {
+      width: auto;
+      min-width: 92px;
+      padding: 7px 12px;
+      white-space: nowrap;
+    }
+  }
+}
+.payload-preview {
+  margin-top: 10px;
+  max-height: 220px;
+  overflow: auto;
+  padding: 10px;
+  border-radius: 6px;
+  border: 1px solid var(--color-border-default);
+  background: var(--color-bg-primary);
+  color: var(--color-text-default);
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+</style>

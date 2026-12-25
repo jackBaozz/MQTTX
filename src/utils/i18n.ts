@@ -39,6 +39,7 @@ export const formati18n = (transItems: i18nLocaleModel, langs: SupportLangModel)
       help: {},
       update: {},
       viewer: {},
+      monitor: {},
       agent: {},
       cloud: {},
     }
