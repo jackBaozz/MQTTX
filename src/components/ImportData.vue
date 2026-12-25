@@ -296,6 +296,13 @@ export default class ImportData extends Vue {
   }
 
   private async getXMLData(data: string): Promise<ConnectionModel[]> {
+    // xml-js can return complete records from a truncated document.
+    const doc = new window.DOMParser().parseFromString(data, 'application/xml')
+    // Chromium inserts an XHTML error element. A user property named parsererror is valid.
+    const errors = doc.getElementsByTagNameNS('http://www.w3.org/1999/xhtml', 'parsererror')
+    if (doc.documentElement.nodeName !== 'root' || errors.length) {
+      throw new Error('Invalid XML backup')
+    }
     const { default: XMLConvert } = await import('xml-js')
     const { root } = XMLConvert.xml2js(data, {
       compact: true,
@@ -303,7 +310,6 @@ export default class ImportData extends Vue {
       ignoreDeclaration: true,
       ignoreInstruction: true,
       ignoreAttributes: true,
-      ignoreCdata: true,
       ignoreDoctype: true,
     }) as any
     // { root: { oneConnection: {} or [] } }, or { root: {} } for a single connection
