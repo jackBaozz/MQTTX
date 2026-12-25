@@ -4,7 +4,7 @@ import YAML from 'js-yaml'
 import XMLConvert from 'xml-js'
 import { parse as CSVConvert } from 'json2csv'
 import ExcelConvert from 'xlsx'
-import { replaceSpecialDataTypes } from '@/utils/importExportTypes'
+import { markSpecialDataTypes } from '@/utils/importExportTypes'
 import { JSONStreamWriter } from '@/utils/jsonStreamWriter'
 import useServices from '@/database/useServices'
 import { CollectionBackup } from '@/utils/connectionBackup'
@@ -169,7 +169,11 @@ export class StreamDataExporter {
 
     for (const connection of connections) {
       const { messages: _messages, ...connectionWithoutMessages } = connection
-      const jsonContent = replaceSpecialDataTypes(JSON.stringify(connectionWithoutMessages))
+      // xml-js writes the text `&amp;` as `&`, so escape it once more.
+      const jsonContent = JSON.stringify(connectionWithoutMessages, markSpecialDataTypes).replace(
+        /&amp;/g,
+        '&amp;amp;',
+      )
       let xmlContent = XMLConvert.json2xml(jsonContent, { compact: true, ignoreComment: true, spaces: 2 })
       xmlContent = xmlContent.replace(/<([0-9]*)>/g, '<oneConnection>').replace(/<(\/[0-9]*)>/g, '</oneConnection>')
 
@@ -181,7 +185,10 @@ export class StreamDataExporter {
       for await (const messageBatch of messageGenerator) {
         if (messageBatch.length === 0) continue
         wroteMessages = true
-        const batchJson = replaceSpecialDataTypes(JSON.stringify({ messages: messageBatch }))
+        const batchJson = JSON.stringify({ messages: messageBatch }, markSpecialDataTypes).replace(
+          /&amp;/g,
+          '&amp;amp;',
+        )
         const batchXml = XMLConvert.json2xml(batchJson, { compact: true, ignoreComment: true, spaces: 2 })
         fs.writeSync(this.fileDescriptor, '\n')
         fs.writeSync(this.fileDescriptor, batchXml)
