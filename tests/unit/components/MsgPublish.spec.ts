@@ -18,8 +18,13 @@ const i18n = createI18n({
   locale: 'en',
   messages: messages as any,
 })
+const i18nGlobal = i18n.global as unknown as {
+  locale: string
+  t: (key: string, values?: Record<string, unknown>) => string
+  tc: (key: string, count?: number, values?: Record<string, unknown>) => string
+}
 const settle = () => new Promise((resolve) => setTimeout(resolve))
-const translate = (key: string, values = {}) => String(i18n.global.t(key, values))
+const translate = (key: string, values = {}) => String(i18nGlobal.t(key, values))
 
 describe('MsgPublish per-connection input', () => {
   const originalGet = Container.get
@@ -100,10 +105,10 @@ describe('MsgPublish per-connection input', () => {
     notices = []
     dialogs = []
     confirmResult = () => Promise.resolve()
-    i18n.global.locale = 'en'
+    i18nGlobal.locale = 'en'
     currentT = (key: string) => key
     currentTc = (key: string, count?: number, values = {}) =>
-      count === undefined ? key : i18n.global.tc(key, count, values)
+      count === undefined ? key : String(i18nGlobal.tc(key, count, values))
     properties = undefined
     const byConnection =
       <T extends { connectionId?: string }>(list: T[]) =>
@@ -325,7 +330,7 @@ describe('MsgPublish per-connection input', () => {
 
   for (const count of [1, 2]) {
     it(`renders the batch status for ${count}`, async () => {
-      currentTc = i18n.global.tc.bind(i18n.global)
+      currentTc = i18nGlobal.tc.bind(i18nGlobal)
       Object.assign(vm.msgRecord, {
         batch: true,
         topic: 'demo',
@@ -334,7 +339,7 @@ describe('MsgPublish per-connection input', () => {
       })
       const units = { zh: '条', en: count === 1 ? 'item' : 'items', tr: 'öğe', ja: '件', hu: 'elem', ko: '개' }
       for (const [locale, unit] of Object.entries(units)) {
-        i18n.global.locale = locale
+        i18nGlobal.locale = locale
         await nextTick()
         expect(wrapper.find('.batch-status').text()).to.include(`${count}${locale === 'ko' ? '' : ' '}${unit} ·`)
         expect(wrapper.find('.batch-status').text()).not.to.include('|')
@@ -358,10 +363,10 @@ describe('MsgPublish per-connection input', () => {
     vm.MQTT5PropsSend = { payloadFormatIndicator: false }
     for (const payloadType of ['Plaintext', 'Hex']) {
       vm.msgRecord.payloadType = payloadType
-      wrapper.findComponent('.batch-checkbox').vm.$emit('change', true)
+      ;(wrapper.findComponent('.batch-checkbox') as VueWrapper<any>).vm.$emit('change', true)
       await settle()
       expect(vm.msgRecord).to.include({ batch: true, payloadType, qos: 1, retain: true })
-      wrapper.findComponent('.batch-checkbox').vm.$emit('change', false)
+      ;(wrapper.findComponent('.batch-checkbox') as VueWrapper<any>).vm.$emit('change', false)
       await settle()
       expect(vm.msgRecord.batch).to.equal(false)
     }
@@ -374,7 +379,7 @@ describe('MsgPublish per-connection input', () => {
     confirmResult = () => new Promise<void>((resolve) => (confirm = resolve))
     const payload = '{"a":1}\n{"a":2}'
     Object.assign(vm.msgRecord, { payload, payloadType: 'JSON', qos: 2 })
-    wrapper.findComponent('.batch-checkbox').vm.$emit('change', true)
+    ;(wrapper.findComponent('.batch-checkbox') as VueWrapper<any>).vm.$emit('change', true)
     expect(dialogs.map(({ message }) => message)).to.deep.equal([
       'Enabling Batch will change these settings: JSON → Plaintext, QoS 2 → 1',
     ])
@@ -393,7 +398,7 @@ describe('MsgPublish per-connection input', () => {
     Object.assign(vm.msgRecord, { payload, payloadType: 'JSON', qos: 2, retain: true })
     vm.MQTT5PropsForm = { payloadFormatIndicator: true }
     vm.MQTT5PropsSend = { payloadFormatIndicator: true }
-    wrapper.findComponent('.batch-checkbox').vm.$emit('change', true)
+    ;(wrapper.findComponent('.batch-checkbox') as VueWrapper<any>).vm.$emit('change', true)
     await settle()
     expect(vm.msgRecord).to.include({ batch: false, payloadType: 'JSON', payload, qos: 2, retain: true })
     expect(vm.MQTT5PropsForm.payloadFormatIndicator).to.equal(true)
@@ -426,7 +431,7 @@ describe('MsgPublish per-connection input', () => {
     await wrapper.setProps({ mqttVersion: '3.1.1' })
     Object.assign(vm.msgRecord, { payloadType: 'Plaintext', retain: true })
     currentT = translate
-    wrapper.findComponent('.batch-checkbox').vm.$emit('change', true)
+    ;(wrapper.findComponent('.batch-checkbox') as VueWrapper<any>).vm.$emit('change', true)
     await settle()
     expect(dialogs.map(({ message }) => message)).to.deep.equal([
       'Enabling Batch will change these settings: Retain off',
@@ -441,7 +446,7 @@ describe('MsgPublish per-connection input', () => {
       vm.MQTT5PropsForm = {}
       vm.MQTT5PropsSend = {}
       vm[source] = { payloadFormatIndicator: true }
-      wrapper.findComponent('.batch-checkbox').vm.$emit('change', true)
+      ;(wrapper.findComponent('.batch-checkbox') as VueWrapper<any>).vm.$emit('change', true)
       await settle()
       expect(dialogs[dialogs.length - 1].message).to.equal(
         'Enabling Batch will change these settings: Payload Format Indicator off',
@@ -449,7 +454,7 @@ describe('MsgPublish per-connection input', () => {
       expect(vm.msgRecord.batch).to.equal(true)
       expect(vm.MQTT5PropsForm.payloadFormatIndicator).to.equal(false)
       expect(vm.MQTT5PropsSend.payloadFormatIndicator).to.equal(false)
-      wrapper.findComponent('.batch-checkbox').vm.$emit('change', false)
+      ;(wrapper.findComponent('.batch-checkbox') as VueWrapper<any>).vm.$emit('change', false)
       await settle()
     }
     expect(dialogs).to.have.length(2)
@@ -460,7 +465,7 @@ describe('MsgPublish per-connection input', () => {
     vm.msgRecord.payloadType = 'Plaintext'
     currentT = translate
     confirmResult = () => Promise.reject('cancel')
-    wrapper.findComponent('.batch-checkbox').vm.$emit('change', true)
+    ;(wrapper.findComponent('.batch-checkbox') as VueWrapper<any>).vm.$emit('change', true)
     await settle()
     expect(dialogs.map(({ message }) => message)).to.deep.equal([
       'Enabling Batch will change these settings: Skip Schema and scripts',

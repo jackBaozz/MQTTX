@@ -10,7 +10,10 @@ import App from '@/App.vue'
 if (typeof document.queryCommandSupported !== 'function') (document as any).queryCommandSupported = () => false
 const methods = (Settings as any).methods
 const i18n = createI18n({ legacy: true, locale: 'en', messages })
-const translate = (key: string, values = {}) => String(i18n.global.t(key, values))
+const i18nGlobal = i18n.global as unknown as {
+  t: (key: string, values?: Record<string, unknown>) => string
+}
+const translate = (key: string, values = {}) => String(i18nGlobal.t(key, values))
 const context = () => {
   const saved: any[] = []
   const prompts: string[] = []

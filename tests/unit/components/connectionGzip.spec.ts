@@ -21,9 +21,10 @@ function receive(payload: Buffer, decompressGzip = true) {
 function render(message: MessageModel) {
   const store = createStore({ getters: { jsonHighlight: () => false, currentTheme: () => 'light' } })
   return shallowMount(MsgLeftItem, {
-    props: { ...message, msgId: message.id },
+    props: { ...message, msgId: message.id || '' },
     global: {
       plugins: [store, ElementPlus],
+      renderStubDefaultSlot: true,
       mocks: { $t: (key: string) => key },
     },
   })

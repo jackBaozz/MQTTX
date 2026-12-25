@@ -6,9 +6,13 @@ import messages from '@/lang'
 describe('static locale messages', () => {
   it('keeps all dictionaries outside Vue observation and switches languages live', async () => {
     const i18n = createI18n({ legacy: true, locale: 'en', messages })
+    const i18nGlobal = i18n.global as unknown as {
+      locale: string
+      t: (key: string) => string
+    }
     const root = document.createElement('div')
     const app = createApp({
-      render: () => h('span', String(i18n.global.t('common.cancel'))),
+      render: () => h('span', String(i18nGlobal.t('common.cancel'))),
     })
     app.use(i18n)
     app.mount(root)
@@ -19,10 +23,10 @@ describe('static locale messages', () => {
         expect(isProxy(messages[locale])).to.equal(false)
         expect(isProxy(messages[locale].common)).to.equal(false)
         const dictionary = messages[locale] as { common: { cancel: string }; el: { messagebox: { cancel: string } } }
-        i18n.global.locale = locale
+        i18nGlobal.locale = locale
         await nextTick()
         expect(root.textContent).to.equal(dictionary.common.cancel)
-        expect(i18n.global.t('el.messagebox.cancel')).to.equal(dictionary.el.messagebox.cancel)
+        expect(i18nGlobal.t('el.messagebox.cancel')).to.equal(dictionary.el.messagebox.cancel)
       }
     } finally {
       app.unmount()

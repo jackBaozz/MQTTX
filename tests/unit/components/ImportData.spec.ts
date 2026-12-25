@@ -4,11 +4,14 @@ import os from 'os'
 import path from 'path'
 import { parse as csv } from 'json2csv'
 import { Container } from 'typedi'
+import { shallowMount, type VueWrapper } from '@vue/test-utils'
+import { createStore } from 'vuex'
 import ConnectionService from '@/database/services/ConnectionService'
 import ImportData from '@/components/ImportData.vue'
 
 describe('Desktop import form file loading', () => {
   let directory: string
+  let wrapper: VueWrapper<any>
   let form: any
   let errors: string[]
   const legacy = { id: 'connection', clientId: 'client', name: 'Connection', host: 'localhost', port: 1883, ssl: false }
@@ -16,13 +19,23 @@ describe('Desktop import form file loading', () => {
 
   beforeEach(() => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mqttx-import-form-'))
-    form = new ImportData()
     errors = []
-    form.$message = { error: (message: string) => errors.push(message) }
-    form.$t = form.$tc = (key: string) => key
+    const store = createStore({ getters: { currentTheme: () => 'light' } })
+    wrapper = shallowMount(ImportData, {
+      global: {
+        plugins: [store],
+        mocks: {
+          $t: (key: string) => key,
+          $tc: (key: string) => key,
+          $message: { error: (message: string) => errors.push(message), success: () => {} },
+        },
+        stubs: { 'my-dialog': true },
+      },
+    })
+    form = wrapper.vm
   })
   afterEach(() => {
-    form.$destroy()
+    wrapper.unmount()
     fs.rmSync(directory, { recursive: true, force: true })
   })
   const load = async (content: string, format = 'JSON') => {

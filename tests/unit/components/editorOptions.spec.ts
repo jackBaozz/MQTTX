@@ -2,7 +2,7 @@ import '../mocks/browserStorage'
 import { expect } from 'chai'
 import Editor from '@/components/Editor.vue'
 
-const options = (Editor as any).options
+const options = Editor as any
 
 const createContext = (overrides: Record<string, any> = {}) => {
   const ctx: any = {
@@ -27,7 +27,7 @@ const createContext = (overrides: Record<string, any> = {}) => {
     ...overrides,
   }
   Object.defineProperty(ctx, 'modeOptions', {
-    get: () => options.computed.modeOptions.get.call(ctx),
+    get: () => options.computed.modeOptions.call(ctx),
   })
   return ctx
 }
@@ -71,9 +71,9 @@ describe('Editor scrollbar and low-graphics options', () => {
       useShadows: true,
       editor: { updateOptions: (opts: any) => updates.push(opts) },
     })
-    options.methods.handleLowGraphicsChanged.call(ctx)
+    options.watch.lowGraphicsMode.call(ctx)
     ctx.lowGraphicsMode = false
-    options.methods.handleLowGraphicsChanged.call(ctx)
+    options.watch.lowGraphicsMode.call(ctx)
 
     expect(updates).to.have.length(2)
     expect(updates[0].scrollbar.alwaysConsumeMouseWheel).to.equal(false)
@@ -85,7 +85,7 @@ describe('Editor scrollbar and low-graphics options', () => {
     expect(updates[1].occurrencesHighlight).to.equal(true)
   })
 
-  it('resets contextmenuAdded on destroyEditor and cancels throttledEditorLayout on beforeDestroy', () => {
+  it('resets contextmenuAdded on destroyEditor and cancels throttledEditorLayout on beforeUnmount', () => {
     let modelDisposed = false
     let editorDisposed = false
     let layoutCancelled = false
@@ -100,8 +100,9 @@ describe('Editor scrollbar and low-graphics options', () => {
         cancel: () => (layoutCancelled = true),
       }),
     })
-    const beforeDestroyHooks = options.beforeDestroy as Array<() => void>
-    beforeDestroyHooks.forEach((hook) => hook.call(ctx))
+    const beforeUnmount = options.beforeUnmount as (() => void) | Array<() => void>
+    const beforeUnmountHooks = Array.isArray(beforeUnmount) ? beforeUnmount : [beforeUnmount]
+    beforeUnmountHooks.forEach((hook) => hook.call(ctx))
 
     expect(modelDisposed).to.equal(true)
     expect(editorDisposed).to.equal(true)

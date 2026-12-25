@@ -69,7 +69,7 @@ describe('message list identity and color lookup', () => {
     const wrapper = shallowMount(MessageList, {
       props: {
         messages: [received, published],
-        subscriptions: [{ topic: 'demo/#', color: '#123456' }],
+        subscriptions: [{ topic: 'demo/#', color: '#123456', qos: 0, disabled: false, createAt: '' }],
         height: 100,
         marginTop: 0,
       },
