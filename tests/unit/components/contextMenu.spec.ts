@@ -1,24 +1,26 @@
 import { expect } from 'chai'
-import { shallowMount, Wrapper } from '@vue/test-utils'
+import { nextTick } from 'vue'
+import { shallowMount, VueWrapper } from '@vue/test-utils'
 import Contextmenu from '@/components/Contextmenu.vue'
-import { Vue } from 'vue-property-decorator'
 
 describe('Contextmenu.vue', () => {
-  let wrapper: Wrapper<Vue>
+  let wrapper: VueWrapper<any>
 
   beforeEach(() => {
     wrapper = shallowMount(Contextmenu, {
-      propsData: {
+      props: {
         top: 100,
         left: 200,
         visible: true,
       },
-      stubs: ['el-card'],
+      global: {
+        stubs: ['el-card'],
+      },
     })
   })
 
   afterEach(() => {
-    wrapper.destroy()
+    wrapper.unmount()
   })
 
   it('renders when visible', () => {
@@ -37,17 +39,15 @@ describe('Contextmenu.vue', () => {
   })
 
   it('emits update:visible event when clicked outside', async () => {
-    const vm = wrapper.vm as any
-    vm.handleClickoutside()
-    await Vue.nextTick()
+    wrapper.vm.handleClickoutside()
+    await nextTick()
     expect(wrapper.emitted('update:visible')).to.deep.equal([[false]])
   })
 
   it('does not emit update:visible event when not visible', async () => {
     await wrapper.setProps({ visible: false })
-    const vm = wrapper.vm as any
-    vm.handleClickoutside()
-    await Vue.nextTick()
+    wrapper.vm.handleClickoutside()
+    await nextTick()
     expect(wrapper.emitted('update:visible')).to.be.undefined
   })
 })
@@ -62,15 +62,17 @@ describe('Contextmenu.vue anchor placement', () => {
   const originalWidth = Object.getOwnPropertyDescriptor(window, 'innerWidth')
   const originalHeight = Object.getOwnPropertyDescriptor(window, 'innerHeight')
 
-  let wrapper: Wrapper<Vue> | undefined
+  let wrapper: VueWrapper<any> | undefined
 
   const anchorAt = (left: number, top: number): DOMRect =>
     ({ left, top, right: left + 24, bottom: top + 24, width: 24, height: 24, x: left, y: top } as DOMRect)
 
   const mountWith = (props: { visible?: boolean; top?: number; left?: number; anchor?: DOMRect | null }) => {
     wrapper = shallowMount(Contextmenu, {
-      propsData: { visible: true, top: 0, left: 0, ...props },
-      stubs: ['el-card'],
+      props: { visible: true, top: 0, left: 0, ...props },
+      global: {
+        stubs: ['el-card'],
+      },
     })
     const menu = wrapper.find('.contextmenu').element as HTMLElement
     Object.defineProperty(menu, 'offsetWidth', { configurable: true, value: MENU_WIDTH })
@@ -78,7 +80,7 @@ describe('Contextmenu.vue anchor placement', () => {
     return wrapper
   }
 
-  const style = () => (wrapper as Wrapper<Vue>).find('.contextmenu').attributes('style') || ''
+  const style = () => (wrapper as VueWrapper<any>).find('.contextmenu').attributes('style') || ''
 
   beforeEach(() => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: VIEWPORT_WIDTH })
@@ -86,7 +88,7 @@ describe('Contextmenu.vue anchor placement', () => {
   })
 
   afterEach(() => {
-    wrapper?.destroy()
+    wrapper?.unmount()
     wrapper = undefined
     if (originalWidth) Object.defineProperty(window, 'innerWidth', originalWidth)
     if (originalHeight) Object.defineProperty(window, 'innerHeight', originalHeight)
@@ -94,8 +96,8 @@ describe('Contextmenu.vue anchor placement', () => {
 
   it('puts the right edge on the button and hangs 4px under it', async () => {
     mountWith({ anchor: anchorAt(200, 100) })
-    await Vue.nextTick()
-    await Vue.nextTick()
+    await nextTick()
+    await nextTick()
 
     expect(style()).to.include('left: 104px')
     expect(style()).to.include('top: 128px')
@@ -103,8 +105,8 @@ describe('Contextmenu.vue anchor placement', () => {
 
   it('clamps the menu inside the viewport edges', async () => {
     mountWith({ anchor: anchorAt(1016, 766) })
-    await Vue.nextTick()
-    await Vue.nextTick()
+    await nextTick()
+    await nextTick()
 
     expect(style()).to.include('left: 880px')
     expect(style()).to.include('top: 720px')
@@ -112,18 +114,18 @@ describe('Contextmenu.vue anchor placement', () => {
 
   it('keeps the top/left props without an anchor and returns to them when it is cleared', async () => {
     mountWith({ top: 10, left: 20, anchor: null })
-    await Vue.nextTick()
+    await nextTick()
     expect(style()).to.include('left: 20px')
     expect(style()).to.include('top: 10px')
 
     await wrapper!.setProps({ anchor: anchorAt(200, 100) })
-    await Vue.nextTick()
-    await Vue.nextTick()
+    await nextTick()
+    await nextTick()
     expect(style()).to.include('left: 104px')
     expect(style()).to.include('top: 128px')
 
     await wrapper!.setProps({ anchor: null })
-    await Vue.nextTick()
+    await nextTick()
     expect(style()).to.include('left: 20px')
     expect(style()).to.include('top: 10px')
   })

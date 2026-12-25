@@ -1,18 +1,19 @@
 <template>
   <div class="time-range-select" :class="{ 'is-live': showLiveLabel, 'is-compact': compact }">
     <span v-if="showLiveLabel" class="time-range-live-label">
-      <i class="el-icon-time"></i>
+      <el-icon class="el-icon-time"><el-icon-time /></el-icon>
       <span>{{ liveLabel }}</span>
     </span>
     <el-date-picker
-      v-model="modelValue"
+      v-model="localValue"
       type="datetimerange"
       :start-placeholder="$t('common.startTime')"
       :end-placeholder="$t('common.endTime')"
-      :picker-options="pickerOptions"
+      :disabled-date="disabledDate"
+      :shortcuts="shortcuts"
       range-separator="→"
       :format="displayFormat"
-      value-format="yyyy-MM-dd HH:mm:ss:SSS"
+      value-format="YYYY-MM-DD HH:mm:ss:SSS"
       :size="size"
       popper-class="time-range-picker-popper"
       class="time-range-picker"
@@ -22,7 +23,7 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
+import { defineComponent, PropType } from 'vue'
 
 // Live window duration (in minutes, as passed by the dashboard) → label key.
 const LIVE_RANGE_LABELS: Record<number, string> = {
@@ -33,96 +34,110 @@ const LIVE_RANGE_LABELS: Record<number, string> = {
   10080: 'common.lastWeek',
 }
 
-@Component
-export default class TimeRangeSelect extends Vue {
-  @Prop({ required: true }) public value!: [string, string]
-  @Prop({ default: 'small' }) public size!: string
-  @Prop({ default: 'static' }) public timeRangeType!: 'live' | 'static'
-  @Prop({ default: 24 * 60 }) public duration!: number
-  // Dashboard header variant: short displayed dates and a content-sized box
-  // instead of Element's fixed 400px range editor.
-  @Prop({ default: false }) public compact!: boolean
-
-  private modelValue = this.value
-  // Set by a shortcut click so the resulting model change emits `range-relative`
-  // (a normal pick or an external change must not).
-  private isFromShortcut = false
-  private shortcutDuration: number | null = null
-
-  /**
-   * In live mode the picker would only show a rolling window's start and end
-   * dates, which says nothing useful. Show the window name instead while still
-   * allowing the picker to open on click (it stays underneath, transparent).
-   */
-  get liveLabel(): string {
-    if (this.timeRangeType !== 'live') return ''
-
-    const key = LIVE_RANGE_LABELS[this.duration]
-    return key ? String(this.$t(key)) : ''
-  }
-
-  get showLiveLabel(): boolean {
-    return !!this.liveLabel
-  }
-
-  /** Display-only format; value-format is untouched. */
-  get displayFormat(): string | undefined {
-    return this.compact ? 'MM-dd HH:mm' : undefined
-  }
-
-  @Watch('value')
-  private onValueChange(newVal: [string, string]) {
-    this.modelValue = newVal
-  }
-
-  @Watch('modelValue')
-  private onModelValueChange(newVal: [string, string] | null) {
-    this.$emit('input', newVal)
-    this.$emit('change', newVal)
-
-    // Only emit range-relative for shortcuts, not for external changes (like dashboard switches)
-    if (this.isFromShortcut) {
-      this.$emit('range-relative', {
-        timeRange: newVal,
-        duration: this.shortcutDuration || 24 * 60 * 60 * 1000, // Default to 24 hours in milliseconds
-        isLive: true,
-      })
-
-      this.isFromShortcut = false
-      this.shortcutDuration = null
+export default defineComponent({
+  name: 'TimeRangeSelect',
+  props: {
+    modelValue: {
+      type: Array as unknown as PropType<[string, string]>,
+      required: true,
+    },
+    size: {
+      type: String,
+      default: 'small',
+    },
+    timeRangeType: {
+      type: String as PropType<'live' | 'static'>,
+      default: 'static',
+    },
+    duration: {
+      type: Number,
+      default: 24 * 60,
+    },
+    // Dashboard header variant: short displayed dates and a content-sized box
+    // instead of Element's fixed 400px range editor.
+    compact: {
+      type: Boolean,
+      default: false,
+    },
+  },
+  emits: ['update:modelValue', 'change', 'range-relative'],
+  data() {
+    return {
+      localValue: this.modelValue,
+      // Set by a shortcut click so the resulting model change emits `range-relative`
+      // (a normal pick or an external change must not).
+      isFromShortcut: false,
+      shortcutDuration: null as number | null,
     }
-  }
+  },
+  computed: {
+    /**
+     * In live mode the picker would only show a rolling window's start and end
+     * dates, which says nothing useful. Show the window name instead while still
+     * allowing the picker to open on click (it stays underneath, transparent).
+     */
+    liveLabel(): string {
+      if (this.timeRangeType !== 'live') return ''
 
-  private pickerOptions = {
-    disabledDate(time: Date) {
+      const key = LIVE_RANGE_LABELS[this.duration]
+      return key ? String(this.$t(key)) : ''
+    },
+    showLiveLabel(): boolean {
+      return !!this.liveLabel
+    },
+    /** Display-only format; value-format is untouched. */
+    displayFormat(): string | undefined {
+      return this.compact ? 'MM-DD HH:mm' : undefined
+    },
+    shortcuts() {
+      return [
+        { text: this.$t('common.last5Minutes'), minutes: 5 },
+        { text: this.$t('common.last30Minutes'), minutes: 30 },
+        { text: this.$t('common.lastHour'), minutes: 60 },
+        { text: this.$t('common.lastDay'), minutes: 24 * 60 },
+        { text: this.$t('common.lastWeek'), minutes: 7 * 24 * 60 },
+      ].map(({ text, minutes }) => ({
+        text,
+        onClick: ({ emit }: { emit: (event: string, value: [Date, Date]) => void }) =>
+          this.applyShortcut(emit, minutes),
+      }))
+    },
+  },
+  watch: {
+    modelValue(newVal: [string, string]) {
+      this.localValue = newVal
+    },
+    localValue(newVal: [string, string] | null) {
+      this.$emit('update:modelValue', newVal)
+      this.$emit('change', newVal)
+
+      // Only emit range-relative for shortcuts, not for external changes (like dashboard switches)
+      if (this.isFromShortcut) {
+        this.$emit('range-relative', {
+          timeRange: newVal,
+          duration: this.shortcutDuration || 24 * 60 * 60 * 1000, // Default to 24 hours in milliseconds
+          isLive: true,
+        })
+
+        this.isFromShortcut = false
+        this.shortcutDuration = null
+      }
+    },
+  },
+  methods: {
+    disabledDate(time: Date): boolean {
       return time.getTime() > Date.now()
     },
-    shortcuts: [
-      { text: this.$t('common.last5Minutes'), minutes: 5 },
-      { text: this.$t('common.last30Minutes'), minutes: 30 },
-      { text: this.$t('common.lastHour'), minutes: 60 },
-      { text: this.$t('common.lastDay'), minutes: 24 * 60 },
-      { text: this.$t('common.lastWeek'), minutes: 7 * 24 * 60 },
-    ].map(({ text, minutes }) => ({
-      text,
-      onClick: (picker: any) => this.applyShortcut(picker, minutes),
-    })),
-  }
+    applyShortcut(emit: (event: string, value: [Date, Date]) => void, minutes: number): void {
+      this.isFromShortcut = true
+      this.shortcutDuration = minutes * 60 * 1000
 
-  // Must be a method, not inline in the field initializer above: while
-  // vue-class-component collects data it constructs the class on a temporary
-  // object, and only existing vm keys (props, methods, computed) are proxied
-  // to the real instance. `this.isFromShortcut = true` inside the initializer
-  // would write to that temporary object and the component would never see it.
-  private applyShortcut(picker: any, minutes: number): void {
-    this.isFromShortcut = true
-    this.shortcutDuration = minutes * 60 * 1000
-
-    const end = new Date()
-    const start = new Date(end.getTime() - minutes * 60 * 1000)
-    picker.$emit('pick', [start, end])
-  }
-}
+      const end = new Date()
+      const start = new Date(end.getTime() - minutes * 60 * 1000)
+      emit('pick', [start, end])
+    },
+  },
+})
 </script>
 
 <style lang="scss">

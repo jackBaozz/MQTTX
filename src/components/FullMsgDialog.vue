@@ -1,7 +1,7 @@
 <template>
   <my-dialog
     :title="$t('common.viewData')"
-    :visible.sync="showDialog"
+    v-model:visible="showDialog"
     class="full-msg-dialog"
     :class="{ 'batch-dialog': batchItems !== undefined }"
     width="600px"
@@ -9,23 +9,25 @@
     @confirm="saveDataToLocal"
     @close="resetData"
   >
-    <div v-if="batchPages > 1" slot="footer-left" class="history-button-group batch-pager">
-      <el-button
-        :disabled="batchPage === 1"
-        size="mini"
-        icon="el-icon-arrow-left"
-        class="history-btn history-btn-left"
-        @click="batchPage--"
-      />
-      <el-button size="mini" class="history-btn history-btn-center">{{ batchPage }}/{{ batchPages }}</el-button>
-      <el-button
-        :disabled="batchPage === batchPages"
-        size="mini"
-        icon="el-icon-arrow-right"
-        class="history-btn history-btn-right"
-        @click="batchPage++"
-      />
-    </div>
+    <template v-if="batchPages > 1" #footer-left>
+      <div class="history-button-group batch-pager">
+        <el-button
+          :disabled="batchPage === 1"
+          size="small"
+          icon="el-icon-arrow-left"
+          class="history-btn history-btn-left"
+          @click="batchPage--"
+        />
+        <el-button size="small" class="history-btn history-btn-center">{{ batchPage }}/{{ batchPages }}</el-button>
+        <el-button
+          :disabled="batchPage === batchPages"
+          size="small"
+          icon="el-icon-arrow-right"
+          class="history-btn history-btn-right"
+          @click="batchPage++"
+        />
+      </div>
+    </template>
     <el-skeleton class="loading-full-msg" v-if="loadingMsg" :rows="6" animated />
     <template v-else>
       <div v-if="batchItems === undefined" class="full-msg-size">
@@ -43,7 +45,7 @@
         class="batch-table"
         :data="batchPageItems"
         :max-height="400"
-        size="mini"
+        size="small"
       >
         <el-table-column
           type="index"
@@ -54,7 +56,7 @@
           :index="batchItemIndex"
         />
         <el-table-column :label="$t('connections.batchItemContent')" show-overflow-tooltip>
-          <template slot-scope="{ row }">
+          <template #default="{ row }">
             <span class="batch-content" :title="row.title"
               >{{ row.text
               }}<span v-if="row.binary" class="batch-muted"> ({{ $t('connections.batchBinary') }})</span></span
@@ -62,7 +64,7 @@
           </template>
         </el-table-column>
         <el-table-column :label="$t('connections.batchItemSize')" width="80" align="right" class-name="batch-size">
-          <template slot-scope="{ row }">{{ formatBytes(row.bytes) }}</template>
+          <template #default="{ row }">{{ formatBytes(row.bytes) }}</template>
         </el-table-column>
       </el-table>
       <div v-else class="editor-container full-msg-editor">
@@ -82,8 +84,7 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
-import type { Table } from 'element-ui'
+import { defineComponent, defineAsyncComponent, PropType } from 'vue'
 import useServices from '@/database/useServices'
 import MyDialog from './MyDialog.vue'
 import { ipcRenderer } from 'electron'
@@ -91,103 +92,116 @@ import { formatBytes } from '@/utils/formatter'
 import { BATCH_PAGE_SIZE, StoredBatchItem, getBatchItemDisplay } from '@/utils/batchPayload'
 import { calculateTextSize } from '@/utils/data'
 
-@Component({
+export default defineComponent({
+  name: 'FullMsgDialog',
   components: {
     MyDialog,
-    Editor: () => import(/* webpackChunkName: "editor" */ '@/components/Editor.vue'),
+    Editor: defineAsyncComponent(() => import('@/components/Editor.vue')),
+  },
+  props: {
+    visible: {
+      type: Boolean,
+      default: false,
+    },
+    msgId: {
+      type: String,
+      default: undefined,
+    },
+    msgType: {
+      type: String,
+      default: '',
+    },
+    batchItems: {
+      type: Array as PropType<StoredBatchItem[] | undefined>,
+      default: undefined,
+    },
+    exportText: {
+      type: String,
+      default: undefined,
+    },
+    exportFormat: {
+      type: String,
+      default: undefined,
+    },
+  },
+  emits: ['update:visible'],
+  data() {
+    return {
+      batchPage: 1,
+      formatBytes,
+      showDialog: this.visible,
+      fullMsg: '',
+      filename: 'payload',
+      loadingMsg: false,
+    }
+  },
+  computed: {
+    formattedPayloadSize(): string {
+      return calculateTextSize(this.fullMsg)
+    },
+    batchPageItems() {
+      return (this.batchItems || [])
+        .slice((this.batchPage - 1) * BATCH_PAGE_SIZE, this.batchPage * BATCH_PAGE_SIZE)
+        .map(getBatchItemDisplay)
+    },
+    batchPages(): number {
+      return Math.ceil((this.batchItems?.length || 0) / BATCH_PAGE_SIZE)
+    },
+    lang() {
+      return this.format === 'json' ? 'json' : 'plaintext'
+    },
+    format() {
+      return this.exportFormat ?? (['JSON', 'CBOR'].includes(this.msgType) ? 'json' : 'txt')
+    },
+  },
+  watch: {
+    batchPage() {
+      const table = this.$refs.batchTableRef as { $el: HTMLElement } | undefined
+      const body = table?.$el.querySelector<HTMLElement>('.el-table__body-wrapper')
+      if (body) body.scrollTop = 0
+    },
+    visible(val: boolean) {
+      this.showDialog = val
+    },
+  },
+  mounted() {
+    this.loadMsg()
+  },
+  methods: {
+    batchItemIndex(index: number): number {
+      return (this.batchPage - 1) * BATCH_PAGE_SIZE + index + 1
+    },
+    async loadMsg() {
+      this.loadingMsg = true
+      if (this.exportText !== undefined) {
+        this.fullMsg = this.exportText
+        this.loadingMsg = false
+        return
+      }
+      const { messageService } = useServices()
+      const message = await messageService.getOne(this.msgId!)
+      this.fullMsg = message?.payload || ''
+      this.loadingMsg = false
+    },
+    async saveDataToLocal() {
+      ipcRenderer.send('exportTextData', this.filename, this.fullMsg, this.format)
+      ipcRenderer.on('saved', () => {
+        this.$message.success(`${this.filename}.${this.format} ${this.$t('common.saveSuccess')}`)
+        this.resetData()
+      })
+    },
+    resetData() {
+      ipcRenderer.removeAllListeners('saved')
+      this.fullMsg = ''
+      this.showDialog = false
+      this.$emit('update:visible', false)
+    },
   },
 })
-export default class FullMsgDialog extends Vue {
-  @Prop({ default: false }) public visible!: boolean
-  @Prop() public msgId?: string
-  @Prop({ default: '' }) public msgType!: string
-  @Prop() public batchItems?: StoredBatchItem[]
-  @Prop() public exportText?: string
-  @Prop() public exportFormat?: string
-
-  private batchPage = 1
-  private formatBytes = formatBytes
-
-  get formattedPayloadSize(): string {
-    return calculateTextSize(this.fullMsg)
-  }
-
-  get batchPageItems() {
-    return (this.batchItems || [])
-      .slice((this.batchPage - 1) * BATCH_PAGE_SIZE, this.batchPage * BATCH_PAGE_SIZE)
-      .map(getBatchItemDisplay)
-  }
-
-  get batchPages(): number {
-    return Math.ceil((this.batchItems?.length || 0) / BATCH_PAGE_SIZE)
-  }
-
-  private batchItemIndex(index: number): number {
-    return (this.batchPage - 1) * BATCH_PAGE_SIZE + index + 1
-  }
-
-  @Watch('batchPage')
-  private onBatchPageChanged() {
-    const table = this.$refs.batchTableRef as Table | undefined
-    const body = table?.$el.querySelector<HTMLElement>('.el-table__body-wrapper')
-    if (body) body.scrollTop = 0
-  }
-
-  private showDialog: boolean = this.visible
-
-  @Watch('visible')
-  private onVisibleChanged(val: boolean) {
-    this.showDialog = val
-  }
-
-  get lang() {
-    return this.format === 'json' ? 'json' : 'plaintext'
-  }
-
-  get format() {
-    return this.exportFormat ?? (['JSON', 'CBOR'].includes(this.msgType) ? 'json' : 'txt')
-  }
-
-  private fullMsg = ''
-  private filename = 'payload'
-  private loadingMsg = false
-
-  private async loadMsg() {
-    this.loadingMsg = true
-    if (this.exportText !== undefined) {
-      this.fullMsg = this.exportText
-      this.loadingMsg = false
-      return
-    }
-    const { messageService } = useServices()
-    const message = await messageService.getOne(this.msgId!)
-    this.fullMsg = message?.payload || ''
-    this.loadingMsg = false
-  }
-
-  private async saveDataToLocal() {
-    ipcRenderer.send('exportTextData', this.filename, this.fullMsg, this.format)
-    ipcRenderer.on('saved', () => {
-      this.$message.success(`${this.filename}.${this.format} ${this.$t('common.saveSuccess')}`)
-      this.resetData()
-    })
-  }
-
-  private resetData() {
-    ipcRenderer.removeAllListeners('saved')
-    this.fullMsg = ''
-    this.showDialog = false
-    this.$emit('update:visible', false)
-  }
-
-  private mounted() {
-    this.loadMsg()
-  }
-}
 </script>
 
 <style lang="scss">
-@import '~@/assets/scss/mixins.scss';
+@import '@/assets/scss/mixins.scss';
 
 .full-msg-dialog {
   .el-dialog__header {

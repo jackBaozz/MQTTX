@@ -3,7 +3,7 @@ import { expect } from 'chai'
 import SubscriptionsList from '@/components/SubscriptionsList.vue'
 
 describe('Subscription completion', () => {
-  const methods = (SubscriptionsList as any).options.methods
+  const methods = (SubscriptionsList as any).methods
   type SubscribeCallback = (error: Error | null, granted?: { topic: string; qos: number }[]) => Promise<unknown>
 
   const createContext = () => {

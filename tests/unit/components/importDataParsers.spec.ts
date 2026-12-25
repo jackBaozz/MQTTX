@@ -91,8 +91,8 @@ describe('Desktop format-specific import parsers', () => {
         fs.writeFileSync(file, sample.content!)
       }
 
-      // Exercise both isolated loading and webpack's actual CommonJS/ESM interop, without mounting.
-      for (const methods of [isolated.exports.default.options.methods, (ImportData as any).options.methods]) {
+      // Exercise both isolated loading and module interop, without mounting.
+      for (const methods of [isolated.exports.default.methods, (ImportData as any).methods]) {
         const errors: string[] = []
         const form = {
           ...methods,

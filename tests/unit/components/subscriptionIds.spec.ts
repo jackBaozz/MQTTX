@@ -8,7 +8,7 @@ import SubscriptionsList from '@/components/SubscriptionsList.vue'
  * the same primary key and the last one overwrites the previous ones.
  */
 describe('Automatic subscriptions', () => {
-  const methods = (SubscriptionsList as any).options.methods
+  const methods = (SubscriptionsList as any).methods
 
   const createContext = () => {
     const context: any = {

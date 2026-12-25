@@ -7,67 +7,89 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
-import ClickOutside from 'vue-click-outside'
+import { defineComponent, PropType } from 'vue'
+import ClickOutside from '@/directives/clickOutside'
 import getContextmenuPosition from '@/utils/getContextmenuPosition'
 
-@Component({
+export default defineComponent({
+  name: 'Contextmenu',
   directives: {
     ClickOutside,
   },
+  props: {
+    top: {
+      type: Number,
+      default: 0,
+    },
+    left: {
+      type: Number,
+      default: 0,
+    },
+    visible: {
+      type: Boolean,
+      required: true,
+    },
+    /** The button the menu hangs off; without it, `top`/`left` place the menu. */
+    anchor: {
+      type: Object as PropType<DOMRect | null>,
+      default: null,
+    },
+  },
+  emits: ['update:visible'],
+  data() {
+    return {
+      anchorPlacement: null as { top: number; left: number } | null,
+    }
+  },
+  computed: {
+    menuStyle(): { top: string; left: string } {
+      const { top, left } = this.anchorPlacement || { top: this.top, left: this.left }
+      return { top: `${top}px`, left: `${left}px` }
+    },
+  },
+  watch: {
+    visible() {
+      this.onAnchorOrVisibilityChanged()
+    },
+    anchor() {
+      this.onAnchorOrVisibilityChanged()
+    },
+  },
+  mounted() {
+    this.placeAtAnchor()
+  },
+  methods: {
+    onAnchorOrVisibilityChanged() {
+      if (!this.visible || !this.anchor) {
+        this.anchorPlacement = null
+        return
+      }
+      this.placeAtAnchor()
+    },
+    /** Content-sized menu: measure it after render, before paint. */
+    placeAtAnchor(): void {
+      if (!this.visible || !this.anchor) return
+
+      this.$nextTick(() => {
+        const anchor = this.anchor
+        const el = this.$el as HTMLElement | undefined
+        if (!this.visible || !anchor || !el || !el.offsetWidth) return
+
+        const { x, y } = getContextmenuPosition(
+          { clientX: anchor.right - el.offsetWidth, clientY: anchor.bottom + 4 } as MouseEvent,
+          el.offsetWidth,
+          el.offsetHeight,
+        )
+        this.anchorPlacement = { top: y, left: x }
+      })
+    },
+    handleClickoutside() {
+      if (this.visible) {
+        this.$emit('update:visible', false)
+      }
+    },
+  },
 })
-export default class Contextmenu extends Vue {
-  @Prop({ default: 0 }) public top!: number
-  @Prop({ default: 0 }) public left!: number
-  @Prop({ required: true }) public visible!: boolean
-  /** The button the menu hangs off; without it, `top`/`left` place the menu. */
-  @Prop({ default: null }) public anchor!: DOMRect | null
-
-  private anchorPlacement: { top: number; left: number } | null = null
-
-  private get menuStyle(): { top: string; left: string } {
-    const { top, left } = this.anchorPlacement || { top: this.top, left: this.left }
-    return { top: `${top}px`, left: `${left}px` }
-  }
-
-  @Watch('visible')
-  @Watch('anchor')
-  private onAnchorOrVisibilityChanged() {
-    if (!this.visible || !this.anchor) {
-      this.anchorPlacement = null
-      return
-    }
-    this.placeAtAnchor()
-  }
-
-  private mounted() {
-    this.placeAtAnchor()
-  }
-
-  /** Content-sized menu: measure it after render, before paint. */
-  private placeAtAnchor(): void {
-    if (!this.visible || !this.anchor) return
-
-    this.$nextTick(() => {
-      const anchor = this.anchor
-      const el = this.$el as HTMLElement | undefined
-      if (!this.visible || !anchor || !el || !el.offsetWidth) return
-
-      const { x, y } = getContextmenuPosition(
-        { clientX: anchor.right - el.offsetWidth, clientY: anchor.bottom + 4 } as MouseEvent,
-        el.offsetWidth,
-        el.offsetHeight,
-      )
-      this.anchorPlacement = { top: y, left: x }
-    })
-  }
-
-  private handleClickoutside() {
-    if (this.visible) {
-      this.$emit('update:visible', false)
-    }
-  }
-}
 </script>
 
 <style lang="scss">

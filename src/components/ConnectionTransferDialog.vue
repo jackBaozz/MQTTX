@@ -1,7 +1,7 @@
 <template>
   <my-dialog
     :title="dialogTitle"
-    :visible.sync="showDialog"
+    v-model:visible="showDialog"
     class="connection-transfer-dialog"
     :width="dialogWidth"
     :confirmLoading="confirmLoading"
@@ -56,10 +56,10 @@
             <el-tooltip
               placement="top"
               :effect="theme !== 'light' ? 'light' : 'dark'"
-              :open-delay="400"
+              :show-after="400"
               :content="$t('connections.pkgIncludeCertificatesTip')"
             >
-              <i class="el-icon-warning-outline option-tip-icon"></i>
+              <el-icon class="el-icon-warning-outline option-tip-icon"><el-icon-warning-outline /></el-icon>
             </el-tooltip>
           </span>
           <el-switch v-model="includeCertificates" />
@@ -132,7 +132,7 @@
             type="password"
             show-password
             :placeholder="$t('connections.pkgPassphrase')"
-            @keyup.enter.native="decryptPendingPackage"
+            @keyup.enter="decryptPendingPackage"
           />
           <el-button
             size="small"
@@ -151,7 +151,7 @@
         <div class="import-toolbar">
           <el-input
             v-model="importSearchKeyword"
-            size="mini"
+            size="small"
             clearable
             prefix-icon="el-icon-search"
             class="import-search"
@@ -190,7 +190,7 @@
         <el-table
           :data="filteredPreviewRows"
           row-key="sourceId"
-          size="mini"
+          size="small"
           max-height="300"
           border
           class="preview-table"
@@ -198,35 +198,35 @@
           <el-table-column width="44" align="center">
             <template #header>
               <el-checkbox
-                :value="allVisibleSelected"
+                :model-value="allVisibleSelected"
                 :indeterminate="isVisibleIndeterminate"
                 :disabled="filteredPreviewRows.length === 0"
                 @change="toggleSelectAllVisible"
               />
             </template>
-            <template slot-scope="{ row }">
-              <el-checkbox :value="row.selected" @change="toggleRowSelection(row.sourceId, $event)" />
+            <template #default="{ row }">
+              <el-checkbox :model-value="row.selected" @change="toggleRowSelection(row.sourceId, $event)" />
             </template>
           </el-table-column>
           <el-table-column :label="$t('connections.pkgColName')" min-width="135" show-overflow-tooltip>
-            <template slot-scope="{ row }">
+            <template #default="{ row }">
               <span>{{ row.action === 'add' && row.resolvedName !== row.name ? row.resolvedName : row.name }}</span>
             </template>
           </el-table-column>
           <el-table-column :label="$t('connections.pkgColEndpoint')" min-width="145" show-overflow-tooltip>
-            <template slot-scope="{ row }">{{ row.host }}:{{ row.port }}</template>
+            <template #default="{ row }">{{ row.host }}:{{ row.port }}</template>
           </el-table-column>
           <el-table-column prop="subscriptionCount" :label="$t('connections.pkgColSubs')" width="60" align="center" />
           <el-table-column :label="$t('connections.pkgColAction')" width="76" align="center">
-            <template slot-scope="{ row }">
-              <el-tag size="mini" :type="actionTagType(row.action)">{{ actionLabel(row.action) }}</el-tag>
+            <template #default="{ row }">
+              <el-tag size="small" :type="actionTagType(row.action)">{{ actionLabel(row.action) }}</el-tag>
             </template>
           </el-table-column>
           <el-table-column :label="$t('connections.pkgColMatch')" width="100" show-overflow-tooltip>
-            <template slot-scope="{ row }">{{ row.matchReason || '—' }}</template>
+            <template #default="{ row }">{{ row.matchReason || '—' }}</template>
           </el-table-column>
           <el-table-column :label="$t('connections.pkgColNotice')" min-width="200" show-overflow-tooltip>
-            <template slot-scope="{ row }">
+            <template #default="{ row }">
               <span :class="{ 'notice-danger': row.action === 'blocked' }">{{ formatWarnings(row) }}</span>
             </template>
           </el-table-column>
@@ -237,7 +237,7 @@
         width="50%"
         :title="$t('settings.importProgress')"
         :close-on-click-modal="false"
-        :visible.sync="progressVisible"
+        v-model="progressVisible"
         append-to-body
       >
         <el-progress :percentage="progressPercentage" color="var(--color-main-green)" />
@@ -247,8 +247,8 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
-import { Getter } from 'vuex-class'
+import { defineComponent, PropType } from 'vue'
+import { mapGetters } from 'vuex'
 import fs from 'fs'
 import { ipcRenderer } from 'electron'
 import { dialog } from '@electron/remote'
@@ -355,538 +355,524 @@ const collectAllIds = (nodes: ConnectionModelTree[]): string[] => {
   return ids
 }
 
-@Component({
+export default defineComponent({
+  name: 'ConnectionTransferDialog',
   components: {
     MyDialog,
     ConnectionPackageTree,
   },
-})
-export default class ConnectionTransferDialog extends Vue {
-  @Getter('currentTheme') private theme!: Theme
-  @Getter('activeConnection') private activeConnection!: ActiveConnection
-
-  @Prop({ default: false }) public visible!: boolean
-  @Prop({ default: 'export' }) public mode!: TransferDialogMode
-  @Prop({ default: undefined }) public preselectConnectionId?: string
-
-  private showDialog: boolean = this.visible
-  private confirmLoading = false
-
-  // Export state
-  private singleExportConnection: ConnectionModel | null = null
-  private exportTreeData: ConnectionModelTree[] = []
-  private exportInitialCheckedKeys: string[] = []
-  private exportSelectedConnectionIds: string[] = []
-  private includeSecrets = true
-  private includeCertificates = true
-  private includeDrafts = true
-  private encrypt = false
-  private passphrase = ''
-  private confirmPassphrase = ''
-
-  // Import state
-  private importFilePath = ''
-  private importErrorMessage = ''
-  private importErrorType: 'warning' | 'error' = 'error'
-  private pendingEncryptedEnvelope: EncryptedConnectionPackage | null = null
-  private decryptPassphrase = ''
-  private decrypting = false
-  private parsedPackage: ConnectionPackage | null = null
-  private importSearchKeyword = ''
-  private regenerateClientId = true
-  private clearMessagesOnOverwrite = false
-  private importSelectedConnectionIds: string[] = []
-  private previewRows: ImportPreviewRow[] = []
-  private progressVisible = false
-  private importProgress = 0
-
-  private get isSingleConnectionExport(): boolean {
-    return this.mode === 'export' && Boolean(this.preselectConnectionId)
-  }
-
-  private get dialogWidth(): string {
-    if (this.mode === 'import') return '820px'
-    return this.isSingleConnectionExport ? '480px' : '600px'
-  }
-
-  private get dialogTitle(): string {
-    return this.$t(this.mode === 'export' ? 'connections.pkgExportTitle' : 'connections.pkgImportTitle') as string
-  }
-
-  private get confirmBtnText(): string {
-    return this.$t(this.mode === 'export' ? 'connections.pkgExportBtn' : 'connections.pkgImportBtn') as string
-  }
-
-  private get filteredPreviewRows(): ImportPreviewRow[] {
-    return filterPreviewRows(this.previewRows, this.importSearchKeyword)
-  }
-
-  private get selectedCount(): number {
-    return this.importSelectedConnectionIds.length
-  }
-
-  private get addCount(): number {
-    return this.previewRows.filter((row) => row.action === 'add').length
-  }
-
-  private get overwriteCount(): number {
-    return this.previewRows.filter((row) => row.action === 'overwrite').length
-  }
-
-  private get allVisibleSelected(): boolean {
-    return this.filteredPreviewRows.length > 0 && this.filteredPreviewRows.every((row) => row.selected)
-  }
-
-  private get isVisibleIndeterminate(): boolean {
-    return this.filteredPreviewRows.some((row) => row.selected) && !this.allVisibleSelected
-  }
-
-  private get hasBlockedRows(): boolean {
-    return this.previewRows.some((row) => row.action === 'blocked')
-  }
-
-  private get progressPercentage(): number {
-    return Number((this.importProgress * 100).toFixed(1))
-  }
-
-  private get isConfirmDisabled(): boolean {
-    if (this.mode === 'export') {
-      return this.exportSelectedConnectionIds.length === 0
+  props: {
+    visible: {
+      type: Boolean,
+      default: false,
+    },
+    mode: {
+      type: String as PropType<TransferDialogMode>,
+      default: 'export',
+    },
+    preselectConnectionId: {
+      type: String,
+      default: undefined,
+    },
+  },
+  emits: ['imported', 'update:visible'],
+  data() {
+    return {
+      showDialog: this.visible,
+      confirmLoading: false,
+      // Export state
+      singleExportConnection: null as ConnectionModel | null,
+      exportTreeData: [] as ConnectionModelTree[],
+      exportInitialCheckedKeys: [] as string[],
+      exportSelectedConnectionIds: [] as string[],
+      includeSecrets: true,
+      includeCertificates: true,
+      includeDrafts: true,
+      encrypt: false,
+      passphrase: '',
+      confirmPassphrase: '',
+      // Import state
+      importFilePath: '',
+      importErrorMessage: '',
+      importErrorType: 'error' as 'warning' | 'error',
+      pendingEncryptedEnvelope: null as EncryptedConnectionPackage | null,
+      decryptPassphrase: '',
+      decrypting: false,
+      parsedPackage: null as ConnectionPackage | null,
+      importSearchKeyword: '',
+      regenerateClientId: true,
+      clearMessagesOnOverwrite: false,
+      importSelectedConnectionIds: [] as string[],
+      previewRows: [] as ImportPreviewRow[],
+      progressVisible: false,
+      importProgress: 0,
     }
-    if (!this.parsedPackage) return true
-    if (this.hasBlockedRows) return true
-    if (this.importSelectedConnectionIds.length === 0) return true
-    return false
-  }
-
-  @Watch('visible')
-  private async onVisibleChanged(val: boolean) {
-    this.showDialog = val
-    if (val && this.mode === 'export') {
-      await this.loadExportTarget()
-    }
-  }
-
-  private async loadExportTarget() {
-    try {
-      if (this.isSingleConnectionExport) {
-        this.exportTreeData = []
-        this.exportInitialCheckedKeys = []
+  },
+  computed: {
+    ...mapGetters({
+      theme: 'currentTheme',
+      activeConnection: 'activeConnection',
+    }),
+    isSingleConnectionExport(): boolean {
+      return this.mode === 'export' && Boolean(this.preselectConnectionId)
+    },
+    dialogWidth(): string {
+      if (this.mode === 'import') return '820px'
+      return this.isSingleConnectionExport ? '480px' : '600px'
+    },
+    dialogTitle(): string {
+      return this.$t(this.mode === 'export' ? 'connections.pkgExportTitle' : 'connections.pkgImportTitle') as string
+    },
+    confirmBtnText(): string {
+      return this.$t(this.mode === 'export' ? 'connections.pkgExportBtn' : 'connections.pkgImportBtn') as string
+    },
+    filteredPreviewRows(): ImportPreviewRow[] {
+      return filterPreviewRows(this.previewRows, this.importSearchKeyword)
+    },
+    selectedCount(): number {
+      return this.importSelectedConnectionIds.length
+    },
+    addCount(): number {
+      return this.previewRows.filter((row) => row.action === 'add').length
+    },
+    overwriteCount(): number {
+      return this.previewRows.filter((row) => row.action === 'overwrite').length
+    },
+    allVisibleSelected(): boolean {
+      return this.filteredPreviewRows.length > 0 && this.filteredPreviewRows.every((row) => row.selected)
+    },
+    isVisibleIndeterminate(): boolean {
+      return this.filteredPreviewRows.some((row) => row.selected) && !this.allVisibleSelected
+    },
+    hasBlockedRows(): boolean {
+      return this.previewRows.some((row) => row.action === 'blocked')
+    },
+    progressPercentage(): number {
+      return Number((this.importProgress * 100).toFixed(1))
+    },
+    isConfirmDisabled(): boolean {
+      if (this.mode === 'export') {
+        return this.exportSelectedConnectionIds.length === 0
+      }
+      if (!this.parsedPackage) return true
+      if (this.hasBlockedRows) return true
+      if (this.importSelectedConnectionIds.length === 0) return true
+      return false
+    },
+  },
+  watch: {
+    async visible(val: boolean) {
+      this.showDialog = val
+      if (val && this.mode === 'export') {
+        await this.loadExportTarget()
+      }
+    },
+  },
+  methods: {
+    async loadExportTarget() {
+      try {
+        if (this.isSingleConnectionExport) {
+          this.exportTreeData = []
+          this.exportInitialCheckedKeys = []
+          this.singleExportConnection = null
+          this.exportSelectedConnectionIds = []
+          const { connectionService } = useServices()
+          const conn = await connectionService.get(this.preselectConnectionId!, { remember: false })
+          this.singleExportConnection = conn ?? null
+          this.exportSelectedConnectionIds = conn?.id ? [conn.id] : []
+          return
+        }
         this.singleExportConnection = null
-        this.exportSelectedConnectionIds = []
-        const { connectionService } = useServices()
-        const conn = await connectionService.get(this.preselectConnectionId!, { remember: false })
-        this.singleExportConnection = conn ?? null
-        this.exportSelectedConnectionIds = conn?.id ? [conn.id] : []
-        return
+        const { collectionService } = useServices()
+        const treeData = ((await collectionService.getAll()) ?? []) as ConnectionModelTree[]
+        const sortRecursive = (items: ConnectionModelTree[]) => {
+          items.forEach((item) => {
+            if (item.isCollection && Array.isArray(item.children)) {
+              sortRecursive(item.children)
+            }
+          })
+          sortConnectionTree(items)
+        }
+        sortRecursive(treeData)
+        this.exportTreeData = treeData
+        const allKeys = collectAllIds(treeData)
+        this.exportInitialCheckedKeys = allKeys
+        this.exportSelectedConnectionIds = this.collectConnectionIds(treeData)
+      } catch (err) {
+        this.$message.error(err instanceof Error ? err.message : String(err))
       }
-      this.singleExportConnection = null
-      const { collectionService } = useServices()
-      const treeData = ((await collectionService.getAll()) ?? []) as ConnectionModelTree[]
-      const sortRecursive = (items: ConnectionModelTree[]) => {
-        items.forEach((item) => {
+    },
+    collectConnectionIds(nodes: ConnectionModelTree[]): string[] {
+      const ids: string[] = []
+      const visit = (items: ConnectionModelTree[]) => {
+        for (const item of items) {
           if (item.isCollection && Array.isArray(item.children)) {
-            sortRecursive(item.children)
+            visit(item.children)
+          } else if (item.id) {
+            ids.push(item.id)
           }
-        })
-        sortConnectionTree(items)
-      }
-      sortRecursive(treeData)
-      this.exportTreeData = treeData
-      const allKeys = collectAllIds(treeData)
-      this.exportInitialCheckedKeys = allKeys
-      this.exportSelectedConnectionIds = this.collectConnectionIds(treeData)
-    } catch (err) {
-      this.$message.error(err instanceof Error ? err.message : String(err))
-    }
-  }
-
-  private collectConnectionIds(nodes: ConnectionModelTree[]): string[] {
-    const ids: string[] = []
-    const visit = (items: ConnectionModelTree[]) => {
-      for (const item of items) {
-        if (item.isCollection && Array.isArray(item.children)) {
-          visit(item.children)
-        } else if (item.id) {
-          ids.push(item.id)
         }
       }
-    }
-    visit(nodes)
-    return ids
-  }
-
-  private onExportSelectionChange(payload: { connectionIds: string[] }) {
-    this.exportSelectedConnectionIds = payload.connectionIds
-  }
-
-  private toggleRowSelection(sourceId: string, checked: boolean) {
-    if (checked) {
-      if (!this.importSelectedConnectionIds.includes(sourceId)) {
-        this.importSelectedConnectionIds = [...this.importSelectedConnectionIds, sourceId]
-      }
-    } else {
-      this.importSelectedConnectionIds = this.importSelectedConnectionIds.filter((id) => id !== sourceId)
-    }
-    this.refreshPreview()
-  }
-
-  private toggleSelectAllVisible(checked: boolean) {
-    this.importSelectedConnectionIds = toggleVisibleSelection(
-      this.importSelectedConnectionIds,
-      this.filteredPreviewRows,
-      checked,
-    )
-    this.refreshPreview()
-  }
-
-  private async handleConfirm() {
-    if (this.mode === 'export') {
-      await this.handleExport()
-    } else {
-      await this.handleImport()
-    }
-  }
-
-  private async handleExport() {
-    if (this.exportSelectedConnectionIds.length === 0) {
-      this.$message.warning(this.$t('connections.pkgSelectAtLeastOne') as string)
-      return
-    }
-    if (this.encrypt) {
-      const error = validateExportPassphrase(this.passphrase, this.confirmPassphrase)
-      if (error === 'empty') {
-        this.$message.warning(this.$t('connections.pkgPassphraseRequired') as string)
-        return
-      }
-      if (error === 'whitespace') {
-        this.$message.warning(this.$t('connections.pkgPassphraseNoWhitespace') as string)
-        return
-      }
-      if (error === 'mismatch') {
-        this.$message.warning(this.$t('connections.pkgPassphraseMismatch') as string)
-        return
-      }
-    }
-
-    this.confirmLoading = true
-    try {
-      const { connectionTransferService } = useServices()
-      const pkg = await connectionTransferService.buildConnectionPackage(this.exportSelectedConnectionIds, {
-        includeSecrets: this.includeSecrets,
-        includeCertificates: this.includeCertificates,
-        includeDrafts: this.includeDrafts,
-      })
-      const payload = this.encrypt
-        ? JSON.stringify(encryptPackage(pkg, this.passphrase), null, 2)
-        : serializePackage(pkg)
-      const filename = buildExportFilename(
-        this.encrypt,
-        undefined,
-        this.isSingleConnectionExport ? this.singleExportConnection?.name : undefined,
-      )
-      const result: { status: 'saved' | 'cancelled' | 'error'; filePath?: string; error?: string } =
-        await ipcRenderer.invoke('exportConnectionPackage', { filename, payload })
-
-      if (result.status === 'saved') {
-        this.$message.success(this.$t('connections.pkgExportSuccess') as string)
-        this.resetState()
-      } else if (result.status === 'error') {
-        this.$message.error(
-          this.$t('connections.pkgExportFailed', { error: result.error || 'Unknown error' }) as string,
-        )
-      }
-    } catch (err) {
-      this.$message.error(
-        this.$t('connections.pkgExportFailed', {
-          error: err instanceof Error ? err.message : String(err),
-        }) as string,
-      )
-    } finally {
-      this.confirmLoading = false
-    }
-  }
-
-  private async chooseImportFile() {
-    try {
-      const result = await dialog.showOpenDialog({
-        properties: ['openFile'],
-        filters: [
-          { name: 'MQTTX Connection Package', extensions: ['json'] },
-          { name: 'All Files', extensions: ['*'] },
-        ],
-      })
-      if (result.canceled || !result.filePaths.length) return
-      const filePath = result.filePaths[0]
-      await this.loadImportFile(filePath)
-    } catch (err) {
-      this.setImportError(err instanceof Error ? err.message : String(err), 'error')
-    }
-  }
-
-  public async loadImportFile(filePath: string) {
-    this.importFilePath = filePath
-    this.importErrorMessage = ''
-    this.pendingEncryptedEnvelope = null
-    this.decryptPassphrase = ''
-    this.parsedPackage = null
-    this.importSearchKeyword = ''
-    this.previewRows = []
-    this.importSelectedConnectionIds = []
-
-    let parsed: unknown
-    try {
-      const raw = await fs.promises.readFile(filePath, 'utf8')
-      parsed = JSON.parse(raw)
-    } catch (err) {
-      this.setImportError(
-        `${this.$t('connections.readFileErr')} ${err instanceof Error ? err.message : String(err)}`,
-        'error',
-      )
-      return
-    }
-
-    const kind = detectPackageFormat(parsed)
-    if (kind === 'legacy-backup') {
-      this.setImportError(this.$t('connections.pkgLegacyBackupNotice') as string, 'warning')
-      return
-    }
-    if (kind === 'unsupported-version') {
-      this.setImportError(this.$t('connections.pkgUnsupportedVersion') as string, 'error')
-      return
-    }
-    if (kind === 'unknown') {
-      this.setImportError(this.$t('connections.pkgUnrecognizedFormat') as string, 'error')
-      return
-    }
-    if (kind === 'encrypted-connection-package') {
-      this.pendingEncryptedEnvelope = parsed as EncryptedConnectionPackage
-      return
-    }
-
-    try {
-      const pkg = parsePackage(parsed)
-      await this.activateParsedPackage(pkg)
-    } catch (err) {
-      this.setImportError(err instanceof Error ? err.message : String(err), 'error')
-    }
-  }
-
-  private async decryptPendingPackage() {
-    if (!this.pendingEncryptedEnvelope || !this.decryptPassphrase) return
-    this.decrypting = true
-    this.importErrorMessage = ''
-    try {
-      const pkg = decryptPackage(this.pendingEncryptedEnvelope, this.decryptPassphrase)
-      this.pendingEncryptedEnvelope = null
-      this.decryptPassphrase = ''
-      await this.activateParsedPackage(pkg)
-    } catch (err) {
-      if (err instanceof ConnectionPackageCryptoError && err.code === 'DECRYPTION_FAILED') {
-        this.setImportError(this.$t('connections.pkgDecryptFailed') as string, 'error')
+      visit(nodes)
+      return ids
+    },
+    onExportSelectionChange(payload: { connectionIds: string[] }) {
+      this.exportSelectedConnectionIds = payload.connectionIds
+    },
+    toggleRowSelection(sourceId: string, checked: boolean | string | number) {
+      if (checked) {
+        if (!this.importSelectedConnectionIds.includes(sourceId)) {
+          this.importSelectedConnectionIds = [...this.importSelectedConnectionIds, sourceId]
+        }
       } else {
+        this.importSelectedConnectionIds = this.importSelectedConnectionIds.filter((id) => id !== sourceId)
+      }
+      this.refreshPreview()
+    },
+    toggleSelectAllVisible(checked: boolean | string | number) {
+      this.importSelectedConnectionIds = toggleVisibleSelection(
+        this.importSelectedConnectionIds,
+        this.filteredPreviewRows,
+        Boolean(checked),
+      )
+      this.refreshPreview()
+    },
+    async handleConfirm() {
+      if (this.mode === 'export') {
+        await this.handleExport()
+      } else {
+        await this.handleImport()
+      }
+    },
+    async handleExport() {
+      if (this.exportSelectedConnectionIds.length === 0) {
+        this.$message.warning(this.$t('connections.pkgSelectAtLeastOne') as string)
+        return
+      }
+      if (this.encrypt) {
+        const error = validateExportPassphrase(this.passphrase, this.confirmPassphrase)
+        if (error === 'empty') {
+          this.$message.warning(this.$t('connections.pkgPassphraseRequired') as string)
+          return
+        }
+        if (error === 'whitespace') {
+          this.$message.warning(this.$t('connections.pkgPassphraseNoWhitespace') as string)
+          return
+        }
+        if (error === 'mismatch') {
+          this.$message.warning(this.$t('connections.pkgPassphraseMismatch') as string)
+          return
+        }
+      }
+
+      this.confirmLoading = true
+      try {
+        const { connectionTransferService } = useServices()
+        const pkg = await connectionTransferService.buildConnectionPackage(this.exportSelectedConnectionIds, {
+          includeSecrets: this.includeSecrets,
+          includeCertificates: this.includeCertificates,
+          includeDrafts: this.includeDrafts,
+        })
+        const payload = this.encrypt
+          ? JSON.stringify(encryptPackage(pkg, this.passphrase), null, 2)
+          : serializePackage(pkg)
+        const filename = buildExportFilename(
+          this.encrypt,
+          undefined,
+          this.isSingleConnectionExport ? this.singleExportConnection?.name : undefined,
+        )
+        const result: { status: 'saved' | 'cancelled' | 'error'; filePath?: string; error?: string } =
+          await ipcRenderer.invoke('exportConnectionPackage', { filename, payload })
+
+        if (result.status === 'saved') {
+          this.$message.success(this.$t('connections.pkgExportSuccess') as string)
+          this.resetState()
+        } else if (result.status === 'error') {
+          this.$message.error(
+            this.$t('connections.pkgExportFailed', { error: result.error || 'Unknown error' }) as string,
+          )
+        }
+      } catch (err) {
+        this.$message.error(
+          this.$t('connections.pkgExportFailed', {
+            error: err instanceof Error ? err.message : String(err),
+          }) as string,
+        )
+      } finally {
+        this.confirmLoading = false
+      }
+    },
+    async chooseImportFile() {
+      try {
+        const result = await dialog.showOpenDialog({
+          properties: ['openFile'],
+          filters: [
+            { name: 'MQTTX Connection Package', extensions: ['json'] },
+            { name: 'All Files', extensions: ['*'] },
+          ],
+        })
+        if (result.canceled || !result.filePaths.length) return
+        const filePath = result.filePaths[0]
+        await this.loadImportFile(filePath)
+      } catch (err) {
         this.setImportError(err instanceof Error ? err.message : String(err), 'error')
       }
-    } finally {
-      this.decrypting = false
-    }
-  }
-
-  private async activateParsedPackage(pkg: ConnectionPackage) {
-    this.parsedPackage = pkg
-    this.importSearchKeyword = ''
-    this.regenerateClientId = true
-    this.clearMessagesOnOverwrite = false
-    try {
-      const { connectionTransferService } = useServices()
-      const wirePkg = normalizePackageForWire(pkg)
-      const initialPreview = await connectionTransferService.previewImport(wirePkg, 'overwrite', {
-        activeConnectionIds: getActiveConnectionIds(this.activeConnection),
-      })
-      this.importSelectedConnectionIds = getDefaultSelectedImportIds(initialPreview)
-      await this.refreshPreview()
-    } catch (err) {
-      this.setImportError(err instanceof Error ? err.message : String(err), 'error')
-    }
-  }
-
-  private async refreshPreview() {
-    if (!this.parsedPackage) {
+    },
+    async loadImportFile(filePath: string) {
+      this.importFilePath = filePath
+      this.importErrorMessage = ''
+      this.pendingEncryptedEnvelope = null
+      this.decryptPassphrase = ''
+      this.parsedPackage = null
+      this.importSearchKeyword = ''
       this.previewRows = []
-      return
-    }
-    try {
-      const { connectionTransferService } = useServices()
-      const wirePkg = normalizePackageForWire(this.parsedPackage)
-      this.previewRows = await connectionTransferService.previewImport(wirePkg, 'overwrite', {
-        selectedIds: this.importSelectedConnectionIds,
-        activeConnectionIds: getActiveConnectionIds(this.activeConnection),
-      })
-    } catch (err) {
-      this.setImportError(err instanceof Error ? err.message : String(err), 'error')
-    }
-  }
+      this.importSelectedConnectionIds = []
 
-  private async handleImport() {
-    if (!this.parsedPackage || this.hasBlockedRows) return
-    if (this.importSelectedConnectionIds.length === 0) {
-      this.$message.warning(this.$t('connections.pkgSelectAtLeastOne') as string)
-      return
-    }
-
-    if (this.overwriteCount > 0) {
+      let parsed: unknown
       try {
-        await this.$confirm(
-          this.$t('connections.pkgOverwriteConfirm', { count: this.overwriteCount }) as string,
-          this.$t('common.warning') as string,
-          { type: 'warning' },
+        const raw = await fs.promises.readFile(filePath, 'utf8')
+        parsed = JSON.parse(raw)
+      } catch (err) {
+        this.setImportError(
+          `${this.$t('connections.readFileErr')} ${err instanceof Error ? err.message : String(err)}`,
+          'error',
         )
-      } catch {
         return
       }
-    }
 
-    this.confirmLoading = true
-    this.importProgress = 0
-    this.progressVisible = true
-    try {
-      const { connectionTransferService } = useServices()
-      const wirePkg = normalizePackageForWire(this.parsedPackage)
-      const result = await connectionTransferService.importPackage(
-        wirePkg,
-        {
-          mode: 'overwrite',
-          selectedIds: this.importSelectedConnectionIds,
-          regenerateClientId: this.regenerateClientId,
-          clearMessages: this.clearMessagesOnOverwrite,
-          activeConnectionIds: getActiveConnectionIds(this.activeConnection),
-        },
-        (progress: number) => {
-          this.importProgress = progress
-        },
-      )
-      this.importProgress = 1
-      this.$message.success(
-        this.$t('connections.pkgImportResult', {
-          added: result.added,
-          overwritten: result.overwritten,
-          skipped: result.skipped,
-        }) as string,
-      )
-      // Reload connection list in place without location.reload(), keeping live MQTT connections online.
-      emitAgentDataChanged('connections')
-      const currentRouteId = this.$route?.params?.id
-      if (currentRouteId && result.overwrittenIds.includes(currentRouteId)) {
-        this.$notify({
-          title: this.$t('common.warning') as string,
-          message: this.$t('connections.pkgActiveConnectionOverwritten') as string,
-          type: 'info',
-          duration: 5000,
-        })
+      const kind = detectPackageFormat(parsed)
+      if (kind === 'legacy-backup') {
+        this.setImportError(this.$t('connections.pkgLegacyBackupNotice') as string, 'warning')
+        return
       }
-      this.$emit('imported', result)
-      this.resetState()
-    } catch (err) {
-      this.$message.error(
-        this.$t('connections.pkgImportFailed', {
-          error: err instanceof Error ? err.message : String(err),
-        }) as string,
-      )
-    } finally {
-      this.progressVisible = false
-      this.confirmLoading = false
-    }
-  }
+      if (kind === 'unsupported-version') {
+        this.setImportError(this.$t('connections.pkgUnsupportedVersion') as string, 'error')
+        return
+      }
+      if (kind === 'unknown') {
+        this.setImportError(this.$t('connections.pkgUnrecognizedFormat') as string, 'error')
+        return
+      }
+      if (kind === 'encrypted-connection-package') {
+        this.pendingEncryptedEnvelope = parsed as EncryptedConnectionPackage
+        return
+      }
 
-  private setImportError(message: string, type: 'warning' | 'error') {
-    this.importErrorMessage = message
-    this.importErrorType = type
-  }
-
-  private actionLabel(action: PreviewAction): string {
-    switch (action) {
-      case 'add':
-        return this.$t('connections.pkgActionAdd') as string
-      case 'overwrite':
-        return this.$t('connections.pkgActionOverwrite') as string
-      case 'blocked':
-        return this.$t('connections.pkgActionBlocked') as string
-      default:
-        return this.$t('connections.pkgActionSkip') as string
-    }
-  }
-
-  private actionTagType(action: PreviewAction): string {
-    switch (action) {
-      case 'add':
-        return 'success'
-      case 'overwrite':
-        return 'warning'
-      case 'blocked':
-        return 'danger'
-      default:
-        return 'info'
-    }
-  }
-
-  private formatWarnings(row: ImportPreviewRow): string {
-    if (!row.warnings.length) return '—'
-    return row.warnings
-      .map((warning) => {
-        switch (warning) {
-          case 'missing-certificate':
-            return this.$t('connections.pkgWarnMissingCert') as string
-          case 'certificate-not-embedded':
-            return this.$t('connections.pkgWarnCertNotEmbedded') as string
-          case 'duplicate-name':
-            return this.$t('connections.pkgWarnDuplicateName', { name: row.resolvedName }) as string
-          case 'active-connection':
-            return this.$t('connections.pkgWarnActiveConnection') as string
-          case 'existing-connection':
-            return this.$t(
-              row.action === 'overwrite'
-                ? 'connections.pkgWarnExistingOverwrite'
-                : 'connections.pkgWarnExistingSkipped',
-            ) as string
-          case 'redacted-secrets':
-            return this.$t('connections.pkgWarnRedactedSecrets') as string
-          default:
-            return warning
+      try {
+        const pkg = parsePackage(parsed)
+        await this.activateParsedPackage(pkg)
+      } catch (err) {
+        this.setImportError(err instanceof Error ? err.message : String(err), 'error')
+      }
+    },
+    async decryptPendingPackage() {
+      if (!this.pendingEncryptedEnvelope || !this.decryptPassphrase) return
+      this.decrypting = true
+      this.importErrorMessage = ''
+      try {
+        const pkg = decryptPackage(this.pendingEncryptedEnvelope, this.decryptPassphrase)
+        this.pendingEncryptedEnvelope = null
+        this.decryptPassphrase = ''
+        await this.activateParsedPackage(pkg)
+      } catch (err) {
+        if (err instanceof ConnectionPackageCryptoError && err.code === 'DECRYPTION_FAILED') {
+          this.setImportError(this.$t('connections.pkgDecryptFailed') as string, 'error')
+        } else {
+          this.setImportError(err instanceof Error ? err.message : String(err), 'error')
         }
-      })
-      .join(' / ')
-  }
+      } finally {
+        this.decrypting = false
+      }
+    },
+    async activateParsedPackage(pkg: ConnectionPackage) {
+      this.parsedPackage = pkg
+      this.importSearchKeyword = ''
+      this.regenerateClientId = true
+      this.clearMessagesOnOverwrite = false
+      try {
+        const { connectionTransferService } = useServices()
+        const wirePkg = normalizePackageForWire(pkg)
+        const initialPreview = await connectionTransferService.previewImport(wirePkg, 'overwrite', {
+          activeConnectionIds: getActiveConnectionIds(this.activeConnection),
+        })
+        this.importSelectedConnectionIds = getDefaultSelectedImportIds(initialPreview)
+        await this.refreshPreview()
+      } catch (err) {
+        this.setImportError(err instanceof Error ? err.message : String(err), 'error')
+      }
+    },
+    async refreshPreview() {
+      if (!this.parsedPackage) {
+        this.previewRows = []
+        return
+      }
+      try {
+        const { connectionTransferService } = useServices()
+        const wirePkg = normalizePackageForWire(this.parsedPackage)
+        this.previewRows = await connectionTransferService.previewImport(wirePkg, 'overwrite', {
+          selectedIds: this.importSelectedConnectionIds,
+          activeConnectionIds: getActiveConnectionIds(this.activeConnection),
+        })
+      } catch (err) {
+        this.setImportError(err instanceof Error ? err.message : String(err), 'error')
+      }
+    },
+    async handleImport() {
+      if (!this.parsedPackage || this.hasBlockedRows) return
+      if (this.importSelectedConnectionIds.length === 0) {
+        this.$message.warning(this.$t('connections.pkgSelectAtLeastOne') as string)
+        return
+      }
 
-  private resetState() {
-    this.showDialog = false
-    this.$emit('update:visible', false)
-    this.confirmLoading = false
-    this.singleExportConnection = null
-    this.exportTreeData = []
-    this.exportInitialCheckedKeys = []
-    this.exportSelectedConnectionIds = []
-    this.includeSecrets = true
-    this.includeCertificates = true
-    this.includeDrafts = true
-    this.encrypt = false
-    this.passphrase = ''
-    this.confirmPassphrase = ''
-    this.importFilePath = ''
-    this.importErrorMessage = ''
-    this.importErrorType = 'error'
-    this.pendingEncryptedEnvelope = null
-    this.decryptPassphrase = ''
-    this.decrypting = false
-    this.parsedPackage = null
-    this.importSearchKeyword = ''
-    this.regenerateClientId = true
-    this.clearMessagesOnOverwrite = false
-    this.importSelectedConnectionIds = []
-    this.previewRows = []
-    this.progressVisible = false
-    this.importProgress = 0
-  }
-}
+      if (this.overwriteCount > 0) {
+        try {
+          await this.$confirm(
+            this.$t('connections.pkgOverwriteConfirm', { count: this.overwriteCount }) as string,
+            this.$t('common.warning') as string,
+            { type: 'warning' },
+          )
+        } catch {
+          return
+        }
+      }
+
+      this.confirmLoading = true
+      this.importProgress = 0
+      this.progressVisible = true
+      try {
+        const { connectionTransferService } = useServices()
+        const wirePkg = normalizePackageForWire(this.parsedPackage)
+        const result = await connectionTransferService.importPackage(
+          wirePkg,
+          {
+            mode: 'overwrite',
+            selectedIds: this.importSelectedConnectionIds,
+            regenerateClientId: this.regenerateClientId,
+            clearMessages: this.clearMessagesOnOverwrite,
+            activeConnectionIds: getActiveConnectionIds(this.activeConnection),
+          },
+          (progress: number) => {
+            this.importProgress = progress
+          },
+        )
+        this.importProgress = 1
+        this.$message.success(
+          this.$t('connections.pkgImportResult', {
+            added: result.added,
+            overwritten: result.overwritten,
+            skipped: result.skipped,
+          }) as string,
+        )
+        // Reload connection list in place without location.reload(), keeping live MQTT connections online.
+        emitAgentDataChanged('connections')
+        const currentRouteId = this.$route?.params?.id
+        if (currentRouteId && result.overwrittenIds.includes(currentRouteId as string)) {
+          this.$notify({
+            title: this.$t('common.warning') as string,
+            message: this.$t('connections.pkgActiveConnectionOverwritten') as string,
+            type: 'info',
+            duration: 5000,
+          })
+        }
+        this.$emit('imported', result)
+        this.resetState()
+      } catch (err) {
+        this.$message.error(
+          this.$t('connections.pkgImportFailed', {
+            error: err instanceof Error ? err.message : String(err),
+          }) as string,
+        )
+      } finally {
+        this.progressVisible = false
+        this.confirmLoading = false
+      }
+    },
+    setImportError(message: string, type: 'warning' | 'error') {
+      this.importErrorMessage = message
+      this.importErrorType = type
+    },
+    actionLabel(action: PreviewAction): string {
+      switch (action) {
+        case 'add':
+          return this.$t('connections.pkgActionAdd') as string
+        case 'overwrite':
+          return this.$t('connections.pkgActionOverwrite') as string
+        case 'blocked':
+          return this.$t('connections.pkgActionBlocked') as string
+        default:
+          return this.$t('connections.pkgActionSkip') as string
+      }
+    },
+    actionTagType(action: PreviewAction): string {
+      switch (action) {
+        case 'add':
+          return 'success'
+        case 'overwrite':
+          return 'warning'
+        case 'blocked':
+          return 'danger'
+        default:
+          return 'info'
+      }
+    },
+    formatWarnings(row: ImportPreviewRow): string {
+      if (!row.warnings.length) return '—'
+      return row.warnings
+        .map((warning) => {
+          switch (warning) {
+            case 'missing-certificate':
+              return this.$t('connections.pkgWarnMissingCert') as string
+            case 'certificate-not-embedded':
+              return this.$t('connections.pkgWarnCertNotEmbedded') as string
+            case 'duplicate-name':
+              return this.$t('connections.pkgWarnDuplicateName', { name: row.resolvedName }) as string
+            case 'active-connection':
+              return this.$t('connections.pkgWarnActiveConnection') as string
+            case 'existing-connection':
+              return this.$t(
+                row.action === 'overwrite'
+                  ? 'connections.pkgWarnExistingOverwrite'
+                  : 'connections.pkgWarnExistingSkipped',
+              ) as string
+            case 'redacted-secrets':
+              return this.$t('connections.pkgWarnRedactedSecrets') as string
+            default:
+              return warning
+          }
+        })
+        .join(' / ')
+    },
+    resetState() {
+      this.showDialog = false
+      this.$emit('update:visible', false)
+      this.confirmLoading = false
+      this.singleExportConnection = null
+      this.exportTreeData = []
+      this.exportInitialCheckedKeys = []
+      this.exportSelectedConnectionIds = []
+      this.includeSecrets = true
+      this.includeCertificates = true
+      this.includeDrafts = true
+      this.encrypt = false
+      this.passphrase = ''
+      this.confirmPassphrase = ''
+      this.importFilePath = ''
+      this.importErrorMessage = ''
+      this.importErrorType = 'error'
+      this.pendingEncryptedEnvelope = null
+      this.decryptPassphrase = ''
+      this.decrypting = false
+      this.parsedPackage = null
+      this.importSearchKeyword = ''
+      this.regenerateClientId = true
+      this.clearMessagesOnOverwrite = false
+      this.importSelectedConnectionIds = []
+      this.previewRows = []
+      this.progressVisible = false
+      this.importProgress = 0
+    },
+  },
+})
 </script>
 
 <style lang="scss" scoped>

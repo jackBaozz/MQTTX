@@ -1,7 +1,7 @@
 <template>
   <my-dialog
     :title="$t('connections.exportData')"
-    :visible.sync="showDialog"
+    v-model:visible="showDialog"
     class="export-data"
     width="350px"
     :confirmLoading="confirmLoading"
@@ -29,11 +29,11 @@
               v-if="connection"
               placement="top"
               :effect="theme !== 'light' ? 'light' : 'dark'"
-              :open-delay="500"
+              :show-after="500"
               :content="$t('connections.allConnectionsTips')"
             >
               <a href="javascript:;" class="icon-tip">
-                <i class="el-icon-question"></i>
+                <el-icon class="el-icon-question"><el-icon-question /></el-icon>
               </a>
             </el-tooltip>
             <el-switch v-model="record.allConnections" :disabled="!connection"></el-switch>
@@ -45,17 +45,17 @@
       width="50%"
       :title="$t('settings.exportProgress')"
       :close-on-click-modal="false"
-      :visible.sync="progressVisible"
+      v-model="progressVisible"
       append-to-body
     >
-      <el-progress :percentage="getProgressNumber(this.exportProgress)" color="var(--color-main-green)"></el-progress>
+      <el-progress :percentage="getProgressNumber(exportProgress)" color="var(--color-main-green)"></el-progress>
     </el-dialog>
   </my-dialog>
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
-import { Getter } from 'vuex-class'
+import { defineComponent, PropType } from 'vue'
+import { mapGetters } from 'vuex'
 import { ipcRenderer } from 'electron'
 import MyDialog from './MyDialog.vue'
 
@@ -66,97 +66,108 @@ interface ExportForm {
   allConnections: boolean
 }
 
-@Component({
+export default defineComponent({
+  name: 'ExportData',
   components: {
     MyDialog,
   },
-})
-export default class ExportData extends Vue {
-  @Getter('currentTheme') private theme!: Theme
-
-  @Prop({ default: undefined }) public connection!: ConnectionModel
-  @Prop({ default: false }) public visible!: boolean
-
-  private showDialog: boolean = this.visible
-  private confirmLoading = false
-  private progressVisible = false
-  private exportProgress = 0
-  private record: ExportForm = {
-    exportFormat: 'JSON',
-    allConnections: false,
-  }
-
-  @Watch('visible')
-  private onVisibleChanged(val: boolean) {
-    this.showDialog = val
-  }
-
-  private exportData() {
-    // Use stream export for all formats to avoid memory issues
-    this.streamExportData()
-  }
-
-  private streamExportData() {
-    this.confirmLoading = true
-
-    let filename = this.$t('connections.allConnections') as string
-    if (!this.record.allConnections) {
-      filename = this.connection.name
+  props: {
+    connection: {
+      type: Object as PropType<ConnectionModel | undefined>,
+      default: undefined,
+    },
+    visible: {
+      type: Boolean,
+      default: false,
+    },
+  },
+  emits: ['update:visible'],
+  data() {
+    return {
+      showDialog: this.visible,
+      confirmLoading: false,
+      progressVisible: false,
+      exportProgress: 0,
+      record: {
+        exportFormat: 'JSON',
+        allConnections: false,
+      } as ExportForm,
     }
-
-    const connectionId = this.record.allConnections ? undefined : this.connection.id
-
-    ipcRenderer.send('streamExportData', filename, this.record.exportFormat, connectionId)
-
-    // Listen for progress updates
-    ipcRenderer.on('exportProgress', (event, progress: number) => {
-      // Show progress dialog when first progress event is received (after user selects save location)
-      if (!this.progressVisible) {
-        this.progressVisible = true
-      }
-      this.exportProgress = progress
-    })
-
-    ipcRenderer.on('saved', () => {
-      // Show 100% progress for a moment before closing
-      this.exportProgress = 1
-
-      setTimeout(() => {
-        this.$message.success(`${filename} ${this.$t('common.exportSuccess')}`)
-        this.resetData()
-      }, 800) // Wait 800ms to let user see the completion
-    })
-
-    ipcRenderer.on('exportError', (event, error: string) => {
-      this.$message.error(`Export failed: ${error}`)
-      this.progressVisible = false
-      this.confirmLoading = false
-    })
-  }
-
-  private resetData() {
-    this.showDialog = false
-    this.progressVisible = false
-    this.$emit('update:visible', false)
-    this.confirmLoading = false
-    this.exportProgress = 0
-    ipcRenderer.removeAllListeners('saved')
-    ipcRenderer.removeAllListeners('exportProgress')
-    ipcRenderer.removeAllListeners('exportError')
-  }
-
-  private getProgressNumber(progress: number | string) {
-    return Number((typeof progress === 'string' ? Number(progress) * 100 : progress * 100).toFixed(1))
-  }
-
-  private created() {
+  },
+  computed: {
+    ...mapGetters({
+      theme: 'currentTheme',
+    }),
+  },
+  watch: {
+    visible(val: boolean) {
+      this.showDialog = val
+    },
+  },
+  created() {
     this.record.allConnections = !this.connection ? true : false
-  }
-}
+  },
+  methods: {
+    exportData() {
+      // Use stream export for all formats to avoid memory issues
+      this.streamExportData()
+    },
+    streamExportData() {
+      this.confirmLoading = true
+
+      let filename = this.$t('connections.allConnections') as string
+      if (!this.record.allConnections && this.connection) {
+        filename = this.connection.name
+      }
+
+      const connectionId = this.record.allConnections ? undefined : this.connection?.id
+
+      ipcRenderer.send('streamExportData', filename, this.record.exportFormat, connectionId)
+
+      // Listen for progress updates
+      ipcRenderer.on('exportProgress', (_event, progress: number) => {
+        // Show progress dialog when first progress event is received (after user selects save location)
+        if (!this.progressVisible) {
+          this.progressVisible = true
+        }
+        this.exportProgress = progress
+      })
+
+      ipcRenderer.on('saved', () => {
+        // Show 100% progress for a moment before closing
+        this.exportProgress = 1
+
+        setTimeout(() => {
+          this.$message.success(`${filename} ${this.$t('common.exportSuccess')}`)
+          this.resetData()
+        }, 800) // Wait 800ms to let user see the completion
+      })
+
+      ipcRenderer.on('exportError', (_event, error: string) => {
+        this.$message.error(`Export failed: ${error}`)
+        this.progressVisible = false
+        this.confirmLoading = false
+      })
+    },
+    resetData() {
+      this.showDialog = false
+      this.progressVisible = false
+      this.$emit('update:visible', false)
+      this.confirmLoading = false
+      this.exportProgress = 0
+      ipcRenderer.removeAllListeners('saved')
+      ipcRenderer.removeAllListeners('exportProgress')
+      ipcRenderer.removeAllListeners('exportError')
+    },
+    getProgressNumber(progress: number | string) {
+      return Number((typeof progress === 'string' ? Number(progress) * 100 : progress * 100).toFixed(1))
+    },
+  },
+})
 </script>
 
 <style lang="scss">
-@import '~@/assets/scss/mixins.scss';
+@import '@/assets/scss/mixins.scss';
 
 .export-data {
   .el-dialog__body {

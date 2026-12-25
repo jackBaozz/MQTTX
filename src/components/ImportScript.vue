@@ -1,7 +1,7 @@
 <template>
   <my-dialog
     :title="title"
-    :visible.sync="showDialog"
+    v-model:visible="showDialog"
     class="import-data"
     width="350px"
     :confirmLoading="confirmLoading"
@@ -12,7 +12,7 @@
       <el-row :gutter="20">
         <el-col :span="24">
           <el-form-item :label="$t('connections.importFormat')">
-            <el-input size="small" v-model="format" readonly></el-input>
+            <el-input size="small" :model-value="format" readonly></el-input>
           </el-form-item>
         </el-col>
         <el-col :span="22">
@@ -22,7 +22,7 @@
         </el-col>
         <el-col :span="2">
           <a href="javascript:;" class="icon-upload" @click="getFileData">
-            <i class="el-icon-folder-opened"></i>
+            <el-icon class="el-icon-folder-opened"><el-icon-folder-opened /></el-icon>
           </a>
         </el-col>
         <el-collapse-transition>
@@ -34,7 +34,7 @@
             </el-col>
             <el-col :span="2">
               <a href="javascript:;" class="icon-upload icon-file-name">
-                <i class="el-icon-document-checked"></i>
+                <el-icon class="el-icon-document-checked"><el-icon-document-checked /></el-icon>
               </a>
             </el-col>
           </div>
@@ -45,116 +45,134 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
-import { Getter } from 'vuex-class'
+import { defineComponent, PropType } from 'vue'
+import { mapGetters } from 'vuex'
 import fs from 'fs'
 import { dialog } from '@electron/remote'
+import type { ElLoading } from 'element-plus'
 import MyDialog from './MyDialog.vue'
-import { ElLoadingComponent } from 'element-ui/types/loading'
 
-@Component({
+type LoadingInstance = ReturnType<typeof ElLoading.service>
+
+export default defineComponent({
+  name: 'ImportScript',
   components: {
     MyDialog,
   },
-})
-export default class ImportScript extends Vue {
-  @Getter('currentTheme') private theme!: Theme
-
-  @Prop({ default: false }) public visible!: boolean
-  @Prop({ required: true }) public title!: string
-  @Prop({ required: true }) public extension!: string
-  @Prop({ required: true }) public format!: FunctionType | SchemaType
-
-  private showDialog: boolean = this.visible
-  private confirmLoading = false
-  private record: ImportScriptForm = {
-    filePath: '',
-    fileName: '',
-    fileContent: '',
-  }
-
-  @Watch('visible')
-  private onVisibleChanged(val: boolean) {
-    this.showDialog = val
-  }
-
-  private getFileData() {
-    let loading: ElLoadingComponent | undefined = undefined
-    const extensions = this.extension === 'avsc' ? ['avsc', 'json'] : [`${this.extension}`]
-    dialog
-      .showOpenDialog({
-        properties: ['openFile'],
-        filters: [{ name: '', extensions }],
-      })
-      .then((res) => {
-        const { filePaths } = res
-        if (filePaths.length) {
-          loading = this.$loading({
-            target: '.import-data .el-dialog',
-            spinner: 'el-icon-loading',
-          })
-          const filePath = filePaths[0]
-          this.getFileContentByFs(filePath)
+  props: {
+    visible: {
+      type: Boolean,
+      default: false,
+    },
+    title: {
+      type: String,
+      required: true,
+    },
+    extension: {
+      type: String,
+      required: true,
+    },
+    format: {
+      type: String as PropType<FunctionType | SchemaType>,
+      required: true,
+    },
+  },
+  emits: ['update:visible', 'finish'],
+  data() {
+    return {
+      showDialog: this.visible,
+      confirmLoading: false,
+      record: {
+        filePath: '',
+        fileName: '',
+        fileContent: '',
+      } as ImportScriptForm,
+    }
+  },
+  computed: {
+    ...mapGetters({
+      theme: 'currentTheme',
+    }),
+  },
+  watch: {
+    visible(val: boolean) {
+      this.showDialog = val
+    },
+  },
+  methods: {
+    getFileData() {
+      let loading: LoadingInstance | undefined = undefined
+      const extensions = this.extension === 'avsc' ? ['avsc', 'json'] : [`${this.extension}`]
+      dialog
+        .showOpenDialog({
+          properties: ['openFile'],
+          filters: [{ name: '', extensions }],
+        })
+        .then((res) => {
+          const { filePaths } = res
+          if (filePaths.length) {
+            loading = this.$loading({
+              target: '.import-data .el-dialog',
+            })
+            const filePath = filePaths[0]
+            this.getFileContentByFs(filePath)
+          }
+        })
+        .catch((err: Error) => {
+          this.$message.error(err.message)
+        })
+        .finally(() => {
+          loading?.close()
+        })
+    },
+    getFileContentByFs(filePath: string) {
+      fs.readFile(filePath, 'utf-8', (err, content) => {
+        if (err) {
+          this.$message.error(`${this.$t('connections.readFileErr')}${err.message}`)
+          return
+        }
+        try {
+          this.assignValueToRecord(filePath, content)
+        } catch (err) {
+          this.$message.error((err as Error).toString())
         }
       })
-      .catch((err: Error) => {
-        this.$message.error(err.message)
-      })
-      .finally(() => {
-        loading?.close()
-      })
-  }
-
-  private getFileContentByFs(filePath: string) {
-    fs.readFile(filePath, 'utf-8', (err, content) => {
-      if (err) {
-        this.$message.error(`${this.$t('connections.readFileErr')}${err.message}`)
+    },
+    assignValueToRecord(filePath: string, fileContent: string) {
+      if (fileContent) {
+        if (!fileContent) {
+          this.$message.error(this.$tc('connections.fileContentRequired'))
+          return
+        }
+        this.record.filePath = filePath
+        const nameIndex = filePath.split('/').length - 1
+        this.record.fileName = filePath.split('/')[nameIndex]
+        this.record.fileContent = fileContent
+      }
+    },
+    async importData() {
+      this.confirmLoading = true
+      if (!this.record.fileContent.length) {
+        this.$message.error(this.$tc('connections.uploadFileTip'))
         return
       }
-      try {
-        this.assignValueToRecord(filePath, content)
-      } catch (err) {
-        this.$message.error((err as Error).toString())
+      this.confirmLoading = false
+      // avoid display twice message
+      // this.$message.success(this.$tc('common.importSuccess'))
+      this.$emit('finish', this.record)
+      this.resetData()
+    },
+    resetData() {
+      this.showDialog = false
+      this.$emit('update:visible', false)
+      this.record = {
+        filePath: '',
+        fileName: '',
+        fileContent: '',
       }
-    })
-  }
-
-  private assignValueToRecord(filePath: string, fileContent: string) {
-    if (fileContent) {
-      if (!fileContent) {
-        this.$message.error(this.$tc('connections.fileContentRequired'))
-        return
-      }
-      this.record.filePath = filePath
-      const nameIndex = filePath.split('/').length - 1
-      this.record.fileName = filePath.split('/')[nameIndex]
-      this.record.fileContent = fileContent
-    }
-  }
-
-  private async importData() {
-    this.confirmLoading = true
-    if (!this.record.fileContent.length) {
-      this.$message.error(this.$tc('connections.uploadFileTip'))
-      return
-    }
-    this.confirmLoading = false
-    // avoid display twice message
-    // this.$message.success(this.$tc('common.importSuccess'))
-    this.$emit('finish', this.record)
-    this.resetData()
-  }
-
-  private resetData() {
-    this.showDialog = false
-    this.$emit('update:visible', false)
-    this.record = {
-      filePath: '',
-      fileName: '',
-      fileContent: '',
-    }
-  }
-}
+    },
+  },
+})
 </script>
 
 <style lang="scss">

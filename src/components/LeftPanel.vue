@@ -8,10 +8,11 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue } from 'vue-property-decorator'
+import { defineComponent } from 'vue'
 
-@Component
-export default class LeftPanel extends Vue {}
+export default defineComponent({
+  name: 'LeftPanel',
+})
 </script>
 
 <style lang="scss">

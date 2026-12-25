@@ -13,47 +13,48 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue } from 'vue-property-decorator'
-import { Getter } from 'vuex-class'
+import { defineComponent } from 'vue'
+import { mapGetters } from 'vuex'
 import { ipcRenderer } from 'electron'
 
-@Component
-export default class DatabaseError extends Vue {
-  @Getter('connectDatabaseFailMessage') private connectDatabaseFailMessage!: string
-
-  private rebuildDatabase() {
-    ipcRenderer.send('rebuildDatabase')
-  }
-
-  private confirmRebuild() {
-    this.$confirm(this.$t('common.database.rebuildConfirmMessage') as string, {
-      title: this.$t('common.database.rebuildConfirmTitle') as string,
-      showClose: false,
-      closeOnClickModal: false,
-      confirmButtonText: this.$t('common.confirm') as string,
-      cancelButtonText: this.$t('common.cancel') as string,
-      type: 'warning',
-      beforeClose: (action, instance, done) => {
-        if (action === 'confirm') {
-          instance.confirmButtonLoading = true
-          instance.confirmButtonText = this.$t('common.database.loading') as string
-        }
-        done()
-      },
-    }).then(() => {
-      try {
-        this.rebuildDatabase()
-        this.$log.info('Database rebuild completed. The application will restart')
-      } catch (error) {
-        this.$log.error(`Failed to rebuilding database: ${error}`)
-      }
-    })
-  }
-
-  private mounted() {
+export default defineComponent({
+  name: 'DatabaseError',
+  computed: {
+    ...mapGetters(['connectDatabaseFailMessage']),
+  },
+  mounted() {
     this.$log.error(`Database error - ${this.connectDatabaseFailMessage}`)
-  }
-}
+  },
+  methods: {
+    rebuildDatabase() {
+      ipcRenderer.send('rebuildDatabase')
+    },
+    confirmRebuild() {
+      this.$confirm(this.$t('common.database.rebuildConfirmMessage') as string, {
+        title: this.$t('common.database.rebuildConfirmTitle') as string,
+        showClose: false,
+        closeOnClickModal: false,
+        confirmButtonText: this.$t('common.confirm') as string,
+        cancelButtonText: this.$t('common.cancel') as string,
+        type: 'warning',
+        beforeClose: (action, instance, done) => {
+          if (action === 'confirm') {
+            instance.confirmButtonLoading = true
+            instance.confirmButtonText = this.$t('common.database.loading') as string
+          }
+          done()
+        },
+      }).then(() => {
+        try {
+          this.rebuildDatabase()
+          this.$log.info('Database rebuild completed. The application will restart')
+        } catch (error) {
+          this.$log.error(`Failed to rebuilding database: ${error}`)
+        }
+      })
+    },
+  },
+})
 </script>
 
 <style lang="scss">

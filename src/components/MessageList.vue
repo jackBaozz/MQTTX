@@ -4,131 +4,155 @@
     class="message-list messages-display"
     :style="{ height: `${height}px`, marginTop: `${marginTop}px` }"
   >
-    <span v-show="showBeforeLoadingIcon" class="loading-icon"><i class="el-icon-loading"></i></span>
+    <span v-show="showBeforeLoadingIcon" class="loading-icon">
+      <el-icon class="el-icon-loading is-loading"><el-icon-loading /></el-icon>
+    </span>
     <div v-if="messages.length" class="scroller">
-      <template v-for="item in messages">
+      <template v-for="item in messages" :key="item.id">
         <MsgLeftItem
           v-if="!item.out"
           ref="receivedItems"
-          :key="item.id"
           :msgId="item.id"
           :color="topicColor(item.topic)"
           :searchParams="searchParams"
           v-bind="item"
-          @showmenu="handleShowContextMenu(arguments, item)"
+          @showmenu="(...args: unknown[]) => handleShowContextMenu(args, item)"
         />
         <MsgRightItem
           v-else
-          :key="item.id"
           :color="topicColor(item.topic)"
           :searchParams="searchParams"
           v-bind="item"
-          @showmenu="handleShowContextMenu(arguments, item)"
+          @showmenu="(...args: unknown[]) => handleShowContextMenu(args, item)"
         />
       </template>
     </div>
-    <span v-show="showAfterLoadingIcon" class="loading-icon after"><i class="el-icon-loading"></i></span>
+    <span v-show="showAfterLoadingIcon" class="loading-icon after">
+      <el-icon class="el-icon-loading is-loading"><el-icon-loading /></el-icon>
+    </span>
   </div>
 </template>
 
 <script lang="ts">
+import { defineComponent, PropType } from 'vue'
 import throttle from 'lodash/throttle'
-import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
 import MsgRightItem from '@/components/MsgRightItem.vue'
 import MsgLeftItem from '@/components/MsgLeftItem.vue'
 import { matchTopicMethod } from '@/utils/topicMatch'
 import { MAX_MESSAGES_COUNT, SCROLL_OFFSET_MAX_NUM } from '@/utils/constant'
 
-@Component({
+interface ScrollOffset {
+  offset: number
+  mode: 'before' | 'after'
+}
+
+export default defineComponent({
+  name: 'MessageList',
   components: {
     MsgRightItem,
     MsgLeftItem,
   },
-})
-export default class MessageList extends Vue {
-  @Prop({ required: true }) messages!: MessageModel[]
-  @Prop({ required: true }) height!: number
-  @Prop({ required: true }) subscriptions!: SubscriptionModel[]
-  @Prop({ required: true }) marginTop!: number
-  @Prop({ required: false, default: () => ({ topic: '', payload: '' }) }) searchParams!: {
-    topic: string
-    payload: string
-  }
-
-  public showBeforeLoadingIcon = false
-  public showAfterLoadingIcon = false
-  public loadSwitch = true
-  private scrollOffset: { offset: number; mode: 'before' | 'after' } = {
-    offset: Number.MAX_SAFE_INTEGER,
-    mode: 'before',
-  }
-  private throttledGetScrollOffset = throttle(this.getScrollOffset, 200)
-
-  // Shallow watch: `searchParams` is only ever replaced as a new object on
-  // submit/clear (never mutated in place), so each search applies exactly once.
-  @Watch('searchParams')
-  private async handleSearchParamsChanged() {
-    await this.$nextTick()
-    const items = this.$refs.receivedItems as MsgLeftItem[] | undefined
-    items?.forEach((item) => item.applyHighlighting())
-  }
-
-  @Watch('scrollOffset')
-  private async handleScrollOffsetChanged(val: MessageList['scrollOffset'], oldVal: MessageList['scrollOffset']) {
-    if (
-      this.loadSwitch &&
-      this.showBeforeLoadingIcon === false &&
-      this.showAfterLoadingIcon === false &&
-      val.offset === 0
-    ) {
-      this.$emit('loadMoreMsg', val.mode)
+  props: {
+    messages: {
+      type: Array as PropType<MessageModel[]>,
+      required: true,
+    },
+    height: {
+      type: Number,
+      required: true,
+    },
+    subscriptions: {
+      type: Array as PropType<SubscriptionModel[]>,
+      required: true,
+    },
+    marginTop: {
+      type: Number,
+      required: true,
+    },
+    searchParams: {
+      type: Object as PropType<{ topic: string; payload: string }>,
+      required: false,
+      default: () => ({ topic: '', payload: '' }),
+    },
+  },
+  emits: ['loadMoreMsg', 'showContextMenu', 'hideNewMsgsTip'],
+  data() {
+    return {
+      showBeforeLoadingIcon: false,
+      showAfterLoadingIcon: false,
+      loadSwitch: true,
+      scrollOffset: {
+        offset: Number.MAX_SAFE_INTEGER,
+        mode: 'before',
+      } as ScrollOffset,
+      throttledGetScrollOffset: null as unknown as ReturnType<typeof throttle>,
     }
-  }
-
-  private handleShowContextMenu(msgItemInfo: IArguments, message: MessageModel) {
-    this.$emit('showContextMenu', msgItemInfo, message)
-  }
-
-  get topicColor(): (topic: string) => string {
-    const subscriptions = this.subscriptions.map(({ topic, color }) => ({ topic, color }))
-    const colors = new Map<string, string>()
-    return (topic) => {
-      if (!colors.has(topic)) {
-        if (colors.size >= MAX_MESSAGES_COUNT) colors.delete(colors.keys().next().value!)
-        colors.set(topic, subscriptions.find((sub) => matchTopicMethod(sub.topic, topic))?.color || '')
+  },
+  computed: {
+    topicColor(): (topic: string) => string {
+      const subscriptions = this.subscriptions.map(({ topic, color }) => ({ topic, color }))
+      const colors = new Map<string, string>()
+      return (topic) => {
+        if (!colors.has(topic)) {
+          if (colors.size >= MAX_MESSAGES_COUNT) colors.delete(colors.keys().next().value!)
+          colors.set(topic, subscriptions.find((sub) => matchTopicMethod(sub.topic, topic))?.color || '')
+        }
+        return colors.get(topic)!
       }
-      return colors.get(topic)!
-    }
-  }
-
-  private getScrollBox() {
-    return this.$refs.messageListBox as Element
-  }
-
-  private getScrollOffset() {
-    const { scrollTop, scrollHeight, clientHeight } = this.getScrollBox()
-    const scrollBottom = scrollHeight - scrollTop - clientHeight
-    if (scrollTop <= SCROLL_OFFSET_MAX_NUM) {
-      this.scrollOffset = { offset: scrollTop, mode: 'before' }
-    } else if (scrollBottom <= SCROLL_OFFSET_MAX_NUM) {
-      const offset = scrollBottom <= 1 ? 0 : scrollBottom
-      this.scrollOffset = { offset, mode: 'after' }
-      this.$emit('hideNewMsgsTip')
-    }
-  }
-
-  private mounted() {
+    },
+  },
+  watch: {
+    // Shallow watch: `searchParams` is only ever replaced as a new object on
+    // submit/clear (never mutated in place), so each search applies exactly once.
+    async searchParams() {
+      await this.$nextTick()
+      const items = this.$refs.receivedItems as Array<InstanceType<typeof MsgLeftItem>> | undefined
+      items?.forEach((item) => item.applyHighlighting())
+    },
+    async scrollOffset(val: ScrollOffset) {
+      if (
+        this.loadSwitch &&
+        this.showBeforeLoadingIcon === false &&
+        this.showAfterLoadingIcon === false &&
+        val.offset === 0
+      ) {
+        this.$emit('loadMoreMsg', val.mode)
+      }
+    },
+  },
+  created() {
+    this.throttledGetScrollOffset = throttle(this.getScrollOffset, 200)
+  },
+  mounted() {
     this.$nextTick(() => {
       const scrollRef = this.getScrollBox()
       scrollRef.addEventListener('scroll', this.throttledGetScrollOffset)
     })
-  }
-
-  private beforeDestroy() {
+  },
+  beforeUnmount() {
     this.getScrollBox()?.removeEventListener('scroll', this.throttledGetScrollOffset)
     this.throttledGetScrollOffset.cancel()
-  }
-}
+  },
+  methods: {
+    handleShowContextMenu(msgItemInfo: unknown[] | IArguments, message: MessageModel) {
+      this.$emit('showContextMenu', msgItemInfo, message)
+    },
+    getScrollBox() {
+      return this.$refs.messageListBox as Element
+    },
+    getScrollOffset() {
+      const { scrollTop, scrollHeight, clientHeight } = this.getScrollBox()
+      const scrollBottom = scrollHeight - scrollTop - clientHeight
+      if (scrollTop <= SCROLL_OFFSET_MAX_NUM) {
+        this.scrollOffset = { offset: scrollTop, mode: 'before' }
+      } else if (scrollBottom <= SCROLL_OFFSET_MAX_NUM) {
+        const offset = scrollBottom <= 1 ? 0 : scrollBottom
+        this.scrollOffset = { offset, mode: 'after' }
+        this.$emit('hideNewMsgsTip')
+      }
+    },
+  },
+})
 </script>
 
 <style lang="scss">

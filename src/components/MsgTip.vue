@@ -5,20 +5,28 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop } from 'vue-property-decorator'
+import { defineComponent } from 'vue'
 
-@Component
-export default class MsgTip extends Vue {
-  @Prop({ required: false, default: 0 }) public count!: number
-
-  private handleClick() {
-    this.$emit('loadNewMsg')
-  }
-}
+export default defineComponent({
+  name: 'MsgTip',
+  props: {
+    count: {
+      type: Number,
+      required: false,
+      default: 0,
+    },
+  },
+  emits: ['loadNewMsg'],
+  methods: {
+    handleClick() {
+      this.$emit('loadNewMsg')
+    },
+  },
+})
 </script>
 
 <style lang="scss" scoped>
-@import '~@/assets/scss/mixins.scss';
+@import '@/assets/scss/mixins.scss';
 
 .new-msg-tip {
   cursor: pointer;
