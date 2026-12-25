@@ -3,13 +3,15 @@ import { expect } from 'chai'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import { runInNewContext } from 'vm'
-import Vue from 'vue'
+import { reactive, markRaw } from 'vue'
+import { createRequire } from 'module'
 import * as data from '@/utils/data'
 import * as reasoning from '@/utils/ai/reasoning'
 import * as settings from '@/utils/settings'
 import * as lowGraphics from '@/utils/lowGraphics'
 
-const ts = __non_webpack_require__(resolve('node_modules/typescript'))
+const nodeRequire = createRequire(import.meta.url)
+const ts = nodeRequire(resolve('node_modules/typescript'))
 const compile = (text: string) =>
   ts.transpileModule(text, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2019, esModuleInterop: true },
@@ -68,7 +70,7 @@ describe('shared settings across renderer lifetimes', () => {
     const storeWrites: Array<[string, unknown]> = []
     const sentMessages: Array<[string, ...unknown[]]> = []
     const modules: Record<string, unknown> = {
-      vue: Vue,
+      vue: { reactive, markRaw },
       log4js: { getLogger: () => ({ level: 'info' }) },
       '@/utils/data': data,
       '@/utils/ai/reasoning': reasoning,
@@ -164,7 +166,7 @@ describe('shared settings across renderer lifetimes', () => {
     const storeWrites: Array<[string, unknown]> = []
     const sentMessages: Array<[string, ...unknown[]]> = []
     const modules: Record<string, unknown> = {
-      vue: Vue,
+      vue: { reactive, markRaw },
       log4js: { getLogger: () => ({ level: 'info' }) },
       '@/utils/data': data,
       '@/utils/ai/reasoning': reasoning,
@@ -274,7 +276,7 @@ describe('shared settings across renderer lifetimes', () => {
     const persisted: unknown[] = []
     const remoteData: Record<string, unknown> = {}
     const modules: Record<string, unknown> = {
-      vue: Vue,
+      vue: { reactive, markRaw },
       log4js: { getLogger: () => ({ level: 'info' }) },
       '@/utils/data': data,
       '@/utils/ai/reasoning': reasoning,

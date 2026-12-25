@@ -1,9 +1,8 @@
 import { expect } from 'chai'
 import CryptoJS from 'crypto-js'
 import { ENCRYPT_KEY } from '@/utils/idGenerator'
+import electron from 'electron'
 import { decryptAPIKey, encryptAPIKey, migrateAPIKey } from '@/utils/apiKey'
-
-const electron = require('electron') as any
 
 const reversibleStorage = {
   isEncryptionAvailable: () => true,
@@ -17,14 +16,14 @@ const legacyValue = (plain: string) => CryptoJS.AES.encrypt(plain, ENCRYPT_KEY).
 const originalPlatform = Object.getOwnPropertyDescriptor(process, 'platform')
 
 describe('apiKey', () => {
-  const originalStorage = electron.safeStorage
+  const originalStorage = { ...(electron as any).safeStorage }
 
   beforeEach(() => {
-    electron.safeStorage = { ...reversibleStorage }
+    Object.assign((electron as any).safeStorage, reversibleStorage)
   })
 
   afterEach(() => {
-    electron.safeStorage = originalStorage
+    Object.assign((electron as any).safeStorage, originalStorage)
     if (originalPlatform) Object.defineProperty(process, 'platform', originalPlatform)
   })
 

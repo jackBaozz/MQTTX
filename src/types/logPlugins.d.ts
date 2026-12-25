@@ -1,6 +1,7 @@
 import { getLogger } from 'log4js'
-declare module 'vue/types/vue' {
-  interface Vue {
+
+declare module 'vue' {
+  interface ComponentCustomProperties {
     $log: {
       trace(message: string): void
       debug(message: string): void

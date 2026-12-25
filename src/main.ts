@@ -1,58 +1,57 @@
-import 'reflect-metadata' // Required by TypoORM.
-import Vue from 'vue'
-import VueI18n from 'vue-i18n'
-import VueClipboard from 'vue-clipboard2'
+import 'reflect-metadata' // Required by TypeORM.
+import { createApp } from 'vue'
+import { createI18n } from 'vue-i18n'
 import path from 'path'
 import log4js from 'log4js'
-import VueRx from 'vue-rx'
-
-import ElementLocale from 'element-ui/lib/locale'
 
 import { ipcRenderer } from 'electron'
 import Lang from './lang'
 import element from './utils/element'
+import ClipboardPlugin from './plugins/clipboard'
+import clickOutside from './directives/clickOutside'
 import { getOrCreateLogDir } from './utils/logger'
 import logConfig from './plugins/logPlugin/logConfig.json'
+
 // `db-ready` resolves once main has opened the database and run its migrations.
 // Main keeps the only TypeORM connection; the renderer reaches the services
 // through IPC (see database/rendererServices.ts), so it opens none of its own.
 ipcRenderer.invoke('db-ready').then(async () => {
   // Store and route imports read settings, so load them only after main is ready.
-  const store = require('./store').default
-  const router = require('./router').default
-  const App = require('./App.vue').default
-  const VueLog4js = require('./plugins/logPlugin').default
+  const [{ default: store }, { default: router }, { default: App }, { default: VueLog4js }] = await Promise.all([
+    import('./store'),
+    import('./router'),
+    import('./App.vue'),
+    import('./plugins/logPlugin'),
+  ])
 
   const LOG_DIR = getOrCreateLogDir()
   const LOG_PATH = path.join(LOG_DIR, 'log')
   logConfig.appenders.fileOutput.filename = LOG_PATH
   const config: log4js.Configuration = logConfig
 
-  // Clipboard
-  VueClipboard.config.appendToBody = false
-  VueClipboard.config.autoSetContainer = true
-
-  Vue.use(element)
-  Vue.use(VueI18n)
-  Vue.use(VueClipboard)
-  Vue.use(VueLog4js, config)
-  Vue.use(VueRx)
-
   const locale: Language = store.state.app.currentLang
-  const vueI18n: VueI18n = new VueI18n({
+  const i18n = createI18n({
+    legacy: true,
+    allowComposition: true,
     locale,
+    fallbackLocale: 'en',
     messages: Lang,
   })
-  const { i18n }: any = ElementLocale
-  i18n((key: any, value: any) => vueI18n.t(key, value))
 
-  Vue.config.productionTip = false
+  const app = createApp(App)
+  app.use(router)
+  app.use(store)
+  app.use(i18n)
+  app.use(element)
+  app.use(ClipboardPlugin)
+  app.use(VueLog4js, config)
+  app.directive('click-outside', clickOutside)
 
   // Longtask diagnostics: stalls over 250ms surface in the warn log so
   // performance regressions are traceable from real sessions.
   try {
-    const perfMonitor = require('./utils/perfMonitor').default
-    const getLogger = require('log4js').getLogger as (() => { warn: (message: string) => void }) | undefined
+    const perfMonitor = (await import('./utils/perfMonitor')).default
+    const getLogger = log4js.getLogger as (() => { warn: (message: string) => void }) | undefined
     if (typeof getLogger === 'function') {
       perfMonitor.startLongtaskMonitor({ warn: (message: string) => getLogger().warn(message) })
     }
@@ -60,10 +59,5 @@ ipcRenderer.invoke('db-ready').then(async () => {
     // Diagnostics only; never block app startup.
   }
 
-  new Vue({
-    router,
-    store,
-    i18n: vueI18n,
-    render: (h) => h(App),
-  }).$mount('#app')
+  app.mount('#app')
 })

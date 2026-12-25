@@ -1,4 +1,4 @@
-import Vue from 'vue'
+import { reactive } from 'vue'
 import type { MqttClient } from 'mqtt'
 
 const CONNECTION_ERROR_CODES = new Set([
@@ -70,7 +70,7 @@ export class ConnectionBridge {
    * Bumped whenever the views or options change. Neither is reactive, so current() reads this to let
    * a computed property that ran before the page registered (the Agent panel's) evaluate again.
    */
-  private state = Vue.observable({ version: 0 })
+  private state = reactive({ version: 0 })
 
   public configure(options: ConnectionBridgeOptions): void {
     this.options = options

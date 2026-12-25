@@ -25,10 +25,13 @@ describe('Message indexes (SQLite)', () => {
   const statements: Array<{ sql: string; parameters?: any[] }> = []
 
   beforeEach(async () => {
-    const context = require.context('@/database/migration', false, /\.ts$/)
-    const migrations = context
-      .keys()
-      .flatMap((key) => Object.values(context(key)) as Array<new () => MigrationInterface>)
+    const migrationModules = import.meta.glob('@/database/migration/*.ts', { eager: true }) as Record<
+      string,
+      Record<string, unknown>
+    >
+    const migrations = Object.values(migrationModules).flatMap(
+      (mod) => Object.values(mod) as Array<new () => MigrationInterface>,
+    )
     database = await createConnection({
       name: 'message-indexes',
       type: 'sqlite',

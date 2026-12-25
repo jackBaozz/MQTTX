@@ -1,11 +1,9 @@
-import Vue, { VNode } from 'vue'
+import type { VNode, ComponentPublicInstance } from 'vue'
 
 declare global {
   namespace JSX {
-    // tslint:disable no-empty-interface
     type Element = VNode
-    // tslint:disable no-empty-interface
-    type ElementClass = Vue
+    type ElementClass = ComponentPublicInstance
     interface IntrinsicElements {
       [elem: string]: any
     }

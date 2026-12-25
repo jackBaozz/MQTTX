@@ -1,7 +1,33 @@
-import VueI18n from 'vue-i18n'
+import connections from '@/lang/connections'
+import settings from '@/lang/settings'
+import common from '@/lang/common'
+import about from '@/lang/about'
+import script from '@/lang/script'
+import log from '@/lang/log'
+import help from '@/lang/help'
+import update from '@/lang/update'
+import viewer from '@/lang/viewer'
+import monitor from '@/lang/monitor'
+import agent from '@/lang/agent'
+import cloud from '@/lang/cloud'
 
 type FormatLang = {
   [key in Language]?: any
+}
+
+const LOCALE_MODULES: Record<i18nLocaleModel[number], any> = {
+  connections,
+  settings,
+  common,
+  about,
+  script,
+  log,
+  help,
+  update,
+  viewer,
+  monitor,
+  agent,
+  cloud,
 }
 
 const LANGUAGE_KEYS: Language[] = ['zh', 'en', 'ja', 'tr', 'hu', 'ko']
@@ -26,7 +52,7 @@ const buildLocale = (values: any, lang: Language): any => {
   return result
 }
 
-export const formati18n = (transItems: i18nLocaleModel, langs: SupportLangModel): VueI18n.LocaleMessages => {
+export const formati18n = (transItems: i18nLocaleModel, langs: SupportLangModel): Record<string, any> => {
   const formatLang: FormatLang = {}
   langs.forEach((lang) => {
     formatLang[lang] = {
@@ -45,7 +71,7 @@ export const formati18n = (transItems: i18nLocaleModel, langs: SupportLangModel)
     }
   })
   transItems.forEach((item) => {
-    const values = require(`@/lang/${item}`).default
+    const values = LOCALE_MODULES[item]
     langs.forEach((lang) => {
       formatLang[lang][item] = buildLocale(values, lang)
     })

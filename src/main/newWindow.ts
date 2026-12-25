@@ -1,5 +1,5 @@
 import { BrowserWindow } from 'electron'
-import { createProtocol } from 'vue-cli-plugin-electron-builder/lib'
+import { createProtocol } from './protocol'
 import { enable } from '@electron/remote/main'
 
 interface WindowOptions {

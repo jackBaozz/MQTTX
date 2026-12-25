@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { assert } from 'chai'
 import http from 'http'
 import type { AddressInfo } from 'net'
@@ -17,7 +18,6 @@ function displayToken(claims: unknown): string {
 
 describe('Cloud authorization contract', function () {
   // Real HTTP callbacks and fetch aborts can exceed Mocha's default timeout on CI.
-  this.timeout(10000)
   it('sends a stable device UUID to authorize and exchanges the code with the MQTTX callback and User-Agent', async () => {
     let tokenRequest: { url?: string; method?: string; headers: http.IncomingHttpHeaders; body: string } | undefined
     const server = http.createServer(async (request, response) => {

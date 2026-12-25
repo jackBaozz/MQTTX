@@ -26,12 +26,11 @@ const central = (data: Buffer) => data.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x
 
 describe('Cloud package', () => {
   let workers: ReturnType<typeof buildCloudTestWorkers>
-  before(() => {
+  beforeAll(() => {
     workers = buildCloudTestWorkers()
   })
-  after(() => workers.dispose())
+  afterAll(() => workers.dispose())
   it('checks and extracts a large package without blocking the main event loop', async function () {
-    this.timeout(10000)
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mqttx-install-worker-'))
     const files: Record<string, string> = {
       'plugin.json': JSON.stringify({

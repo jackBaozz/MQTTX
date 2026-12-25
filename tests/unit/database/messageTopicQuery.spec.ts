@@ -42,7 +42,7 @@ describe('MessageService MQTT topic query (SQLite)', () => {
     'a\\b/c',
   ]
 
-  before(async () => {
+  beforeAll(async () => {
     database = await createConnection({
       name: 'message-topic-test',
       type: 'sqlite',
@@ -63,7 +63,7 @@ describe('MessageService MQTT topic query (SQLite)', () => {
       })),
     )
   })
-  after(async () => {
+  afterAll(async () => {
     if (database) await database.close()
   })
 
@@ -161,7 +161,7 @@ describe('MessageService MQTT topic query (SQLite)', () => {
   describe('topic-pattern history window', () => {
     const total = 1005
 
-    before(async () => {
+    beforeAll(async () => {
       await repository.save(
         Array.from({ length: total }, (_, i) => ({
           id: `history-window-${i}`,

@@ -1,11 +1,9 @@
-import VueI18n from 'vue-i18n'
-
-import zhLocale from 'element-ui/lib/locale/lang/zh-CN'
-import enLocale from 'element-ui/lib/locale/lang/en'
-import jaLocale from 'element-ui/lib/locale/lang/ja'
-import trLocale from 'element-ui/lib/locale/lang/tr-TR'
-import huLocale from 'element-ui/lib/locale/lang/hu'
-import koLocale from 'element-ui/lib/locale/lang/ko'
+import zhLocale from 'element-plus/es/locale/lang/zh-cn'
+import enLocale from 'element-plus/es/locale/lang/en'
+import jaLocale from 'element-plus/es/locale/lang/ja'
+import trLocale from 'element-plus/es/locale/lang/tr'
+import huLocale from 'element-plus/es/locale/lang/hu'
+import koLocale from 'element-plus/es/locale/lang/ko'
 
 import { formati18n } from '@/utils/i18n'
 
@@ -25,9 +23,9 @@ const i18nModules: i18nLocaleModel = [
   'cloud',
 ]
 
-const { en, zh, ja, tr, hu, ko }: VueI18n.LocaleMessages = formati18n(i18nModules, supportLang)
+const { en, zh, ja, tr, hu, ko } = formati18n(i18nModules, supportLang)
 
-const lang: VueI18n.LocaleMessages = {
+const lang: Record<string, any> = {
   en: { ...en, ...enLocale },
   zh: { ...zh, ...zhLocale },
   ja: { ...ja, ...jaLocale },

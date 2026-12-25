@@ -4,7 +4,7 @@ import {
   hasPersistentSession as webHasPersistentSession,
   setSubscribeMQTT5Properties as setWebSubscribeMQTT5Properties,
 } from '../../../web/src/utils/subscriptionUtils'
-import Vue from 'vue'
+import { reactive } from 'vue'
 import { generate } from 'mqtt-packet'
 
 describe('subscriptionUtils', () => {
@@ -60,7 +60,7 @@ describe('subscriptionUtils', () => {
             cmd: 'subscribe',
             messageId: 1,
             subscriptions: [{ topic: 'test/properties', qos: 1 }],
-            properties: buildProperties(Vue.observable({ userProperties })),
+            properties: buildProperties(reactive({ userProperties })),
           },
           { protocolVersion: 5 },
         )

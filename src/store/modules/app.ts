@@ -1,4 +1,4 @@
-import Vue from 'vue'
+import { reactive, markRaw } from 'vue'
 import { normalizeBatchStorageMode, normalizeBatchMaxItems, normalizeBatchMaxBytes } from '@/utils/data'
 import log4js from 'log4js'
 import useServices from '@/database/useServices'
@@ -188,22 +188,22 @@ const app = {
       const { id, client, ...connection } = payload
       const connected = connection.connected ?? Boolean(client.connected)
       if (state.activeConnection[id]) {
-        const current = state.activeConnection[id]
+        const current = state.activeConnection[id] as Record<string, any>
         if (current.client !== client) current.client = client as ActiveConnection[string]['client']
         Object.entries({ ...connection, connected }).forEach(([key, value]) => {
-          Vue.set(current, key, value)
+          current[key] = value
         })
       } else {
         // Observe the replaceable holder, never the live client or its socket internals.
-        const reference = Vue.observable({ value: Object.freeze({ client }) })
+        const reference = reactive({ value: Object.freeze({ client: markRaw(client as object) }) })
         const current = { ...connection, connected }
         Object.defineProperty(current, 'client', {
           get: () => reference.value.client,
-          set: (client: Partial<ActiveConnection[string]['client']>) => {
-            reference.value = Object.freeze({ client })
+          set: (nextClient: Partial<ActiveConnection[string]['client']>) => {
+            reference.value = Object.freeze({ client: markRaw(nextClient as object) })
           },
         })
-        Vue.set(state.activeConnection, id, current)
+        state.activeConnection[id] = current as ActiveConnection[string]
       }
     },
     [REMOVE_ACTIVE_CONNECTION](state: App, id: string) {
@@ -226,7 +226,7 @@ const app = {
     },
     [UNREAD_MESSAGE_COUNT_INCREMENT](state: App, payload: UnreadMessage) {
       if (payload.unreadMessageCount !== undefined) {
-        Vue.set(state.unreadMessageCount, payload.id, payload.unreadMessageCount)
+        state.unreadMessageCount[payload.id] = payload.unreadMessageCount
       } else {
         const currentCount: number | undefined = state.unreadMessageCount[payload.id]
         let count = 0
@@ -235,7 +235,7 @@ const app = {
         } else {
           count += payload.increasedCount ?? 1
         }
-        Vue.set(state.unreadMessageCount, payload.id, count)
+        state.unreadMessageCount[payload.id] = count
       }
     },
     [TOGGLE_ADVANCED_VISIBLE](state: App, advancedVisible: boolean) {

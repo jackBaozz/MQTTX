@@ -129,11 +129,10 @@ async function delivery(options = {}) {
 }
 describe('Cloud cloud', function () {
   // These flows run real installer Workers and format failures against the webpack source map.
-  this.timeout(10000)
-  before(() => {
+  beforeAll(() => {
     workers = buildCloudTestWorkers()
   })
-  after(() => workers.dispose())
+  afterAll(() => workers.dispose())
   it('encrypted session survives restart, binds to endpoint and logout invalidates saved copies', () => {
     const root = temp(),
       crypto = secure(),

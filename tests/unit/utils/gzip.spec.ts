@@ -5,13 +5,13 @@ import { gunzipIfCompressed } from '@/utils/gzip'
 describe('gunzipIfCompressed', () => {
   let stackTraceLimit: number
 
-  before(() => {
+  beforeAll(() => {
     stackTraceLimit = Error.stackTraceLimit
     // Formatting the zlib error's stack through the test bundle's source map takes ~600 ms.
     Error.stackTraceLimit = 0
   })
 
-  after(() => {
+  afterAll(() => {
     Error.stackTraceLimit = stackTraceLimit
   })
 

@@ -4,7 +4,10 @@ import { resolve } from 'path'
 import useRendererServices from '@/database/useRendererServices'
 import useServices from '@/database/useServices'
 
-const ts = __non_webpack_require__(resolve('node_modules/typescript'))
+import { createRequire } from 'module'
+
+const nodeRequire = createRequire(import.meta.url)
+const ts = nodeRequire(resolve('node_modules/typescript'))
 
 describe('useRendererServices', () => {
   it('exposes the exact same service keys as useServices', () => {

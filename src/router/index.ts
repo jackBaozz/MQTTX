@@ -1,31 +1,20 @@
-import Vue from 'vue'
-import Router from 'vue-router'
+import { createRouter, createWebHashHistory, type RouteRecordRaw } from 'vue-router'
 import routes from './routes'
 import useServices from '@/database/useServices'
 import store from '@/store'
 
-Vue.use(Router)
-
-const router: Router = new Router({
-  mode: 'hash',
-  base: process.env.BASE_URL,
-  scrollBehavior(to, from, savedPosition) {
+const router = createRouter({
+  history: createWebHashHistory(),
+  scrollBehavior(to, _from, savedPosition) {
     if (to.meta?.keepAlive && savedPosition) {
       return savedPosition
     }
-    return { x: 0, y: 0 }
+    return { left: 0, top: 0 }
   },
-  routes,
+  routes: routes as RouteRecordRaw[],
 })
 
-// Fix Uncaught (in promise) NavigationDuplicated {_name: "NavigationDuplicated"}
-const originalPush = Router.prototype.push
-Router.prototype.push = function push(location: string) {
-  const callRes: $TSFixed = originalPush.call(this, location)
-  return callRes.catch((err: Error) => err)
-}
-
-router.beforeEach(async (to, from, next) => {
+router.beforeEach(async (to, _from, next) => {
   // The Agent panel is not mounted while the Agent is disabled, so send the user to the switch in Settings
   if (to.name === 'Agent' && !store.getters.enableAgent) {
     next({ name: 'Settings' })

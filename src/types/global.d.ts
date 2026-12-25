@@ -1,5 +1,5 @@
-import Vue from 'vue'
-import { TranslateResult } from 'vue-i18n'
+import type { ComponentPublicInstance } from 'vue'
+import type { FormInstance } from 'element-plus'
 import { IPublishPacket, MqttClient } from 'mqtt'
 import type { AIModel } from '@/utils/ai/models'
 import type { BatchStorageMode } from '@/utils/data'
@@ -43,12 +43,13 @@ declare global {
   type MessageType = 'all' | 'received' | 'publish'
 
   // Vue
-  type VueForm = Vue & {
-    validate: (validate: (valid: boolean) => void) => void
-    validateField?: (prop: string | string[], callback?: (errorMessage: string) => void) => void
-    clearValidate: () => void
-    resetFields: () => void
-  }
+  type VueForm = ComponentPublicInstance &
+    FormInstance & {
+      validate: (validate: (valid: boolean) => void) => void
+      validateField?: (prop: string | string[], callback?: (errorMessage: string) => void) => void
+      clearValidate: () => void
+      resetFields: () => void
+    }
 
   interface FormRule {
     field: string
@@ -71,7 +72,7 @@ declare global {
 
   interface Options {
     value: any
-    label: string | TranslateResult
+    label: string
     children?: Options[]
     disabled?: boolean
   }

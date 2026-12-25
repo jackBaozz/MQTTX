@@ -2,11 +2,12 @@ import { expect } from 'chai'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import { runInNewContext } from 'vm'
+import { createRequire } from 'module'
 import type { MCPClient } from '@/utils/ai/mcp/MCPClient'
 
-// Execute a fresh CommonJS module with a scoped require stub. Importing it through
-// webpack would resolve the SDK's package exports before we could intercept loads.
-const ts = __non_webpack_require__(resolve('node_modules/typescript'))
+// Execute a fresh CommonJS module with a scoped require stub.
+const nodeRequire = createRequire(import.meta.url)
+const ts = nodeRequire(resolve('node_modules/typescript'))
 const source = ts.transpileModule(readFileSync(resolve('src/utils/ai/mcp/MCPClient.ts'), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2019 },
 }).outputText
@@ -62,7 +63,7 @@ function loadClient(failHTTP = false, pathReady = Promise.resolve()) {
         }
         return modules[id]
       }
-      return __non_webpack_require__(id)
+      return nodeRequire(id)
     },
   })
   const MCPClient = exports.MCPClient!

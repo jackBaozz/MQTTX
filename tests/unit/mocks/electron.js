@@ -41,4 +41,10 @@ module.exports = {
       hasSwitch: () => false,
     },
   },
+  safeStorage: {
+    isEncryptionAvailable: () => false,
+    getSelectedStorageBackend: () => 'basic_text',
+    encryptString: (plain) => Buffer.from(plain, 'utf8'),
+    decryptString: (encrypted) => encrypted.toString('utf8'),
+  },
 }

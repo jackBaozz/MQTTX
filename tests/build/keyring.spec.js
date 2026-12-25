@@ -7,7 +7,7 @@ const { Platform } = require('app-builder-lib')
 const { createLazyProductionDeps } = require('app-builder-lib/out/util/packageDependencies')
 const { computeNodeModuleFileSets } = require('app-builder-lib/out/util/appFileCopier')
 const { getNodeModuleFileMatcher } = require('app-builder-lib/out/fileMatcher')
-const config = require('../../vue.config').pluginOptions.electronBuilder.builderOptions
+const config = require('../../electron-builder.config')
 
 const targets = [
   ['mac', Platform.MAC, 'darwin', 'x64', 'darwin-x64'],

@@ -1,7 +1,35 @@
-/* Change element-ui theme variable */
-$--color-primary: #18866a;
+/* Element Plus theme variables synced with MQTTX light/dark/night palettes */
+:root {
+  --el-color-primary: #18866a;
+  --el-color-primary-light-3: #4aa38b;
+  --el-color-primary-light-5: #7cbda9;
+  --el-color-primary-light-7: #add6c9;
+  --el-color-primary-light-8: #c6e3da;
+  --el-color-primary-light-9: #e7f7ef;
+  --el-color-primary-dark-2: #0d7658;
+}
 
-/* Change icon font path，required */
-$--font-path: '~element-ui/lib/theme-chalk/fonts';
-
-@import '~element-ui/packages/theme-chalk/src/index';
+body.light,
+body.dark,
+body.night {
+  --el-color-primary: var(--color-main-green);
+  --el-color-primary-dark-2: var(--color-minor-green);
+  --el-color-primary-light-9: var(--color-light-green);
+  --el-bg-color: var(--color-bg-normal);
+  --el-bg-color-overlay: var(--color-bg-messagebox);
+  --el-bg-color-page: var(--color-bg-primary);
+  --el-fill-color-blank: var(--color-bg-normal);
+  --el-fill-color-light: var(--color-bg-item);
+  --el-fill-color: var(--color-bg-item);
+  --el-text-color-primary: var(--color-text-title);
+  --el-text-color-regular: var(--color-text-default);
+  --el-text-color-secondary: var(--color-text-light);
+  --el-text-color-placeholder: var(--color-text-light);
+  --el-text-color-disabled: var(--color-text-tips);
+  --el-border-color: var(--color-border-default);
+  --el-border-color-light: var(--color-border-default);
+  --el-border-color-lighter: var(--color-border-default);
+  --el-disabled-bg-color: var(--color-bg-normal);
+  --el-disabled-border-color: var(--color-border-default);
+  --el-mask-color: var(--color-bg-primary);
+}

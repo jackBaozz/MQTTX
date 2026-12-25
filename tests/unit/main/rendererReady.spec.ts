@@ -1,11 +1,13 @@
 import { expect } from 'chai'
 import { readFileSync } from 'fs'
+import { createRequire } from 'module'
 import { resolve } from 'path'
 import { runInNewContext } from 'vm'
 
-const ts = __non_webpack_require__(resolve('node_modules/typescript'))
+const nodeRequire = createRequire(import.meta.url)
+const ts = nodeRequire(resolve('node_modules/typescript'))
 const source = ts.transpileModule(readFileSync(resolve('src/main.ts'), 'utf8'), {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2019, esModuleInterop: true },
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true },
 }).outputText
 
 describe('renderer database readiness', () => {
@@ -17,17 +19,25 @@ describe('renderer database readiness', () => {
     const events: string[] = []
     let mounted!: () => void
     const mounting = new Promise<void>((resolve) => (mounted = resolve))
-    class Vue {
-      static config = {}
-      static use() {}
-      $mount() {
-        events.push('mount')
-        mounted()
-      }
+    const vueMock = {
+      createApp() {
+        return {
+          use() {
+            return this
+          },
+          directive() {
+            return this
+          },
+          mount() {
+            events.push('mount')
+            mounted()
+          },
+        }
+      },
     }
     const modules: Record<string, unknown> = {
-      vue: Vue,
-      path: __non_webpack_require__('path'),
+      vue: vueMock,
+      path: nodeRequire('path'),
       electron: {
         ipcRenderer: {
           invoke(channel: string) {
@@ -41,16 +51,24 @@ describe('renderer database readiness', () => {
         events.push('renderer-db')
         return { ConnectionInit: () => rendererReady }
       },
-      './store': { default: { state: { app: { currentLang: 'en' } }, dispatch: async () => {} } },
+      './store': { __esModule: true, default: { state: { app: { currentLang: 'en' } }, dispatch: async () => {} } },
+      './router': { __esModule: true, default: {} },
+      './App.vue': { __esModule: true, default: {} },
+      './plugins/logPlugin': { __esModule: true, default: {} },
+      './plugins/clipboard': { __esModule: true, default: {} },
+      './directives/clickOutside': { __esModule: true, default: {} },
+      './utils/element': { __esModule: true, default: {} },
       './utils/logger': { getOrCreateLogDir: () => '/logs' },
+      './utils/perfMonitor': { __esModule: true, default: { startLongtaskMonitor() {} } },
       './plugins/logPlugin/logConfig.json': { appenders: { fileOutput: {} } },
-      'vue-clipboard2': { config: {} },
-      'vue-i18n': class {},
-      'element-ui/lib/locale': { i18n() {} },
+      './lang': { __esModule: true, default: {} },
+      log4js: { getLogger: undefined },
+      'vue-i18n': { createI18n: () => ({}) },
     }
     runInNewContext(source, {
       exports: {},
       console,
+      Promise,
       require(id: string) {
         if (['./store', './router', './App.vue', './plugins/logPlugin'].includes(id)) events.push(id)
         return modules[id] || {}

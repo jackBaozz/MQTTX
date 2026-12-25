@@ -1,11 +1,11 @@
 import log4js from 'log4js'
-import _Vue from 'vue'
+import type { App } from 'vue'
 import store from '@/store'
 
 // Plugin object
 const VueLog4js = {
-  // Required methow initially called when instatiated
-  install(Vue: typeof _Vue, options?: log4js.Configuration) {
+  // Required method initially called when instantiated
+  install(app: App, options?: log4js.Configuration) {
     // Configure Log4js
     const config = options || {
       appenders: { out: { type: 'stdout' } },
@@ -26,9 +26,9 @@ const VueLog4js = {
 
     const $log = log4js.getLogger()
 
-    // Attach logger to Vue instance
-    Vue.prototype.$log = $log
-    Vue.prototype.$logRegsity = log4js.getLogger
+    // Attach logger to app global properties
+    app.config.globalProperties.$log = $log
+    app.config.globalProperties.$logRegsity = log4js.getLogger
   },
 }
 

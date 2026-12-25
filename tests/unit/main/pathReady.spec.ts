@@ -3,7 +3,10 @@ import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import { runInNewContext } from 'vm'
 
-const ts = __non_webpack_require__(resolve('node_modules/typescript'))
+import { createRequire } from 'module'
+
+const nodeRequire = createRequire(import.meta.url)
+const ts = nodeRequire(resolve('node_modules/typescript'))
 const source = ts.transpileModule(readFileSync(resolve('src/main/pathReady.ts'), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2019 },
 }).outputText

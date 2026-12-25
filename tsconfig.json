@@ -1,6 +1,6 @@
 {
   "compilerOptions": {
-    "target": "ES2019",
+    "target": "ES2020",
     "module": "esnext",
     "strict": true,
     "jsx": "preserve",
@@ -14,7 +14,7 @@
     "sourceMap": true,
     "emitDecoratorMetadata": true,
     "skipLibCheck": true,
-    "types": ["webpack-env", "mocha", "chai"],
+    "types": ["node", "vite/client", "vitest/globals", "mocha", "chai"],
     "paths": {
       "@/*": ["./src/*"],
       "vuex": ["./node_modules/vuex/types/index.d.ts"]
@@ -22,18 +22,9 @@
     "lib": ["esnext", "dom", "dom.iterable", "scripthost"]
   },
   "vueCompilerOptions": {
-    "target": 2,
-    "experimentalUseElementAccessInTemplate": true,
+    "target": 3,
     "extensions": [".vue"]
   },
-  "include": [
-    "src/**/*.ts",
-    "src/**/*.tsx",
-    "src/**/*.vue",
-    "src/**/*.d.ts",
-    "tests/**/*.ts",
-    "tests/**/*.tsx",
-    "main/**/*.ts"
-  ],
-  "exclude": ["node_modules"]
+  "include": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.vue", "src/**/*.d.ts", "tests/**/*.ts", "tests/**/*.tsx"],
+  "exclude": ["node_modules", "dist", "dist_electron", "web", "cli"]
 }

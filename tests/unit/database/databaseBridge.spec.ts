@@ -34,7 +34,7 @@ describe('database bridge protocol', () => {
     },
   }
 
-  before(async () => {
+  beforeAll(async () => {
     // The real service classes, resolved from the typedi container against an
     // in-memory database with the full entity set, exactly as main does it.
     useContainer(Container)
@@ -61,7 +61,7 @@ describe('database bridge protocol', () => {
     }) as typeof ipcRenderer.invoke
   })
 
-  after(async () => {
+  afterAll(async () => {
     ipcMain.handle = originalHandle
     ipcRenderer.invoke = originalInvoke
     ipcRenderer.on = originalOn

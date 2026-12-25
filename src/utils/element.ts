@@ -1,162 +1,266 @@
-// Load the customized Element theme once; component imports do not include styles.
+// Load Element Plus styles first, then apply MQTTX overrides.
+import 'element-plus/dist/index.css'
 import '@/assets/scss/element/element-variables.scss'
 import '@/assets/scss/element/element-reset.scss'
-import CollapseTransition from 'element-ui/lib/transitions/collapse-transition'
-import Message from 'element-ui/lib/message'
-import Notification from 'element-ui/lib/notification'
-import _Vue from 'vue'
+import type { App, Component } from 'vue'
+import {
+  ElSkeleton,
+  ElSkeletonItem,
+  ElDialog,
+  ElAutocomplete,
+  ElDropdown,
+  ElDropdownMenu,
+  ElDropdownItem,
+  ElInput,
+  ElInputNumber,
+  ElRadio,
+  ElRadioGroup,
+  ElRadioButton,
+  ElCheckbox,
+  ElSwitch,
+  ElSelect,
+  ElOption,
+  ElOptionGroup,
+  ElButton,
+  ElTable,
+  ElTableColumn,
+  ElDatePicker,
+  ElPopover,
+  ElTooltip,
+  ElForm,
+  ElFormItem,
+  ElTabs,
+  ElTabPane,
+  ElTag,
+  ElTree,
+  ElAlert,
+  ElSlider,
+  ElRow,
+  ElCol,
+  ElProgress,
+  ElBadge,
+  ElCard,
+  ElCascaderPanel,
+  ElColorPicker,
+  ElLoading,
+  ElMessageBox,
+  ElMessage,
+  ElNotification,
+  ElDivider,
+  ElIcon,
+  ElConfigProvider,
+  ElCollapseTransition,
+} from 'element-plus'
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  Bottom,
+  CaretRight,
+  CaretTop,
+  ChatDotSquare,
+  Check,
+  CircleCheck,
+  CircleClose,
+  CircleCloseFilled,
+  Clock,
+  Close,
+  CollectionTag,
+  Connection,
+  Cpu,
+  DArrowRight,
+  DataAnalysis,
+  DataBoard,
+  DataLine,
+  Delete,
+  Document,
+  DocumentAdd,
+  DocumentChecked,
+  DocumentCopy,
+  Download,
+  Edit,
+  Files,
+  Fold,
+  Folder,
+  FolderOpened,
+  Grid,
+  Lightning,
+  Loading,
+  Lock,
+  Monitor,
+  More,
+  Operation,
+  Paperclip,
+  Picture,
+  PieChart,
+  Plus,
+  Position,
+  Printer,
+  Promotion,
+  QuestionFilled,
+  Reading,
+  Refresh,
+  RefreshRight,
+  Remove,
+  Search,
+  Service,
+  SetUp,
+  Setting,
+  Share,
+  SuccessFilled,
+  SwitchButton,
+  Tickets,
+  Top,
+  TopRight,
+  Unlock,
+  Upload,
+  User,
+  VideoPause,
+  VideoPlay,
+  Warning,
+  WarningFilled,
+} from '@element-plus/icons-vue'
 import { withDefaultToastDuration } from '@/utils/toast'
 
-import {
-  Skeleton,
-  SkeletonItem,
-  // Pagination,
-  Dialog,
-  Autocomplete,
-  Dropdown,
-  DropdownMenu,
-  DropdownItem,
-  // Menu,
-  // Submenu,
-  // MenuItem,
-  // MenuItemGroup,
-  Input,
-  InputNumber,
-  Radio,
-  RadioGroup,
-  RadioButton,
-  Checkbox,
-  // CheckboxButton,
-  // CheckboxGroup,
-  Switch,
-  Select,
-  Option,
-  OptionGroup,
-  Button,
-  // ButtonGroup,
-  Table,
-  TableColumn,
-  DatePicker,
-  // TimeSelect,
-  // TimePicker,
-  Popover,
-  Tooltip,
-  // Breadcrumb,
-  // BreadcrumbItem,
-  Form,
-  FormItem,
-  Tabs,
-  TabPane,
-  Tag,
-  Tree,
-  Alert,
-  Slider,
-  // Icon,
-  Row,
-  Col,
-  // Upload,
-  Progress,
-  Badge,
-  Card,
-  // Rate,
-  // Steps,
-  // Step,
-  // Carousel,
-  // CarouselItem,
-  // Collapse,
-  // CollapseItem,
-  // Cascader,
-  CascaderPanel,
-  ColorPicker,
-  // Transfer,
-  // Container,
-  // Header,
-  // Aside,
-  // Main,
-  // Footer,
-  Loading,
-  MessageBox,
-  Divider,
-} from 'element-ui'
+const ELEMENT_COMPONENTS = [
+  ElSkeleton,
+  ElSkeletonItem,
+  ElDialog,
+  ElAutocomplete,
+  ElDropdown,
+  ElDropdownMenu,
+  ElDropdownItem,
+  ElInput,
+  ElInputNumber,
+  ElRadio,
+  ElRadioGroup,
+  ElRadioButton,
+  ElCheckbox,
+  ElSwitch,
+  ElSelect,
+  ElOption,
+  ElOptionGroup,
+  ElButton,
+  ElTable,
+  ElTableColumn,
+  ElDatePicker,
+  ElPopover,
+  ElTooltip,
+  ElForm,
+  ElFormItem,
+  ElTabs,
+  ElTabPane,
+  ElTag,
+  ElTree,
+  ElAlert,
+  ElSlider,
+  ElRow,
+  ElCol,
+  ElProgress,
+  ElBadge,
+  ElCard,
+  ElCascaderPanel,
+  ElColorPicker,
+  ElDivider,
+  ElIcon,
+  ElConfigProvider,
+  ElCollapseTransition,
+]
 
-export default (Vue: typeof _Vue) => {
-  Vue.use(Skeleton)
-  Vue.use(SkeletonItem)
-  // Vue.use(Pagination)
-  Vue.use(Dialog)
-  Vue.use(Autocomplete)
-  Vue.use(Dropdown)
-  Vue.use(DropdownMenu)
-  Vue.use(DropdownItem)
-  // Vue.use(Menu)
-  // Vue.use(Submenu)
-  // Vue.use(MenuItem)
-  // Vue.use(MenuItemGroup)
-  Vue.use(Input)
-  Vue.use(InputNumber)
-  Vue.use(Radio)
-  Vue.use(RadioGroup)
-  Vue.use(RadioButton)
-  Vue.use(Checkbox)
-  // Vue.use(CheckboxButton)
-  // Vue.use(CheckboxGroup)
-  Vue.use(Switch)
-  Vue.use(Select)
-  Vue.use(Option)
-  Vue.use(OptionGroup)
-  Vue.use(Button)
-  // Vue.use(ButtonGroup)
-  Vue.use(Table)
-  Vue.use(TableColumn)
-  Vue.use(DatePicker)
-  // Vue.use(TimeSelect)
-  // Vue.use(TimePicker)
-  Vue.use(Popover)
-  Vue.use(Tooltip)
-  // Vue.use(Breadcrumb)
-  // Vue.use(BreadcrumbItem)
-  Vue.use(Form)
-  Vue.use(FormItem)
-  Vue.use(Tabs)
-  Vue.use(TabPane)
-  Vue.use(Tag)
-  Vue.use(Tree)
-  Vue.use(Alert)
-  Vue.use(Slider)
-  // Vue.use(Icon)
-  Vue.use(Row)
-  Vue.use(Col)
-  // Vue.use(Upload)
-  Vue.use(Progress)
-  Vue.use(Badge)
-  Vue.use(Card)
-  // Vue.use(Rate)
-  // Vue.use(Steps)
-  // Vue.use(Step)
-  // Vue.use(Carousel)
-  // Vue.use(CarouselItem)
-  // Vue.use(Collapse)
-  // Vue.use(CollapseItem)
-  // Vue.use(Cascader)
-  Vue.use(CascaderPanel)
-  Vue.use(ColorPicker)
-  // Vue.use(Transfer)
-  // Vue.use(Container)
-  // Vue.use(Header)
-  // Vue.use(Aside)
-  // Vue.use(Main)
-  // Vue.use(Footer)
-  Vue.use(Divider)
+/**
+ * Legacy Element UI `el-icon-*` class names mapped to `@element-plus/icons-vue` components.
+ * Each icon is registered globally under both its PascalCase name and legacy `el-icon-*` name.
+ */
+export const ELEMENT_ICON_MAP: Record<string, { name: string; component: Component }> = {
+  'el-icon-arrow-down': { name: 'ArrowDown', component: ArrowDown },
+  'el-icon-arrow-left': { name: 'ArrowLeft', component: ArrowLeft },
+  'el-icon-arrow-right': { name: 'ArrowRight', component: ArrowRight },
+  'el-icon-arrow-up': { name: 'ArrowUp', component: ArrowUp },
+  'el-icon-bottom': { name: 'Bottom', component: Bottom },
+  'el-icon-caret-right': { name: 'CaretRight', component: CaretRight },
+  'el-icon-caret-top': { name: 'CaretTop', component: CaretTop },
+  'el-icon-chat-dot-square': { name: 'ChatDotSquare', component: ChatDotSquare },
+  'el-icon-check': { name: 'Check', component: Check },
+  'el-icon-circle-check': { name: 'CircleCheck', component: CircleCheck },
+  'el-icon-circle-close': { name: 'CircleClose', component: CircleClose },
+  'el-icon-close': { name: 'Close', component: Close },
+  'el-icon-collection-tag': { name: 'CollectionTag', component: CollectionTag },
+  'el-icon-connection': { name: 'Connection', component: Connection },
+  'el-icon-cpu': { name: 'Cpu', component: Cpu },
+  'el-icon-d-arrow-right': { name: 'DArrowRight', component: DArrowRight },
+  'el-icon-data-board': { name: 'DataBoard', component: DataBoard },
+  'el-icon-data-line': { name: 'DataLine', component: DataLine },
+  'el-icon-delete': { name: 'Delete', component: Delete },
+  'el-icon-document': { name: 'Document', component: Document },
+  'el-icon-document-add': { name: 'DocumentAdd', component: DocumentAdd },
+  'el-icon-document-checked': { name: 'DocumentChecked', component: DocumentChecked },
+  'el-icon-document-copy': { name: 'DocumentCopy', component: DocumentCopy },
+  'el-icon-download': { name: 'Download', component: Download },
+  'el-icon-edit': { name: 'Edit', component: Edit },
+  'el-icon-error': { name: 'CircleCloseFilled', component: CircleCloseFilled },
+  'el-icon-files': { name: 'Files', component: Files },
+  'el-icon-folder': { name: 'Folder', component: Folder },
+  'el-icon-folder-opened': { name: 'FolderOpened', component: FolderOpened },
+  'el-icon-lightning': { name: 'Lightning', component: Lightning },
+  'el-icon-loading': { name: 'Loading', component: Loading },
+  'el-icon-lock': { name: 'Lock', component: Lock },
+  'el-icon-monitor': { name: 'Monitor', component: Monitor },
+  'el-icon-more': { name: 'More', component: More },
+  'el-icon-paperclip': { name: 'Paperclip', component: Paperclip },
+  'el-icon-picture-outline': { name: 'Picture', component: Picture },
+  'el-icon-pie-chart': { name: 'PieChart', component: PieChart },
+  'el-icon-plus': { name: 'Plus', component: Plus },
+  'el-icon-position': { name: 'Position', component: Position },
+  'el-icon-printer': { name: 'Printer', component: Printer },
+  'el-icon-question': { name: 'QuestionFilled', component: QuestionFilled },
+  'el-icon-reading': { name: 'Reading', component: Reading },
+  'el-icon-refresh': { name: 'Refresh', component: Refresh },
+  'el-icon-refresh-right': { name: 'RefreshRight', component: RefreshRight },
+  'el-icon-remove-outline': { name: 'Remove', component: Remove },
+  'el-icon-s-data': { name: 'DataAnalysis', component: DataAnalysis },
+  'el-icon-s-fold': { name: 'Fold', component: Fold },
+  'el-icon-s-grid': { name: 'Grid', component: Grid },
+  'el-icon-s-operation': { name: 'Operation', component: Operation },
+  'el-icon-s-promotion': { name: 'Promotion', component: Promotion },
+  'el-icon-search': { name: 'Search', component: Search },
+  'el-icon-service': { name: 'Service', component: Service },
+  'el-icon-set-up': { name: 'SetUp', component: SetUp },
+  'el-icon-setting': { name: 'Setting', component: Setting },
+  'el-icon-share': { name: 'Share', component: Share },
+  'el-icon-success': { name: 'SuccessFilled', component: SuccessFilled },
+  'el-icon-switch-button': { name: 'SwitchButton', component: SwitchButton },
+  'el-icon-tickets': { name: 'Tickets', component: Tickets },
+  'el-icon-time': { name: 'Clock', component: Clock },
+  'el-icon-top': { name: 'Top', component: Top },
+  'el-icon-top-right': { name: 'TopRight', component: TopRight },
+  'el-icon-unlock': { name: 'Unlock', component: Unlock },
+  'el-icon-upload2': { name: 'Upload', component: Upload },
+  'el-icon-user': { name: 'User', component: User },
+  'el-icon-video-pause': { name: 'VideoPause', component: VideoPause },
+  'el-icon-video-play': { name: 'VideoPlay', component: VideoPlay },
+  'el-icon-warning': { name: 'WarningFilled', component: WarningFilled },
+  'el-icon-warning-outline': { name: 'Warning', component: Warning },
+}
 
-  Vue.use(Loading.directive)
+export default {
+  install(app: App) {
+    ELEMENT_COMPONENTS.forEach((component) => {
+      if (component.name) {
+        app.component(component.name, component)
+      }
+    })
 
-  Vue.prototype.$loading = Loading.service
-  // Vue.prototype.$msgbox = MessageBox
-  // Vue.prototype.$alert = MessageBox.alert
-  Vue.prototype.$confirm = MessageBox.confirm
-  // Vue.prototype.$prompt = MessageBox.prompt
-  Vue.prototype.$notify = withDefaultToastDuration(Notification)
-  Vue.prototype.$message = withDefaultToastDuration(Message)
+    app.use(ElLoading)
 
-  Vue.component(CollapseTransition.name, CollapseTransition)
+    Object.entries(ELEMENT_ICON_MAP).forEach(([legacyName, { name, component }]) => {
+      app.component(name, component)
+      app.component(legacyName, component)
+    })
+
+    app.config.globalProperties.$loading = ElLoading.service
+    app.config.globalProperties.$confirm = ElMessageBox.confirm
+    app.config.globalProperties.$notify = withDefaultToastDuration(ElNotification)
+    app.config.globalProperties.$message = withDefaultToastDuration(ElMessage)
+  },
 }

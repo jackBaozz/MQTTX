@@ -21,7 +21,7 @@ describe('AgentMessageService message ordering (SQLite)', () => {
   let repository: Repository<AgentMessage>
   let service: AgentMessageService
 
-  before(async () => {
+  beforeAll(async () => {
     database = await createConnection({
       name: 'agent-message-order-test',
       type: 'sqlite',
@@ -37,7 +37,7 @@ describe('AgentMessageService message ordering (SQLite)', () => {
     await repository.clear()
   })
 
-  after(async () => {
+  afterAll(async () => {
     if (database) await database.close()
   })
 

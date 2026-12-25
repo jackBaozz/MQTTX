@@ -1,7 +1,7 @@
 import 'reflect-metadata' // Required by TypoORM.
 ;('use strict')
 import { app, protocol, BrowserWindow, ipcMain, shell, Menu } from 'electron'
-import { createProtocol } from 'vue-cli-plugin-electron-builder/lib'
+import { createProtocol } from './main/protocol'
 import { quitAndRenameLogger } from './utils/logger'
 import { defaultWindowSize, restoreWindowState, saveWindowState } from './utils/windowStateManager'
 import rebuildDatabase from './database/rebuildDatabase'

@@ -9,12 +9,10 @@ import {
   storeBatchItems,
 } from '@/utils/batchPayload'
 import { DEFAULT_BATCH_LIMITS, decodeBatch, calculatePublishSize, encodeBatchPayload } from '@/utils/batchPublishing'
-import VueI18n from 'vue-i18n'
-import { createLocalVue } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
 import messages from '@/lang'
 
-createLocalVue().use(VueI18n)
-const i18n = new VueI18n({ locale: 'zh', messages: messages })
+const i18n = createI18n({ legacy: true, locale: 'zh', messages })
 
 const text = (item: Buffer) => item.toString()
 const message = { topic: 'demo/topic', qos: 1, retain: false, payload: 'Msg1\nLongerMsg2' }
@@ -162,8 +160,8 @@ describe('Desktop batch storage bounds', () => {
 
 describe('Localized batch publish diagnostics', () => {
   const translate = (lang: Language) => (key: string, values?: Record<string, string | number | undefined>) => {
-    i18n.locale = lang
-    return String(i18n.t(key, values))
+    i18n.global.locale = lang
+    return String(i18n.global.t(key, values as any))
   }
   it('reports exceeded item, payload and per-item byte limits', () => {
     const cases = [

@@ -1,5 +1,5 @@
 import MarkdownIt from 'markdown-it'
-import Prism from 'prismjs'
+import Prism from '@/utils/prism'
 import { escapeHtml } from '@/utils/highlightSearch'
 
 export type MarkdownBlock =

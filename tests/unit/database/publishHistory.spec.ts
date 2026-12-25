@@ -174,8 +174,11 @@ describe('Per-connection publish area and history', () => {
 type MigrationClass = new () => MigrationInterface
 
 describe('Upgrading shared publish history', () => {
-  const context = require.context('@/database/migration', false, /\.ts$/)
-  const migrations = context.keys().flatMap((key) => Object.values(context(key)) as MigrationClass[])
+  const migrationModules = import.meta.glob('@/database/migration/*.ts', { eager: true }) as Record<
+    string,
+    Record<string, unknown>
+  >
+  const migrations = Object.values(migrationModules).flatMap((mod) => Object.values(mod) as MigrationClass[])
   const upgrade = migrations.find(({ name }) => name.startsWith('connectionPublishHistory'))!
   let directory: string
 

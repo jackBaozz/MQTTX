@@ -46,7 +46,7 @@ describe('MessageService history pagination (SQLite)', () => {
     )
   }
 
-  before(async () => {
+  beforeAll(async () => {
     database = await createConnection({
       name: 'message-pagination-test',
       type: 'sqlite',
@@ -63,7 +63,7 @@ describe('MessageService history pagination (SQLite)', () => {
     await repository.clear()
   })
 
-  after(async () => {
+  afterAll(async () => {
     if (database) await database.close()
   })
 

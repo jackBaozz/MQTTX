@@ -18,7 +18,7 @@ describe('Agent connection list (SQLite)', () => {
   let database: Connection
   let connectionService: ConnectionService
 
-  before(async () => {
+  beforeAll(async () => {
     database = await createConnection({
       name: 'agent-connection-list-test',
       type: 'sqlite',
@@ -42,7 +42,7 @@ describe('Agent connection list (SQLite)', () => {
     )
   })
 
-  after(async () => {
+  afterAll(async () => {
     if (database?.isConnected) await database.close()
   })
 

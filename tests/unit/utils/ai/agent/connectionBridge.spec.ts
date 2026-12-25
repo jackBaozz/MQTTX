@@ -1,5 +1,5 @@
 import { expect } from 'chai'
-import Vue from 'vue'
+import { computed, effectScope } from 'vue'
 import { EventEmitter } from 'events'
 import { ConnectionView, ConnectionBridge, ConnectionBridgeRouter } from '@/utils/ai/agent/connectionBridge'
 
@@ -174,16 +174,20 @@ describe('ConnectionBridge', () => {
   describe('current', () => {
     it('should update a computed property that read it before the view registered', () => {
       // The Agent panel reads the current connection in computed properties, often before the page registers
-      const vm = new Vue({ computed: { currentId: () => bridge.current()?.connectionId ?? '' } })
-      expect((vm as any).currentId).to.equal('')
+      const scope = effectScope()
+      try {
+        const currentId = scope.run(() => computed(() => bridge.current()?.connectionId ?? ''))!
+        expect(currentId.value).to.equal('')
 
-      const view = createView('c1', createClient())
-      bridge.register(view)
-      expect((vm as any).currentId).to.equal('c1')
+        const view = createView('c1', createClient())
+        bridge.register(view)
+        expect(currentId.value).to.equal('c1')
 
-      bridge.unregister(view)
-      expect((vm as any).currentId).to.equal('')
-      vm.$destroy()
+        bridge.unregister(view)
+        expect(currentId.value).to.equal('')
+      } finally {
+        scope.stop()
+      }
     })
   })
 })

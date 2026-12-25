@@ -1,90 +1,99 @@
 import { expect } from 'chai'
+import { createRequire } from 'module'
+import { vi } from 'vitest'
 import type { LanguageModelV4 } from '@ai-sdk/provider'
 
+const nodeRequire = createRequire(import.meta.url)
+
 const factories: Record<string, string> = {
-  OpenAI: require.resolve('@ai-sdk/openai'),
-  DeepSeek: require.resolve('@ai-sdk/deepseek'),
-  Anthropic: require.resolve('@ai-sdk/anthropic'),
-  xAI: require.resolve('@ai-sdk/xai'),
-  Google: require.resolve('@ai-sdk/google'),
-  'Azure OpenAI': require.resolve('@ai-sdk/azure'),
-  SiliconFlow: require.resolve('@ai-sdk/openai'),
-  Alibaba: require.resolve('@ai-sdk/alibaba'),
-  Mistral: require.resolve('@ai-sdk/mistral'),
-  Groq: require.resolve('@ai-sdk/groq'),
-  Cohere: require.resolve('@ai-sdk/cohere'),
-  'Together AI': require.resolve('@ai-sdk/togetherai'),
-  Fireworks: require.resolve('@ai-sdk/fireworks'),
-  DeepInfra: require.resolve('@ai-sdk/deepinfra'),
-  Cerebras: require.resolve('@ai-sdk/cerebras'),
-  'Moonshot AI': require.resolve('@ai-sdk/moonshotai'),
-  MiniMax: require.resolve('@ai-sdk/minimax'),
-  'Z.AI': require.resolve('@ai-sdk/zai'),
-  Perplexity: require.resolve('@ai-sdk/perplexity'),
-  'Vercel AI Gateway': require.resolve('@ai-sdk/gateway'),
+  OpenAI: nodeRequire.resolve('@ai-sdk/openai'),
+  DeepSeek: nodeRequire.resolve('@ai-sdk/deepseek'),
+  Anthropic: nodeRequire.resolve('@ai-sdk/anthropic'),
+  xAI: nodeRequire.resolve('@ai-sdk/xai'),
+  Google: nodeRequire.resolve('@ai-sdk/google'),
+  'Azure OpenAI': nodeRequire.resolve('@ai-sdk/azure'),
+  SiliconFlow: nodeRequire.resolve('@ai-sdk/openai'),
+  Alibaba: nodeRequire.resolve('@ai-sdk/alibaba'),
+  Mistral: nodeRequire.resolve('@ai-sdk/mistral'),
+  Groq: nodeRequire.resolve('@ai-sdk/groq'),
+  Cohere: nodeRequire.resolve('@ai-sdk/cohere'),
+  'Together AI': nodeRequire.resolve('@ai-sdk/togetherai'),
+  Fireworks: nodeRequire.resolve('@ai-sdk/fireworks'),
+  DeepInfra: nodeRequire.resolve('@ai-sdk/deepinfra'),
+  Cerebras: nodeRequire.resolve('@ai-sdk/cerebras'),
+  'Moonshot AI': nodeRequire.resolve('@ai-sdk/moonshotai'),
+  MiniMax: nodeRequire.resolve('@ai-sdk/minimax'),
+  'Z.AI': nodeRequire.resolve('@ai-sdk/zai'),
+  Perplexity: nodeRequire.resolve('@ai-sdk/perplexity'),
+  'Vercel AI Gateway': nodeRequire.resolve('@ai-sdk/gateway'),
 }
 
+const isProviderSdkModule = (id: string) => /node_modules[\\/]@ai-sdk[\\/](?!provider(?:-utils)?[\\/])/.test(id)
+
 describe('lazy AI providers', () => {
-  // mocha-webpack maps require.cache to its own module cache. Evict SDK modules (including
-  // internal subpaths) so other specs importing models cannot hide an eager import here.
-  const moduleIds = [
-    require.resolve('@/utils/ai/models'),
-    ...Object.keys(__webpack_modules__).filter((id) =>
-      /node_modules[\\/]@ai-sdk[\\/](?!provider(?:-utils)?[\\/])/.test(id),
-    ),
-  ]
-  let savedModules: Array<NodeModule | undefined>
+  const sdkModuleIds = Array.from(new Set(Object.values(factories)))
+  const savedModules = new Map<string, NodeModule | undefined>()
 
   beforeEach(() => {
-    savedModules = moduleIds.map((id) => require.cache[id])
-    moduleIds.forEach((id) => delete require.cache[id])
+    vi.resetModules()
+    savedModules.clear()
+    for (const id of Object.keys(nodeRequire.cache)) {
+      if (isProviderSdkModule(id)) {
+        savedModules.set(id, nodeRequire.cache[id])
+        delete nodeRequire.cache[id]
+      }
+    }
+    for (const id of sdkModuleIds) {
+      if (!savedModules.has(id)) {
+        savedModules.set(id, nodeRequire.cache[id])
+      }
+      delete nodeRequire.cache[id]
+    }
   })
 
   afterEach(() => {
-    moduleIds.forEach((id, index) => {
-      delete require.cache[id]
-      if (savedModules[index]) require.cache[id] = savedModules[index]
-    })
+    for (const id of Object.keys(nodeRequire.cache)) {
+      if (isProviderSdkModule(id)) {
+        delete nodeRequire.cache[id]
+      }
+    }
+    for (const [id, mod] of savedModules.entries()) {
+      if (mod) nodeRequire.cache[id] = mod
+    }
   })
 
-  const expectNoProvidersLoaded = () => {
-    expect(moduleIds.slice(1), 'SDK modules included in the webpack bundle').not.to.be.empty
-    expect(
-      moduleIds.slice(1).filter((id) => require.cache[id]),
-      'SDK modules evaluated during import',
-    ).to.deep.equal([])
-  }
+  const loadedProviders = () => Object.keys(nodeRequire.cache).filter(isProviderSdkModule)
 
-  it('does not evaluate provider modules when importing models', () => {
-    const { AImodelsOptions } = require('@/utils/ai/models') as typeof import('@/utils/ai/models')
+  it('does not evaluate provider modules when importing models', async () => {
+    const { AImodelsOptions } = await import('@/utils/ai/models')
     expect(AImodelsOptions).not.to.be.empty
-    expectNoProvidersLoaded()
+    expect(loadedProviders(), 'SDK modules evaluated during import').to.deep.equal([])
   })
 
-  it('resolves each factory on first use', () => {
-    const { AImodelsOptions } = require('@/utils/ai/models') as typeof import('@/utils/ai/models')
-    expectNoProvidersLoaded()
+  it('resolves each factory on first use', async () => {
+    const { AImodelsOptions } = await import('@/utils/ai/models')
+    expect(loadedProviders(), 'SDK modules evaluated during import').to.deep.equal([])
 
     for (const entry of AImodelsOptions) {
       expect(factories[entry.value], `${entry.value} has a known SDK module`).to.exist
       const moduleId = factories[entry.value]
       // SiliconFlow shares OpenAI; evict the entry point again to check its wrapper too.
-      delete require.cache[moduleId]
+      delete nodeRequire.cache[moduleId]
 
       const provider = entry.providerCreator({
         baseURL: 'https://provider.example.test/custom/',
         apiKey: 'test-api-key',
       })
-      expect(require.cache[moduleId], `${entry.value} resolves its factory`).not.to.equal(undefined)
+      expect(nodeRequire.cache[moduleId], `${entry.value} resolves its factory`).not.to.equal(undefined)
 
       const model: LanguageModelV4 = provider.languageModel(entry.children[0].value)
       expect(model.modelId, entry.value).to.equal(entry.children[0].value)
     }
   })
 
-  it('resolves the OpenAI fallback on first use', () => {
-    const { AImodelsOptions, getModelProvider } = require('@/utils/ai/models') as typeof import('@/utils/ai/models')
-    expectNoProvidersLoaded()
+  it('resolves the OpenAI fallback on first use', async () => {
+    const { AImodelsOptions, getModelProvider } = await import('@/utils/ai/models')
+    expect(loadedProviders(), 'SDK modules evaluated during import').to.deep.equal([])
 
     const openaiId = factories.OpenAI
     const originalWarn = console.warn
@@ -97,7 +106,7 @@ describe('lazy AI providers', () => {
         baseURL: 'https://provider.example.test/custom/',
         providerType: 'unsupported' as any,
       })
-      expect(require.cache[openaiId], 'fallback resolves OpenAI on first use').not.to.equal(undefined)
+      expect(nodeRequire.cache[openaiId], 'fallback resolves OpenAI on first use').not.to.equal(undefined)
       expect(model.modelId).to.equal(modelId)
     } finally {
       console.warn = originalWarn

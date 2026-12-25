@@ -22,7 +22,7 @@ describe('MessageService subscription and search intersection', () => {
   let repository: Repository<MessageEntity>
   let service: MessageService
 
-  before(async () => {
+  beforeAll(async () => {
     database = await createConnection({
       name: 'message-search-test',
       type: 'sqlite',
@@ -44,7 +44,7 @@ describe('MessageService subscription and search intersection', () => {
     )
   })
 
-  after(async () => {
+  afterAll(async () => {
     if (database) await database.close()
   })
 
@@ -74,6 +74,11 @@ describe('MessageService subscription and search intersection', () => {
       limit: 10,
     })
     expect(result.list.map((message) => message.topic)).to.deep.equal(['a/temp/older', 'a/temp/newer'])
+  })
+
+  it('still permits a topic search without a subscription filter', async () => {
+    const result = await service.get('connection', { searchParams: { topic: 'temp' }, limit: 10 })
+    expect(result.list.map((message) => message.topic)).to.include('b/temp')
   })
 
   describe('literal search terms', () => {
@@ -122,10 +127,5 @@ describe('MessageService subscription and search intersection', () => {
       expect(await search('plain')).to.deep.equal(['plain'])
       expect(await search('battery')).to.deep.equal(['battery 100%', 'battery 100x'])
     })
-  })
-
-  it('still permits a topic search without a subscription filter', async () => {
-    const result = await service.get('connection', { searchParams: { topic: 'temp' }, limit: 10 })
-    expect(result.list.map((message) => message.topic)).to.include('b/temp')
   })
 })

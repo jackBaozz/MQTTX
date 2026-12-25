@@ -3,9 +3,8 @@ import fs from 'fs-extra'
 import os from 'os'
 import path from 'path'
 import { checkMigrationNeeded } from '@/main/appDataPath'
-
-const electron = require('electron')
-const appDataPath = require('appdata-path')
+import electron from 'electron'
+import appDataPath from 'appdata-path'
 
 describe('checkMigrationNeeded', () => {
   let directory: string

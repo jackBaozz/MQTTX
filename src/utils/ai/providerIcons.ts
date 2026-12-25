@@ -1,3 +1,32 @@
+import alibabaColor from '@/assets/images/ai-providers/alibaba-color.svg'
+import anthropicMono from '@/assets/images/ai-providers/anthropic.svg'
+import azureColor from '@/assets/images/ai-providers/azure-color.svg'
+import cerebrasMono from '@/assets/images/ai-providers/cerebras.svg'
+import claudeColor from '@/assets/images/ai-providers/claude-color.svg'
+import cohereColor from '@/assets/images/ai-providers/cohere-color.svg'
+import deepinfraColor from '@/assets/images/ai-providers/deepinfra-color.svg'
+import deepseekColor from '@/assets/images/ai-providers/deepseek-color.svg'
+import fireworksColor from '@/assets/images/ai-providers/fireworks-color.svg'
+import geminiColor from '@/assets/images/ai-providers/gemini-color.svg'
+import gemmaColor from '@/assets/images/ai-providers/gemma-color.svg'
+import googleColor from '@/assets/images/ai-providers/google-color.svg'
+import grokMono from '@/assets/images/ai-providers/grok.svg'
+import groqMono from '@/assets/images/ai-providers/groq.svg'
+import kimiMono from '@/assets/images/ai-providers/kimi.svg'
+import metaColor from '@/assets/images/ai-providers/meta-color.svg'
+import minimaxColor from '@/assets/images/ai-providers/minimax-color.svg'
+import mistralColor from '@/assets/images/ai-providers/mistral-color.svg'
+import moonshotMono from '@/assets/images/ai-providers/moonshot.svg'
+import openaiMono from '@/assets/images/ai-providers/openai.svg'
+import perplexityColor from '@/assets/images/ai-providers/perplexity-color.svg'
+import qwenColor from '@/assets/images/ai-providers/qwen-color.svg'
+import siliconcloudColor from '@/assets/images/ai-providers/siliconcloud-color.svg'
+import togetherColor from '@/assets/images/ai-providers/together-color.svg'
+import vercelMono from '@/assets/images/ai-providers/vercel.svg'
+import xaiMono from '@/assets/images/ai-providers/xai.svg'
+import zaiMono from '@/assets/images/ai-providers/zai.svg'
+import zhipuColor from '@/assets/images/ai-providers/zhipu-color.svg'
+
 /**
  * Brand icons for AI providers and model series.
  *
@@ -17,37 +46,37 @@ export interface ProviderIconAsset {
 
 /** Icon brand -> its colour icon, or its monochrome icon when the brand only publishes one */
 export const PROVIDER_ICONS: Record<string, ProviderIconAsset> = {
-  alibaba: { src: require('@/assets/images/ai-providers/alibaba-color.svg') },
-  anthropic: { src: require('@/assets/images/ai-providers/anthropic.svg'), mono: true },
-  azure: { src: require('@/assets/images/ai-providers/azure-color.svg') },
+  alibaba: { src: alibabaColor },
+  anthropic: { src: anthropicMono, mono: true },
+  azure: { src: azureColor },
   // `cerebras-color` mixes currentColor (black in an <img>) with its brand colour, so it is unusable
   // in the dark themes; the monochrome icon follows the text colour everywhere.
-  cerebras: { src: require('@/assets/images/ai-providers/cerebras.svg'), mono: true },
-  claude: { src: require('@/assets/images/ai-providers/claude-color.svg') },
-  cohere: { src: require('@/assets/images/ai-providers/cohere-color.svg') },
-  deepinfra: { src: require('@/assets/images/ai-providers/deepinfra-color.svg') },
-  deepseek: { src: require('@/assets/images/ai-providers/deepseek-color.svg') },
-  fireworks: { src: require('@/assets/images/ai-providers/fireworks-color.svg') },
-  gemini: { src: require('@/assets/images/ai-providers/gemini-color.svg') },
-  gemma: { src: require('@/assets/images/ai-providers/gemma-color.svg') },
-  google: { src: require('@/assets/images/ai-providers/google-color.svg') },
-  grok: { src: require('@/assets/images/ai-providers/grok.svg'), mono: true },
-  groq: { src: require('@/assets/images/ai-providers/groq.svg'), mono: true },
+  cerebras: { src: cerebrasMono, mono: true },
+  claude: { src: claudeColor },
+  cohere: { src: cohereColor },
+  deepinfra: { src: deepinfraColor },
+  deepseek: { src: deepseekColor },
+  fireworks: { src: fireworksColor },
+  gemini: { src: geminiColor },
+  gemma: { src: gemmaColor },
+  google: { src: googleColor },
+  grok: { src: grokMono, mono: true },
+  groq: { src: groqMono, mono: true },
   // `kimi-color` is mostly white, which disappears on the light theme backgrounds.
-  kimi: { src: require('@/assets/images/ai-providers/kimi.svg'), mono: true },
-  meta: { src: require('@/assets/images/ai-providers/meta-color.svg') },
-  minimax: { src: require('@/assets/images/ai-providers/minimax-color.svg') },
-  mistral: { src: require('@/assets/images/ai-providers/mistral-color.svg') },
-  moonshot: { src: require('@/assets/images/ai-providers/moonshot.svg'), mono: true },
-  openai: { src: require('@/assets/images/ai-providers/openai.svg'), mono: true },
-  perplexity: { src: require('@/assets/images/ai-providers/perplexity-color.svg') },
-  qwen: { src: require('@/assets/images/ai-providers/qwen-color.svg') },
-  siliconcloud: { src: require('@/assets/images/ai-providers/siliconcloud-color.svg') },
-  together: { src: require('@/assets/images/ai-providers/together-color.svg') },
-  vercel: { src: require('@/assets/images/ai-providers/vercel.svg'), mono: true },
-  xai: { src: require('@/assets/images/ai-providers/xai.svg'), mono: true },
-  zai: { src: require('@/assets/images/ai-providers/zai.svg'), mono: true },
-  zhipu: { src: require('@/assets/images/ai-providers/zhipu-color.svg') },
+  kimi: { src: kimiMono, mono: true },
+  meta: { src: metaColor },
+  minimax: { src: minimaxColor },
+  mistral: { src: mistralColor },
+  moonshot: { src: moonshotMono, mono: true },
+  openai: { src: openaiMono, mono: true },
+  perplexity: { src: perplexityColor },
+  qwen: { src: qwenColor },
+  siliconcloud: { src: siliconcloudColor },
+  together: { src: togetherColor },
+  vercel: { src: vercelMono, mono: true },
+  xai: { src: xaiMono, mono: true },
+  zai: { src: zaiMono, mono: true },
+  zhipu: { src: zhipuColor },
 }
 
 /** Provider `value` from `AImodelsOptions` -> icon brand. */
