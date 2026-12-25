@@ -1,14 +1,14 @@
 import '../mocks/browserStorage'
 import { expect } from 'chai'
-import { createLocalVue, mount, Wrapper } from '@vue/test-utils'
-import Vue from 'vue'
-import Vuex from 'vuex'
-import VueRouter from 'vue-router'
-import ElementUI from 'element-ui'
+import { mount, VueWrapper } from '@vue/test-utils'
+import { nextTick } from 'vue'
+import { createStore } from 'vuex'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import { Container } from 'typedi'
+import ElementPlus from '@/utils/element'
+import CollectionService from '@/database/services/CollectionService'
 import ConnectionsList from '@/views/connections/ConnectionsList.vue'
 
-Vue.use(VueRouter)
 const tree = [
   {
     id: 'outer',
@@ -27,30 +27,31 @@ const tree = [
 ]
 
 describe('Desktop group expansion state', () => {
-  const localVue = createLocalVue()
-  localVue.use(Vuex)
-  localVue.use(VueRouter)
-  localVue.use(ElementUI)
   let originalGet: typeof Container.get
   let store: any
-  let wrapper: Wrapper<Vue>
+  let wrapper: VueWrapper<any>
   const tick = async () => {
-    await Vue.nextTick()
-    await Vue.nextTick()
+    await nextTick()
+    await nextTick()
   }
   const nodes = () => (wrapper.vm.$refs.tree as any).store.nodesMap
   const open = async (id = 'connection') => {
-    const router = new VueRouter({
-      routes: [{ path: '/recent_connections/:id?', component: { render: (h) => h('div') } }],
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/recent_connections/:id?', component: { render: () => null } }],
     })
     await router.push(`/recent_connections/${id}`)
+    await router.isReady()
     wrapper = mount(ConnectionsList, {
-      localVue,
-      store,
-      router,
-      stubs: { 'el-collapse-transition': { functional: true, render: (_h: any, context: any) => context.children[0] } },
-      mocks: {
-        $t: (key: string) => key,
+      global: {
+        plugins: [store, router, ElementPlus],
+        stubs: {
+          Contextmenu: true,
+          ConnectionTransferDialog: true,
+        },
+        mocks: {
+          $t: (key: string) => key,
+        },
       },
     })
     // mounted() runs loadData(true); let its async getAll and nextTick passes settle.
@@ -61,8 +62,8 @@ describe('Desktop group expansion state', () => {
   beforeEach(() => {
     originalGet = Container.get
     ;(Container as any).get = (type: any) =>
-      type.name === 'CollectionService' ? { getAll: async () => JSON.parse(JSON.stringify(tree)) } : {}
-    store = new Vuex.Store({
+      type === CollectionService ? { getAll: async () => JSON.parse(JSON.stringify(tree)) } : {}
+    store = createStore({
       state: { treeState: {} as ConnectionTreeStateMap },
       getters: {
         activeConnection: () => ({}),
@@ -81,7 +82,7 @@ describe('Desktop group expansion state', () => {
 
   afterEach(async () => {
     await tick()
-    wrapper?.destroy()
+    wrapper?.unmount()
     Container.get = originalGet
   })
 
@@ -92,7 +93,7 @@ describe('Desktop group expansion state', () => {
       ;(wrapper.vm as any).handleNodeExpand(nodes()[id].data, false)
     }
     await tick()
-    wrapper.destroy()
+    wrapper.unmount()
     await open()
     expect(nodes().outer.expanded).to.equal(false)
     expect(nodes().inner.expanded).to.equal(false)
@@ -116,7 +117,7 @@ describe('Desktop group expansion state', () => {
     await tick()
     expect(nodes().outer.expanded).to.equal(false)
     expect(store.state.treeState.outer.expanded).to.equal(false)
-    wrapper.destroy()
+    wrapper.unmount()
     await open()
     expect(nodes().outer.expanded).to.equal(false)
   })
@@ -139,8 +140,7 @@ describe('Desktop group expansion state', () => {
     await tick()
     const updatedTree = JSON.parse(JSON.stringify(tree))
     updatedTree[0].children[0].children.push({ id: 'created-connection', name: 'Created', isCollection: false })
-    ;(Container as any).get = (type: any) =>
-      type.name === 'CollectionService' ? { getAll: async () => updatedTree } : {}
+    ;(Container as any).get = (type: any) => (type === CollectionService ? { getAll: async () => updatedTree } : {})
     await (wrapper.vm as any).loadData(false)
     await tick()
     expect(nodes().outer.expanded).to.equal(true)

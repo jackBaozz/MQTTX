@@ -1,6 +1,6 @@
 import '../mocks/browserStorage'
 import { expect } from 'chai'
-import Vue from 'vue'
+import { createApp } from 'vue'
 import ConnectionsDetail from '@/views/connections/ConnectionsDetail.vue'
 import LineChartExtent from '@/components/charts/LineChartExtent.vue'
 import Update from '@/views/update/index.vue'
@@ -14,7 +14,7 @@ describe('Desktop window resize listener lifecycle', () => {
 
   for (const { name, component, hook, initialCalls } of components) {
     it(`${name} removes its own handler and stops resizing after 100 create/destroy cycles`, async () => {
-      const options = (component as any).options
+      const options = component as any
       const originalAdd = window.addEventListener
       const originalRemove = window.removeEventListener
       const originalObserver = global.ResizeObserver
@@ -22,7 +22,7 @@ describe('Desktop window resize listener lifecycle', () => {
       const removed: EventListenerOrEventListenerObject[] = []
       const listeners = new Set<EventListenerOrEventListenerObject>()
       const calls: number[] = []
-      const instances: Vue[] = []
+      const apps: Array<{ unmount: () => void }> = []
       let disposals = 0
 
       window.addEventListener = (
@@ -58,7 +58,7 @@ describe('Desktop window resize listener lifecycle', () => {
           calls[cycle] = 0
           const resize = () => calls[cycle]++
           // Keep the real methods and relevant hooks without loading connections or rendering a chart.
-          const vm = new Vue({
+          const appInstance = createApp({
             data: () => ({
               autoCheck: false,
               areaLineChart: { resize, dispose: () => disposals++ },
@@ -71,16 +71,20 @@ describe('Desktop window resize listener lifecycle', () => {
               stopTimedSend() {},
               forceStopToReconnect() {},
             },
-            beforeDestroy: options.beforeDestroy,
+            beforeUnmount: options.beforeUnmount,
+            render: () => null,
           })
-          instances.push(vm)
-          for (const start of options[hook]) {
+          const vm = appInstance.mount(document.createElement('div'))
+          apps.push(appInstance)
+          const startHook = options[hook]
+          const hooks: Array<() => unknown> = Array.isArray(startHook) ? startHook : startHook ? [startHook] : []
+          for (const start of hooks) {
             await start.call(vm)
           }
           expect(calls[cycle]).to.equal(initialCalls)
           window.dispatchEvent(new Event('resize'))
           expect(calls[cycle]).to.equal(initialCalls + 1)
-          vm.$destroy()
+          appInstance.unmount()
         }
 
         calls.fill(0)
@@ -96,7 +100,7 @@ describe('Desktop window resize listener lifecycle', () => {
           expect(disposals).to.equal(100)
         }
       } finally {
-        for (const vm of instances) vm.$destroy()
+        for (const appInstance of apps) appInstance.unmount()
         for (const listener of added) originalRemove.call(window, 'resize', listener)
         window.addEventListener = originalAdd
         window.removeEventListener = originalRemove

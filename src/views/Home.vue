@@ -17,121 +17,131 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Watch } from 'vue-property-decorator'
-import { Getter, Action } from 'vuex-class'
+import { defineComponent, defineAsyncComponent } from 'vue'
+import { mapGetters, mapActions } from 'vuex'
 import { nativeTheme } from '@electron/remote'
 import { ipcRenderer } from 'electron'
 import Ipc from '@/components/Ipc.vue'
 import Leftbar from '@/components/Leftbar.vue'
 import DatabaseError from '@/components/DatabaseError.vue'
 import { detectSoftwareRenderer, normalizeLowGraphicsPreference, readWebGLRenderer } from '@/utils/lowGraphics'
-import type { LowGraphicsPreference } from '@/utils/lowGraphics'
 import { normalizeLanguagePreference } from '@/utils/settings'
 
-@Component({
+export default defineComponent({
+  name: 'Home',
   components: {
     Ipc,
     Leftbar,
-    Cloud: () => import('@/views/cloud/index.vue'),
-    Update: () => import('@/views/update/index.vue'),
+    Cloud: defineAsyncComponent(() => import('@/views/cloud/index.vue')),
+    Update: defineAsyncComponent(() => import('@/views/update/index.vue')),
     DatabaseError,
   },
-})
-export default class Home extends Vue {
-  @Getter('currentTheme') private getterTheme!: Theme
-  @Getter('currentLang') private getterLang!: Language
-  @Getter('syncOsTheme') private syncOsTheme!: boolean
-  @Getter('connectDatabaseFailMessage') private connectDatabaseFailMessage!: string
-  @Getter('lowGraphicsMode') private lowGraphicsMode!: boolean
-  @Action('TOGGLE_THEME') private actionTheme!: (payload: { currentTheme: string }) => void
-  @Action('TOGGLE_LANG') private actionLang!: (payload: { currentLang: string }) => void
-  @Action('SET_LOW_GRAPHICS_PREFERENCE')
-  private actionSetLowGraphicsPreference!: (payload: { preference: LowGraphicsPreference }) => void
-  private updateActive = false
-  private cloudVisited = false
-
-  @Watch('$route.name', { immediate: true })
-  private onRouteChanged(): void {
-    if (this.$route.name === 'Cloud') this.cloudVisited = true
-  }
-
-  private setTheme(theme: Theme, persist = true): void {
-    const { shouldUseDarkColors } = nativeTheme
-    let currentTheme = theme
-    if (this.syncOsTheme) {
-      currentTheme = shouldUseDarkColors ? 'night' : 'light'
+  data() {
+    return {
+      updateActive: false,
+      cloudVisited: false,
     }
-    const bodyTag: HTMLBodyElement | null = document.querySelector('body')
-    if (!bodyTag) {
-      return
-    }
-    bodyTag.className = currentTheme
-    // Startup applies what the store already holds; only menu-driven changes
-    // (via Ipc) persist, avoiding two pointless SQLite writes on every launch.
-    if (persist) this.actionTheme({ currentTheme })
-  }
-
-  private setLang(currentLang: Language, persist = true): void {
-    document.documentElement.lang = currentLang
-    this.$i18n.locale = currentLang
-    if (persist && currentLang !== this.getterLang) this.actionLang({ currentLang })
-  }
-
-  // Another window changed the language preference; commit only so we do not echo IPC back.
-  private setLangPreference(preference: string): void {
-    this.$store.commit('SET_LANG_PREFERENCE', normalizeLanguagePreference(preference))
-  }
-
-  /**
-   * Lives on <html>, not <body>: setTheme() rewrites body.className wholesale, so
-   * a class there would be dropped on every theme switch. CSS hooks: the
-   * `:root[data-low-graphics='true']` blocks in base.scss.
-   */
-  private applyLowGraphicsFlag(): void {
-    document.documentElement.dataset.lowGraphics = String(this.lowGraphicsMode)
-  }
-
-  // Follows the getter so flipping the setting (this window or another one) takes
-  // effect immediately, without a reload or restart.
-  @Watch('lowGraphicsMode', { immediate: true })
-  private onLowGraphicsModeChanged() {
-    this.applyLowGraphicsFlag()
-  }
-
-  // A preference changed in another window arrives through Ipc.
-  // A preference changed in another window arrives through Ipc. Commit only: the
-  // action also broadcasts to main, which would echo back here and loop forever.
-  private setLowGraphicsPreference(preference: string) {
-    this.$store.commit('SET_LOW_GRAPHICS_PREFERENCE', normalizeLowGraphicsPreference(preference))
-  }
-
-  // Another window's GPU verdict, relayed by main. Commit only; no IPC back.
-  private setLowGraphicsDetected(detected: boolean) {
-    this.$store.commit('SET_LOW_GRAPHICS_DETECTED', detected === true)
-  }
-
-  /**
-   * Detects a software GPU from what this window actually renders with (the WebGL
-   * renderer string) and reports it to main, which decides for every window.
-   * Runs once per window: the renderer does not change while the app is open.
-   */
-  private detectLowGraphics() {
-    if (!this.$store.getters.enableHardwareAcceleration) return
-    const software = detectSoftwareRenderer(readWebGLRenderer)
-    if (software === null) return
-    this.$store.commit('SET_LOW_GRAPHICS_DETECTED', software)
-    ipcRenderer.send('setting', 'lowGraphicsDetected', software)
-  }
-
-  private created() {
+  },
+  computed: {
+    ...mapGetters({
+      getterTheme: 'currentTheme',
+      getterLang: 'currentLang',
+      syncOsTheme: 'syncOsTheme',
+      connectDatabaseFailMessage: 'connectDatabaseFailMessage',
+      lowGraphicsMode: 'lowGraphicsMode',
+    }),
+  },
+  watch: {
+    '$route.name': {
+      immediate: true,
+      handler() {
+        this.onRouteChanged()
+      },
+    },
+    lowGraphicsMode: {
+      immediate: true,
+      handler() {
+        this.onLowGraphicsModeChanged()
+      },
+    },
+  },
+  created() {
     this.detectLowGraphics()
-    this.setTheme(this.getterTheme, false)
-    this.setLang(this.getterLang, false)
+    this.setTheme(this.getterTheme as Theme, false)
+    this.setLang(this.getterLang as Language, false)
     setTimeout(() => {
       this.updateActive = true
     }, 3000)
-  }
-}
+  },
+  methods: {
+    ...mapActions({
+      actionTheme: 'TOGGLE_THEME',
+      actionLang: 'TOGGLE_LANG',
+      actionSetLowGraphicsPreference: 'SET_LOW_GRAPHICS_PREFERENCE',
+    }),
+    onRouteChanged(): void {
+      if (this.$route.name === 'Cloud') this.cloudVisited = true
+    },
+    setTheme(theme: Theme, persist = true): void {
+      const { shouldUseDarkColors } = nativeTheme
+      let currentTheme = theme
+      if (this.syncOsTheme) {
+        currentTheme = shouldUseDarkColors ? 'night' : 'light'
+      }
+      const bodyTag: HTMLBodyElement | null = document.querySelector('body')
+      if (!bodyTag) {
+        return
+      }
+      bodyTag.className = currentTheme
+      // Startup applies what the store already holds; only menu-driven changes
+      // (via Ipc) persist, avoiding two pointless SQLite writes on every launch.
+      if (persist) this.actionTheme({ currentTheme })
+    },
+    setLang(currentLang: Language, persist = true): void {
+      document.documentElement.lang = currentLang
+      this.$i18n.locale = currentLang
+      if (persist && currentLang !== this.getterLang) this.actionLang({ currentLang })
+    },
+    // Another window changed the language preference; commit only so we do not echo IPC back.
+    setLangPreference(preference: string): void {
+      this.$store.commit('SET_LANG_PREFERENCE', normalizeLanguagePreference(preference))
+    },
+    /**
+     * Lives on <html>, not <body>: setTheme() rewrites body.className wholesale, so
+     * a class there would be dropped on every theme switch. CSS hooks: the
+     * `:root[data-low-graphics='true']` blocks in base.scss.
+     */
+    applyLowGraphicsFlag(): void {
+      document.documentElement.dataset.lowGraphics = String(this.lowGraphicsMode)
+    },
+    // Follows the getter so flipping the setting (this window or another one) takes
+    // effect immediately, without a reload or restart.
+    onLowGraphicsModeChanged() {
+      this.applyLowGraphicsFlag()
+    },
+    // A preference changed in another window arrives through Ipc. Commit only: the
+    // action also broadcasts to main, which would echo back here and loop forever.
+    setLowGraphicsPreference(preference: string) {
+      this.$store.commit('SET_LOW_GRAPHICS_PREFERENCE', normalizeLowGraphicsPreference(preference))
+    },
+    // Another window's GPU verdict, relayed by main. Commit only; no IPC back.
+    setLowGraphicsDetected(detected: boolean) {
+      this.$store.commit('SET_LOW_GRAPHICS_DETECTED', detected === true)
+    },
+    /**
+     * Detects a software GPU from what this window actually renders with (the WebGL
+     * renderer string) and reports it to main, which decides for every window.
+     * Runs once per window: the renderer does not change while the app is open.
+     */
+    detectLowGraphics() {
+      if (!this.$store.getters.enableHardwareAcceleration) return
+      const software = detectSoftwareRenderer(readWebGLRenderer)
+      if (software === null) return
+      this.$store.commit('SET_LOW_GRAPHICS_DETECTED', software)
+      ipcRenderer.send('setting', 'lowGraphicsDetected', software)
+    },
+  },
+})
 </script>
 
 <style lang="scss" scoped>
@@ -139,7 +149,7 @@ export default class Home extends Vue {
   height: 100%;
   background-color: var(--color-bg-primary);
   // Shell classes sit on the routed views, which are outside this template.
-  ::v-deep .right-topbar {
+  :deep(.right-topbar) {
     position: fixed;
     right: 0;
     z-index: 2;
@@ -151,13 +161,13 @@ export default class Home extends Vue {
     // transition-ready layer.
     border-bottom: 1px solid var(--color-border-default);
   }
-  ::v-deep .rightbar {
+  :deep(.rightbar) {
     margin-left: 76px;
     height: 100%;
     background-color: var(--color-bg-primary);
     border-left: 1px solid var(--color-border-rightbar);
   }
-  ::v-deep .right-content {
+  :deep(.right-content) {
     height: 100%;
     background-color: var(--color-bg-primary);
   }

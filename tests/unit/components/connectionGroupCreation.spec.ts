@@ -1,12 +1,12 @@
 import '../mocks/browserStorage'
 import { expect } from 'chai'
-import Vue from 'vue'
-import VueRouter, { RawLocation, Route } from 'vue-router'
-import Vuex from 'vuex'
-import ElementUI from 'element-ui'
-import { createLocalVue, mount } from '@vue/test-utils'
+import { nextTick } from 'vue'
+import { createMemoryHistory, createRouter, RouteLocationNormalizedLoaded, RouteLocationRaw, Router } from 'vue-router'
+import { createStore } from 'vuex'
+import { mount } from '@vue/test-utils'
 import { Container } from 'typedi'
 import { Connection, createConnection } from 'typeorm'
+import ElementPlus from '@/utils/element'
 import ConnectionsList from '@/views/connections/ConnectionsList.vue'
 import ConnectionForm from '@/views/connections/ConnectionForm.vue'
 import ConnectionService from '@/database/services/ConnectionService'
@@ -20,12 +20,8 @@ import WillEntity from '@/database/models/WillEntity'
 import MessageEntity from '@/database/models/MessageEntity'
 import SubscriptionEntity from '@/database/models/SubscriptionEntity'
 
-const localVue = createLocalVue()
-localVue.use(VueRouter)
-localVue.use(Vuex)
-localVue.use(ElementUI)
-const listMethods = (ConnectionsList as any).options.methods
-const formMethods = (ConnectionForm as any).options.methods
+const listMethods = (ConnectionsList as any).methods
+const formMethods = (ConnectionForm as any).methods
 const record = (): ConnectionModel => ({
   ...getDefaultRecord(),
   name: 'Group regression',
@@ -38,11 +34,9 @@ describe('Creating Desktop connections in the selected group', () => {
   let database: Connection
   let service: ConnectionService
   let originalGet: typeof Container.get
-  let router: VueRouter
+  let router: Router
 
-  beforeEach(async function () {
-    // This spec opens the run's first SQLite connection, which loads the native driver and can exceed 2 s on CI.
-    this.timeout(10000)
+  beforeEach(async () => {
     database = await createConnection({
       name: 'group-creation-regression',
       type: 'sqlite',
@@ -75,8 +69,11 @@ describe('Creating Desktop connections in the selected group', () => {
       if (type === WillService) return willService
       return {}
     }
-    router = new VueRouter({ routes: [{ path: '/recent_connections/:id', component: { render: (h) => h('div') } }] })
-  })
+    router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/recent_connections/:id', component: { render: () => null } }],
+    })
+  }, 10000)
 
   afterEach(async () => {
     Container.get = originalGet
@@ -84,15 +81,15 @@ describe('Creating Desktop connections in the selected group', () => {
   })
 
   const createRoute = (selectedCollection: Pick<CollectionModel, 'id'> | null = null) => {
-    let location: RawLocation = ''
+    let location: RouteLocationRaw = ''
     listMethods.handleCommand.call(
-      { selectedCollection, $router: { push: (value: RawLocation) => (location = value) } },
+      { selectedCollection, $router: { push: (value: RouteLocationRaw) => (location = value) } },
       'newConnection',
     )
-    return router.resolve(location).route
+    return router.resolve(location)
   }
 
-  const createForm = async (route: Route, data = record()) => {
+  const createForm = async (route: RouteLocationNormalizedLoaded, data = record()) => {
     const context = {
       ...formMethods,
       oper: 'create',
@@ -153,7 +150,7 @@ describe('Creating Desktop connections in the selected group', () => {
       await context.handleSave(type)
       const saved = await database.getRepository(ConnectionEntity).findOne({ name: type })
       expect(saved?.parentId).to.equal(group.id)
-      expect(router.resolve(destinations[0]).route.query).to.deep.equal({})
+      expect(router.resolve(destinations[0]).query).to.deep.equal({})
     }
   })
 
@@ -163,56 +160,57 @@ describe('Creating Desktop connections in the selected group', () => {
     const chosen = await repo.save({ name: 'Chosen', parent: initial })
     await service.create({ ...record(), name: 'Existing', parentId: initial.id })
     await router.push(createRoute(initial).fullPath)
-    const wrapper = mount<Vue>(ConnectionForm, {
-      localVue,
-      router,
-      propsData: { oper: 'create' },
-      store: new Vuex.Store({
-        getters: {
-          currentTheme: () => 'light',
-          showConnectionList: () => true,
-          advancedVisible: () => false,
-          willMessageVisible: () => false,
-        },
-      }),
-      mocks: {
-        $t: (key: string) => key,
-        $tc: (key: string) => key,
-        $log: { info: () => {} },
+    await router.isReady()
+    const store = createStore({
+      getters: {
+        currentTheme: () => 'light',
+        showConnectionList: () => true,
+        advancedVisible: () => false,
+        willMessageVisible: () => false,
       },
-      // Legacy test-utils supports false stubs, but its typings omit that value.
-      stubs: { transition: false, 'transition-group': false, Editor: true, KeyValueEditor: true } as any,
+    })
+    const wrapper = mount(ConnectionForm, {
+      props: { oper: 'create' },
+      global: {
+        plugins: [router, store, ElementPlus],
+        mocks: {
+          $t: (key: string) => key,
+          $tc: (key: string) => key,
+          $log: { info: () => {} },
+        },
+        stubs: { transition: false, 'transition-group': false, Editor: true, KeyValueEditor: true },
+      },
     })
     try {
       const form = wrapper.vm as any
       await form.loadCollectionOptions()
-      await localVue.nextTick()
-      const item = wrapper.findAll({ name: 'ElFormItem' }).wrappers.find((item) => item.props('prop') === 'parentId')!
-      const select = item.find({ name: 'ElSelect' })
+      await nextTick()
+      const item = wrapper.findAllComponents({ name: 'ElFormItem' }).find((item) => item.props('prop') === 'parentId')!
+      const select = item.findComponent({ name: 'ElSelect' })
       expect(select.props('clearable')).to.equal(true)
-      expect(select.findAll({ name: 'ElOption' }).wrappers.map((option) => option.props('value'))).to.have.members([
+      expect(select.findAllComponents({ name: 'ElOption' }).map((option) => option.props('value'))).to.have.members([
         initial.id,
         chosen.id,
       ])
-      expect((select.find('input').element as HTMLInputElement).value).to.equal('Initial')
-      select.vm.$emit('input', chosen.id)
-      await localVue.nextTick()
-      await localVue.nextTick()
-      expect((select.find('input').element as HTMLInputElement).value).to.equal('Initial / Chosen')
+      expect(select.text()).to.include('Initial')
+      select.vm.$emit('update:modelValue', chosen.id)
+      await nextTick()
+      await nextTick()
+      expect(select.text()).to.include('Initial / Chosen')
       form.record = { ...form.record, ...record(), parentId: form.record.parentId }
       const saved = await form.saveData()
       expect((await database.getRepository(ConnectionEntity).findOne(saved.id))?.parentId).to.equal(chosen.id)
 
-      select.vm.$emit('input', '')
-      await localVue.nextTick()
-      await localVue.nextTick()
-      expect((select.find('input').element as HTMLInputElement).value).to.equal('')
+      select.vm.$emit('update:modelValue', '')
+      await nextTick()
+      await nextTick()
+      expect(select.props('modelValue')).to.equal('')
       form.record.name = 'Ungrouped'
       const ungrouped = await form.saveData()
       expect((await database.getRepository(ConnectionEntity).findOne(ungrouped.id))?.parentId).to.equal(null)
     } finally {
       await (wrapper.vm as any).loadCollectionOptions()
-      wrapper.destroy()
+      wrapper.unmount()
     }
   })
 

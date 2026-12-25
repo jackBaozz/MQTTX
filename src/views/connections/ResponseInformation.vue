@@ -1,32 +1,36 @@
 <template>
   <div v-if="responseInformation" class="response-information">
     <el-popover
-      v-model="visible"
+      ref="popover"
       popper-class="response-information-popover"
       placement="bottom-start"
       trigger="click"
+      role="dialog"
+      :hide-after="0"
       :disabled="!truncated"
+      @before-enter="visible = true"
+      @before-leave="visible = false"
     >
       <pre class="response-information-value">{{ responseInformation }}</pre>
-      <button
-        slot="reference"
-        ref="reference"
-        type="button"
-        class="response-information-reference"
-        :disabled="!truncated"
-        :aria-label="$t('connections.responseInformation')"
-        :aria-expanded="visible ? 'true' : 'false'"
-      >
-        <span class="response-information-label">{{ $t('connections.responseInformation') }}</span>
-        <span ref="preview" class="response-information-preview">{{ responseInformation }}</span>
-      </button>
+      <template #reference>
+        <button
+          ref="reference"
+          type="button"
+          class="response-information-reference"
+          :disabled="!truncated"
+          :aria-label="$t('connections.responseInformation')"
+          :aria-expanded="visible ? 'true' : 'false'"
+        >
+          <span class="response-information-label">{{ $t('connections.responseInformation') }}</span>
+          <span ref="preview" class="response-information-preview">{{ responseInformation }}</span>
+        </button>
+      </template>
     </el-popover>
     <button
       type="button"
       class="copy-response-information"
       :aria-label="$t('common.copyTarget', { target: $t('connections.responseInformation') })"
-      v-clipboard:copy="responseInformation"
-      v-clipboard:success="handleCopySuccess"
+      @click="handleCopy"
     >
       <i class="iconfont icon-copy"></i>
     </button>
@@ -34,67 +38,84 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
+import { defineComponent } from 'vue'
 
-@Component
-export default class ResponseInformation extends Vue {
-  @Prop({ default: '' }) public responseInformation!: string
-
-  private visible = false
-  private truncated = false
-  private previewObserver?: ResizeObserver
-
+export default defineComponent({
+  name: 'ResponseInformation',
+  props: {
+    responseInformation: {
+      type: String,
+      default: '',
+    },
+  },
+  data() {
+    return {
+      visible: false,
+      truncated: false,
+      previewObserver: undefined as ResizeObserver | undefined,
+    }
+  },
+  watch: {
+    responseInformation() {
+      this.closeDetails()
+    },
+  },
   mounted(): void {
     this.observePreview()
     document.addEventListener('keydown', this.handleKeydown, true)
-  }
-
-  beforeDestroy(): void {
+  },
+  beforeUnmount(): void {
     this.previewObserver?.disconnect()
     document.removeEventListener('keydown', this.handleKeydown, true)
-  }
-
-  @Watch('responseInformation')
-  private closeDetails(): void {
-    this.visible = false
-    this.$nextTick(this.observePreview)
-  }
-
-  private observePreview(): void {
-    this.previewObserver?.disconnect()
-    const preview = this.$refs.preview as HTMLElement | undefined
-    if (!preview) {
-      this.truncated = false
-      return
-    }
-    const update = () => {
-      this.truncated = preview.scrollWidth > preview.clientWidth
-      if (!this.truncated) this.visible = false
-    }
-    update()
-    this.previewObserver = new window.ResizeObserver(update)
-    this.previewObserver.observe(preview)
-  }
-
-  private dismissDetails(): void {
-    this.visible = false
-    const reference = this.$refs.reference as HTMLButtonElement
-    reference.focus()
-  }
-
-  private handleKeydown(event: KeyboardEvent): void {
-    if (event.key === 'Escape' && this.visible) {
-      event.stopPropagation()
-      this.dismissDetails()
-    }
-  }
-
-  private handleCopySuccess(): void {
-    this.$message.success(
-      this.$tc('common.copyTargetSuccess', 1, { target: this.$t('connections.responseInformation') }),
-    )
-  }
-}
+  },
+  methods: {
+    closeDetails(): void {
+      this.visible = false
+      ;(this.$refs.popover as { hide?: () => void } | undefined)?.hide?.()
+      this.$nextTick(this.observePreview)
+    },
+    observePreview(): void {
+      this.previewObserver?.disconnect()
+      const preview = this.$refs.preview as HTMLElement | undefined
+      if (!preview) {
+        this.truncated = false
+        return
+      }
+      const update = () => {
+        this.truncated = preview.scrollWidth > preview.clientWidth
+        if (!this.truncated) {
+          this.visible = false
+          ;(this.$refs.popover as { hide?: () => void } | undefined)?.hide?.()
+        }
+      }
+      update()
+      this.previewObserver = new window.ResizeObserver(update)
+      this.previewObserver.observe(preview)
+    },
+    dismissDetails(): void {
+      this.visible = false
+      ;(this.$refs.popover as { hide?: () => void } | undefined)?.hide?.()
+      const reference = this.$refs.reference as HTMLButtonElement
+      reference.focus()
+    },
+    handleKeydown(event: KeyboardEvent): void {
+      if (event.key === 'Escape' && this.visible) {
+        event.stopPropagation()
+        this.dismissDetails()
+      }
+    },
+    handleCopy(): void {
+      this.$copyText(this.responseInformation).then(() => {
+        this.handleCopySuccess()
+      })
+    },
+    handleCopySuccess(): void {
+      this.$message.success(
+        this.$tc('common.copyTargetSuccess', 1, { target: this.$t('connections.responseInformation') }),
+      )
+    },
+  },
+})
 </script>
 
 <style lang="scss">

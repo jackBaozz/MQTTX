@@ -1,16 +1,17 @@
 import '../mocks/browserStorage'
 import { expect } from 'chai'
-import Vue from 'vue'
+import { createApp, nextTick, reactive } from 'vue'
 import { Duplex } from 'stream'
 import mqtt, { IConnackPacket, MqttClient } from 'mqtt'
 import { generate } from 'mqtt-packet'
 import { Container } from 'typedi'
+import ConnectionService from '@/database/services/ConnectionService'
 import ConnectionsDetail from '@/views/connections/ConnectionsDetail.vue'
 import app from '@/store/modules/app'
 import { getDefaultRecord } from '@/utils/mqttUtils'
 import { forceCloseClient, getClientLifecycle } from '@/utils/connectionLifecycle'
 
-const options = (ConnectionsDetail as any).options
+const options = ConnectionsDetail as any
 const methods = options.methods
 
 const internals = (client: MqttClient) =>
@@ -47,13 +48,13 @@ function createMemorySession(clientId: string, reconnectPeriod = 4000) {
         ),
       )
       await connected
-      await Vue.nextTick()
+      await nextTick()
     },
     async close() {
       const closed = new Promise<void>((resolve) => client.once('close', () => resolve()))
       stream.destroy()
       await closed
-      await Vue.nextTick()
+      await nextTick()
     },
     cleanup() {
       forceCloseClient(client)
@@ -78,7 +79,8 @@ function createViewContext(
   const errors = overrides.errors ?? []
   const maxReconnectTimes = overrides.maxReconnectTimes ?? 2
 
-  const vm = new Vue({
+  const host = document.createElement('div')
+  const appInstance = createApp({
     data: () => ({
       clientReference: Object.freeze({ client: { connected: false, options: {} } as Partial<MqttClient> }),
       activeConnection: state.activeConnection,
@@ -133,27 +135,28 @@ function createViewContext(
       setMessageListHeight() {},
       handleVisibilityChange() {},
     },
-  }) as any
-
-  vm.$store = { getters: { maxReconnectTimes } }
-  vm.$log = {
+    render: () => null,
+  })
+  appInstance.config.globalProperties.$store = { getters: { maxReconnectTimes } } as any
+  appInstance.config.globalProperties.$log = {
     info: (line: string) => infos.push(line),
     warn: (line: string) => warns.push(line),
     error: (line: string) => errors.push(line),
-  }
-  vm.$tc = (key: string) => key
-  vm.$t = (key: string) => key
-  vm.$notify = ({ title }: { title: string }) => {
+  } as any
+  appInstance.config.globalProperties.$tc = ((key: string) => key) as any
+  appInstance.config.globalProperties.$t = ((key: string) => key) as any
+  appInstance.config.globalProperties.$notify = (({ title }: { title: string }) => {
     notifies.push(title)
     return { close: () => {} }
-  }
-  vm.$message = { success() {}, warning() {} }
-  vm.$emit = () => {}
+  }) as any
+  appInstance.config.globalProperties.$message = { success() {}, warning() {} } as any
+  const vm = appInstance.mount(host) as any
 
   const destroyPage = () => {
-    const hooks: Array<() => void> = options.beforeDestroy || []
-    hooks.forEach((hook) => hook.call(vm))
-    vm.$destroy()
+    const hook = options.beforeUnmount
+    const hooks: Array<() => void> = Array.isArray(hook) ? hook : hook ? [hook] : []
+    hooks.forEach((fn) => fn.call(vm))
+    appInstance.unmount()
   }
 
   return { vm, notifies, warns, infos, errors, destroyPage }
@@ -179,7 +182,7 @@ describe('MQTT client reconnect and lifecycle isolation', () => {
   })
 
   it('stops a background retrying client when maxReconnectTimes is exceeded while viewing a disconnected connection', async () => {
-    const state = Vue.observable({ ...app.state, activeConnection: {} } as App)
+    const state = reactive({ ...app.state, activeConnection: {} } as App)
     const recordA = { ...getDefaultRecord(), id: 'A', name: 'Broker A', host: 'a.invalid', reconnect: true }
     const recordB = { ...getDefaultRecord(), id: 'B', name: 'Broker B', host: 'b.invalid', reconnect: true }
     const sessionA = track('bg-over-limit-a')
@@ -218,7 +221,7 @@ describe('MQTT client reconnect and lifecycle isolation', () => {
   })
 
   it('stops only the failing background client without killing another connected connection', async () => {
-    const state = Vue.observable({ ...app.state, activeConnection: {} } as App)
+    const state = reactive({ ...app.state, activeConnection: {} } as App)
     const recordA = { ...getDefaultRecord(), id: 'A', name: 'Broker A', host: 'a.invalid', reconnect: true }
     const recordC = { ...getDefaultRecord(), id: 'C', name: 'Broker C', host: 'c.invalid', reconnect: true }
     const sessionA = track('bg-kill-guard-a')
@@ -255,7 +258,7 @@ describe('MQTT client reconnect and lifecycle isolation', () => {
   })
 
   it('forceStopToReconnect closes a client still in its initial connect handshake', async () => {
-    const state = Vue.observable({ ...app.state, activeConnection: {} } as App)
+    const state = reactive({ ...app.state, activeConnection: {} } as App)
     const recordA = { ...getDefaultRecord(), id: 'A', name: 'Pending A', host: 'a.invalid', reconnect: true }
     const sessionA = track('initial-handshake-a')
     mqtt.connect = (() => sessionA.client) as typeof mqtt.connect
@@ -279,7 +282,7 @@ describe('MQTT client reconnect and lifecycle isolation', () => {
   })
 
   it('suppresses reconnect toasts on a destroyed page and rebinds listeners when returning to the connection page', async () => {
-    const state = Vue.observable({ ...app.state, activeConnection: {} } as App)
+    const state = reactive({ ...app.state, activeConnection: {} } as App)
     const recordA = { ...getDefaultRecord(), id: 'A', name: 'Broker A', host: 'a.invalid', reconnect: true }
     const recordB = { ...getDefaultRecord(), id: 'B', name: 'Broker B', host: 'b.invalid', reconnect: true }
     const sessionA = track('rebind-a')
@@ -347,7 +350,7 @@ describe('MQTT client reconnect and lifecycle isolation', () => {
   })
 
   it('closes an existing non-connected or retrying client before creating a new one in connect()', async () => {
-    const state = Vue.observable({ ...app.state, activeConnection: {} } as App)
+    const state = reactive({ ...app.state, activeConnection: {} } as App)
     const recordA = { ...getDefaultRecord(), id: 'A', name: 'Broker A', host: 'a.invalid', reconnect: true }
     const first = track('replace-first')
     const second = track('replace-second')
@@ -374,7 +377,7 @@ describe('MQTT client reconnect and lifecycle isolation', () => {
   })
 
   it('keeps connectLoading true across onClose while the current client is still reconnecting', async () => {
-    const state = Vue.observable({ ...app.state, activeConnection: {} } as App)
+    const state = reactive({ ...app.state, activeConnection: {} } as App)
     const recordA = { ...getDefaultRecord(), id: 'A', name: 'Broker A', host: 'a.invalid', reconnect: true }
     const sessionA = track('close-while-retrying')
     mqtt.connect = (() => sessionA.client) as typeof mqtt.connect
@@ -394,14 +397,12 @@ describe('MQTT client reconnect and lifecycle isolation', () => {
   })
 
   it('stops a live or reconnecting client and clears its listeners when deleting the connection', async () => {
-    const state = Vue.observable({ ...app.state, activeConnection: {} } as App)
+    const state = reactive({ ...app.state, activeConnection: {} } as App)
     const recordA = { ...getDefaultRecord(), id: 'A', name: 'Broker A', host: 'a.invalid', reconnect: true }
     const sessionA = track('delete-retrying')
     mqtt.connect = (() => sessionA.client) as typeof mqtt.connect
     ;(Container as any).get = (type: any) =>
-      type.name === 'ConnectionService'
-        ? { delete: async () => recordA }
-        : { deleteTopicNodesForConnection: async () => {} }
+      type === ConnectionService ? { delete: async () => recordA } : { deleteTopicNodesForConnection: async () => {} }
 
     const { vm, destroyPage } = createViewContext(state, recordA)
     try {
@@ -424,7 +425,7 @@ describe('MQTT client reconnect and lifecycle isolation', () => {
   })
 
   it('resets per-client retryTimes after a successful reconnect', async () => {
-    const state = Vue.observable({ ...app.state, activeConnection: {} } as App)
+    const state = reactive({ ...app.state, activeConnection: {} } as App)
     const recordA = { ...getDefaultRecord(), id: 'A', name: 'Broker A', host: 'a.invalid', reconnect: true }
     const sessionA = track('reset-retry-after-connect')
     mqtt.connect = (() => sessionA.client) as typeof mqtt.connect

@@ -4,7 +4,7 @@ import ConnectionsDetail from '@/views/connections/ConnectionsDetail.vue'
 import ConnectionForm from '@/views/connections/ConnectionForm.vue'
 import ConnectionInfo from '@/views/connections/ConnectionInfo.vue'
 
-const methods = (ConnectionsDetail as any).options.methods
+const methods = (ConnectionsDetail as any).methods
 
 describe('Connection diagnostics', () => {
   it('shows the full error locally without an Agent button and only logs the error code', () => {
@@ -62,7 +62,7 @@ describe('Connection diagnostics', () => {
 })
 
 describe('Password visibility toggle', () => {
-  const form = (ConnectionForm as any).options.methods
+  const form = (ConnectionForm as any).methods
 
   it('masks the password by default and toggles only on an explicit click', () => {
     const context = { passwordVisible: false }
@@ -87,7 +87,7 @@ describe('Password visibility toggle', () => {
   })
 
   it('re-masks a revealed password when the info panel switches connection', () => {
-    const info = (ConnectionInfo as any).options.methods
+    const info = (ConnectionInfo as any).methods
     const context = { passwordVisible: true, oldName: '' }
     info.handleNameChange.call(context, 'another-connection')
     expect(context.passwordVisible).to.equal(false)

@@ -1,10 +1,10 @@
 import '../mocks/browserStorage'
 import { expect } from 'chai'
-import Vue from 'vue'
-import Vuex from 'vuex'
-import VueI18n from 'vue-i18n'
-import { createLocalVue, mount } from '@vue/test-utils'
-import ElementUI from 'element-ui'
+import { nextTick } from 'vue'
+import { createStore } from 'vuex'
+import { createI18n } from 'vue-i18n'
+import { mount } from '@vue/test-utils'
+import ElementPlus from '@/utils/element'
 import { ipcRenderer } from 'electron'
 import MsgLeftItem from '@/components/MsgLeftItem.vue'
 import MsgRightItem from '@/components/MsgRightItem.vue'
@@ -12,14 +12,13 @@ import FullMsgDialog from '@/components/FullMsgDialog.vue'
 import messages from '@/lang'
 import app from '@/store/modules/app'
 
-const localVue = createLocalVue()
-localVue.use(Vuex)
-localVue.use(VueI18n)
-const i18n = new VueI18n({
+const i18n = createI18n({
+  legacy: true,
+  allowComposition: true,
   locale: 'en',
-  messages: messages,
+  messages: messages as any,
 })
-const translate = (key: string, values = {}) => (key.startsWith('connections.') ? i18n.t(key, values) : key)
+const translate = (key: string, values = {}) => (key.startsWith('connections.') ? i18n.global.t(key, values) : key)
 const props = (summary = false, error?: string) => ({
   topic: '$batch/250/demo',
   qos: 1,
@@ -40,91 +39,85 @@ const props = (summary = false, error?: string) => ({
     ...(error ? { msgError: error } : {}),
   }),
 })
-const mountMessage = (propsData: any, component: any = MsgLeftItem) =>
-  mount(component, {
-    localVue,
-    sync: false,
-    propsData,
-    stubs: { FullMsgDialog: true, MqttProperties: true },
-    store: new Vuex.Store({ getters: { jsonHighlight: () => false, currentTheme: () => 'light' } }),
-    mocks: { $t: translate, $tc: i18n.tc.bind(i18n) },
+const mountMessage = (propsData: any, component: any = MsgLeftItem) => {
+  const store = createStore({ getters: { jsonHighlight: () => false, currentTheme: () => 'light' } })
+  return mount(component, {
+    props: propsData,
+    global: {
+      plugins: [store, i18n],
+      stubs: { FullMsgDialog: true, MqttProperties: true },
+      mocks: { $t: translate, $tc: i18n.global.tc.bind(i18n.global) },
+    },
   })
+}
 const mountDialog = async (propsData: any) => {
-  const vue = createLocalVue()
-  vue.use(ElementUI)
   const wrapper = mount(FullMsgDialog, {
-    localVue: vue,
-    sync: false,
-    propsData: { visible: true, msgId: 'batch', msgType: 'Plaintext', ...propsData },
-    stubs: { 'el-dialog': { template: '<div><slot/><slot name="footer"/></div>' } },
-    mocks: { $t: translate },
+    props: { visible: true, msgId: 'batch', msgType: 'Plaintext', ...propsData },
+    global: {
+      plugins: [ElementPlus],
+      stubs: { 'el-dialog': { template: '<div><slot/><slot name="footer"/></div>' } },
+      mocks: { $t: translate },
+    },
   })
-  await Vue.nextTick()
+  await nextTick()
   return wrapper
 }
 
 describe('Batch message display', () => {
-  let originalAsync: boolean
-  beforeEach(() => {
-    originalAsync = Vue.config.async
-  })
-  afterEach(() => {
-    Vue.config.async = originalAsync
-  })
   it('previews only the first five items', () => {
     const wrapper = mountMessage(props())
-    expect(wrapper.findAll('.batch-content').wrappers.map((row) => row.text())).to.deep.equal([
+    expect(wrapper.findAll('.batch-content').map((row) => row.text())).to.deep.equal([
       'item 1',
       'item 2',
       'item 3',
       'item 4',
       'item 5',
     ])
-    wrapper.destroy()
+    wrapper.unmount()
   })
   it('keeps an empty item as a numbered row', () => {
     const wrapper = mountMessage({ ...props(), payload: JSON.stringify(['one', '', 'three']) })
-    expect(wrapper.findAll('.batch-row').at(1).text()).to.equal('2')
-    wrapper.destroy()
+    expect(wrapper.findAll('.batch-row')[1].text()).to.equal('2')
+    wrapper.unmount()
   })
   it('shows the full item text in its tooltip', () => {
     const text = JSON.stringify({ id: 'device-004', value: 'x'.repeat(400) })
     const wrapper = mountMessage({ ...props(), payload: JSON.stringify([text]) })
     expect(wrapper.find('.batch-content').attributes('title')).to.equal(text)
-    wrapper.destroy()
+    wrapper.unmount()
   })
   it('offers no See More button when all items fit in the preview', () => {
     for (const count of [2, 5]) {
       const wrapper = mountMessage({ ...props(), payload: JSON.stringify(Array(count).fill('item')) })
       expect(wrapper.find('.see-more-btn').exists()).to.equal(false)
-      wrapper.destroy()
+      wrapper.unmount()
     }
   })
   it('opens the full Batch with See More', async () => {
     const wrapper = mountMessage(props())
     expect(wrapper.find('.see-more-btn').text()).to.equal('common.seeMore')
     await wrapper.find('.see-more-btn').trigger('click')
-    expect(wrapper.find(FullMsgDialog).props('batchItems')).to.deep.equal(JSON.parse(props().payload))
-    expect(wrapper.find(FullMsgDialog).props('exportText')).to.equal(props().payload)
-    wrapper.destroy()
+    expect(wrapper.findComponent(FullMsgDialog).props('batchItems')).to.deep.equal(JSON.parse(props().payload))
+    expect(wrapper.findComponent(FullMsgDialog).props('exportText')).to.equal(props().payload)
+    wrapper.unmount()
   })
   it('renders binary items as a hex prefix with their decoded byte size', () => {
     const bytes = Buffer.concat([Buffer.from('4f2a9c', 'hex'), Buffer.alloc(61, 255)])
     const wrapper = mountMessage({ ...props(), payload: JSON.stringify([{ b64: bytes.toString('base64') }]) })
     expect(wrapper.find('.batch-content').text()).to.equal('4f2a9cffffff… (binary, 64 B)')
     expect(wrapper.find('.batch-content').attributes('title')).to.equal(bytes.toString('hex'))
-    wrapper.destroy()
+    wrapper.unmount()
   })
   it('shows the logical topic in the header and the wire topic in its tooltip', () => {
     const wrapper = mountMessage(props())
     expect(wrapper.find('.topic').text()).to.equal('Topic: demo')
     expect(wrapper.find('.topic').attributes('title')).to.equal('$batch/250/demo')
-    wrapper.destroy()
+    wrapper.unmount()
   })
   it('highlights searches in the displayed logical topic', () => {
     const wrapper = mountMessage({ ...props(), searchParams: { topic: 'emo', payload: '' } })
     expect(wrapper.find('.topic .search-highlight').text()).to.equal('emo')
-    wrapper.destroy()
+    wrapper.unmount()
   })
   it('shows the saved summary count without See More', () => {
     for (const [count, saved, unit] of [
@@ -139,7 +132,7 @@ describe('Batch message display', () => {
         `Summary only: first ${saved} of ${count} ${unit}, up to the first 32 B each`,
       )
       expect(wrapper.find('.see-more-btn').exists()).to.equal(false)
-      wrapper.destroy()
+      wrapper.unmount()
     }
   })
   it('renders failed batches as an error tag and hex preview with zero items', () => {
@@ -148,7 +141,7 @@ describe('Batch message display', () => {
     expect(wrapper.find('.msg-tag').text()).to.include('BATCH_LIMIT_EXCEEDED')
     expect(wrapper.find('.batch-hex').text()).to.equal('0000ff')
     expect(wrapper.find('.batch-notice').text()).to.equal('Batch validation failed. A hex preview was saved.')
-    wrapper.destroy()
+    wrapper.unmount()
   })
   it('labels the hex preview length only when it is truncated', async () => {
     const message = props(false, 'TRUNCATED_ITEM')
@@ -159,7 +152,7 @@ describe('Batch message display', () => {
     meta.payloadBytes = 10
     await wrapper.setProps({ meta: JSON.stringify(meta) })
     expect(wrapper.find('.batch-preview-note').text()).to.equal('Preview: 3 B of 10 B')
-    wrapper.destroy()
+    wrapper.unmount()
   })
   it('shows when item conversion fails and text is saved', () => {
     const message = props()
@@ -168,7 +161,7 @@ describe('Batch message display', () => {
       meta: JSON.stringify({ ...JSON.parse(message.meta), batchConversionFallback: true }),
     })
     expect(wrapper.find('.batch-notice').text()).to.equal('Some items could not be converted and were saved as text')
-    wrapper.destroy()
+    wrapper.unmount()
   })
   it('rebuilds published Hex items as decoded binary previews', () => {
     const meta = JSON.parse(props().meta)
@@ -177,17 +170,17 @@ describe('Batch message display', () => {
       { ...props(), meta: JSON.stringify(meta), payload: '4f2a9c00010203\n4142' },
       MsgRightItem,
     )
-    expect(wrapper.findAll('.batch-content').wrappers.map((row) => row.text())).to.deep.equal([
+    expect(wrapper.findAll('.batch-content').map((row) => row.text())).to.deep.equal([
       '4f2a9c000102… (binary, 7 B)',
       '4142 (binary, 2 B)',
     ])
-    wrapper.destroy()
+    wrapper.unmount()
   })
   it('falls back to Plaintext lines for published legacy history', () => {
     const wrapper = mountMessage({ ...props(), payload: 'é\n\nlast\n' }, MsgRightItem)
-    expect(wrapper.findAll('.batch-content').wrappers.map((row) => row.text())).to.deep.equal(['é', '', 'last'])
+    expect(wrapper.findAll('.batch-content').map((row) => row.text())).to.deep.equal(['é', '', 'last'])
     expect(wrapper.find('.batch-notice').exists()).to.equal(false)
-    wrapper.destroy()
+    wrapper.unmount()
   })
   it('hides the pager for one page and navigates longer batches from the footer', async () => {
     const wrapper = await mountDialog({ batchItems: ['one', 'two', 'three', 'four', 'five'], exportText: '' })
@@ -204,7 +197,7 @@ describe('Batch message display', () => {
     expect(wrapper.find('tbody .batch-content').text()).to.equal('item 101')
     expect(wrapper.find('.batch-pager .history-btn-center').text()).to.equal('2/3')
     expect(list.scrollTop).to.equal(0)
-    wrapper.destroy()
+    wrapper.unmount()
   })
   it('shows 100 items per page through the last page', async () => {
     const wrapper = await mountDialog({
@@ -218,14 +211,14 @@ describe('Batch message display', () => {
     await vm.$nextTick()
     expect(wrapper.findAll('tbody tr')).to.have.length(50)
     expect(wrapper.find('tbody .batch-index').text()).to.equal('201')
-    expect(wrapper.findAll('tbody .batch-content').at(49).text()).to.equal('item 250')
-    wrapper.destroy()
+    expect(wrapper.findAll('tbody .batch-content')[49].text()).to.equal('item 250')
+    wrapper.unmount()
   })
   it('shows UTF-8 and binary byte sizes in the compact table', async () => {
     const wrapper = await mountDialog({ batchItems: ['é', { b64: '/w==' }], exportText: '' })
-    expect(wrapper.findAll('tbody .batch-size').wrappers.map((row) => row.text())).to.deep.equal(['2 B', '1 B'])
+    expect(wrapper.findAll('tbody .batch-size').map((row) => row.text())).to.deep.equal(['2 B', '1 B'])
     expect(wrapper.find('tbody .batch-muted').text()).to.equal('(binary)')
-    wrapper.destroy()
+    wrapper.unmount()
   })
   it('keeps the complete saved payload for export', async () => {
     const payload = props().payload
@@ -244,7 +237,7 @@ describe('Batch message display', () => {
       expect(exported).to.deep.equal(['exportTextData', 'payload', 'first\n\nlast\n', 'txt'])
     } finally {
       ipcRenderer.send = originalSend
-      wrapper.destroy()
+      wrapper.unmount()
     }
   })
 })

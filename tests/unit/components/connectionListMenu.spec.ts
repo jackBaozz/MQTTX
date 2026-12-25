@@ -1,15 +1,14 @@
 import '../mocks/browserStorage'
 import { expect } from 'chai'
-import Vue from 'vue'
-import Vuex from 'vuex'
-import VueRouter from 'vue-router'
-import ElementUI from 'element-ui'
-import { createLocalVue, mount, Wrapper } from '@vue/test-utils'
+import { nextTick } from 'vue'
+import { createStore } from 'vuex'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { mount, VueWrapper } from '@vue/test-utils'
 import { Container } from 'typedi'
+import ElementPlus from '@/utils/element'
+import CollectionService from '@/database/services/CollectionService'
 import ConnectionsList from '@/views/connections/ConnectionsList.vue'
 import Connections from '@/views/connections/index.vue'
-
-Vue.use(VueRouter)
 
 const tree = [
   {
@@ -28,21 +27,17 @@ const tree = [
   },
 ]
 
-const listMethods = (ConnectionsList as any).options.methods
-const pageMethods = (Connections as any).options.methods
+const listMethods = (ConnectionsList as any).methods
+const pageMethods = (Connections as any).methods
 
 describe('connection context menu', () => {
-  const localVue = createLocalVue()
-  localVue.use(Vuex)
-  localVue.use(VueRouter)
-  localVue.use(ElementUI)
   let originalGet: typeof Container.get
   let store: any
-  let wrapper: Wrapper<Vue>
+  let wrapper: VueWrapper<any>
   const activeConnection: ActiveConnection = {}
   const tick = async () => {
-    await Vue.nextTick()
-    await Vue.nextTick()
+    await nextTick()
+    await nextTick()
   }
   const openMenu = async (id: string) => {
     ;(wrapper.vm as any).handleContextMenu(
@@ -51,13 +46,13 @@ describe('connection context menu', () => {
     )
     await tick()
   }
-  const firstItem = () => wrapper.findAll('.context-menu__item').at(0)
+  const firstItem = () => wrapper.findAll('.context-menu__item')[0]
 
   beforeEach(async () => {
     originalGet = Container.get
     ;(Container as any).get = (type: any) =>
-      type.name === 'CollectionService' ? { getAll: async () => JSON.parse(JSON.stringify(tree)) } : {}
-    store = new Vuex.Store({
+      type === CollectionService ? { getAll: async () => JSON.parse(JSON.stringify(tree)) } : {}
+    store = createStore({
       state: { treeState: {} as ConnectionTreeStateMap },
       getters: {
         activeConnection: () => activeConnection,
@@ -73,15 +68,24 @@ describe('connection context menu', () => {
         TOGGLE_SHOW_CONNECTION_LIST: () => {},
       },
     })
-    const router = new VueRouter({
-      routes: [{ path: '/recent_connections/:id?', component: { render: (h) => h('div') } }],
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/recent_connections/:id?', component: { render: () => null } }],
     })
     await router.push('/recent_connections/offline')
+    await router.isReady()
     wrapper = mount(ConnectionsList, {
-      localVue,
-      store,
-      router,
-      mocks: { $t: (key: string) => key },
+      global: {
+        plugins: [store, router, ElementPlus],
+        mocks: { $t: (key: string) => key },
+        stubs: {
+          Contextmenu: {
+            props: ['visible'],
+            template: '<div v-if="visible"><slot /></div>',
+          },
+          ConnectionTransferDialog: true,
+        },
+      },
     })
     await new Promise((resolve) => setTimeout(resolve, 0))
     await tick()
@@ -89,7 +93,7 @@ describe('connection context menu', () => {
 
   afterEach(async () => {
     await tick()
-    wrapper?.destroy()
+    wrapper?.unmount()
     Container.get = originalGet
     for (const id of Object.keys(activeConnection)) delete activeConnection[id]
   })

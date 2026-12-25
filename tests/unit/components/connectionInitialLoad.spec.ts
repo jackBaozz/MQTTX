@@ -3,7 +3,7 @@ import { expect } from 'chai'
 import { Container } from 'typedi'
 import Connections from '@/views/connections/index.vue'
 
-const methods = (Connections as any).options.methods
+const methods = (Connections as any).methods
 
 describe('initial connection list load', () => {
   it('shares the child list load and finds connections inside nested collections', async () => {

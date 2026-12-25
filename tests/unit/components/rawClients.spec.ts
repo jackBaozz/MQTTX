@@ -1,12 +1,14 @@
 import '../mocks/browserStorage'
 import { expect } from 'chai'
-import Vue from 'vue'
+import { computed, createApp, effectScope, isProxy, nextTick, reactive, toRaw } from 'vue'
 import { EventEmitter } from 'events'
 import app from '@/store/modules/app'
 import mqtt from 'mqtt'
 import ConnectionsDetail from '@/views/connections/ConnectionsDetail.vue'
 import { getDefaultRecord } from '@/utils/mqttUtils'
 import { Container } from 'typedi'
+import ConnectionService from '@/database/services/ConnectionService'
+import TopicNodeService from '@/database/services/TopicNodeService'
 import ConnectionSelect from '@/components/ConnectionSelect.vue'
 import ConnectionsList from '@/views/connections/ConnectionsList.vue'
 import { tearDownMessagePipeline } from '@/utils/connectionMessagePipeline'
@@ -19,51 +21,49 @@ const client = () => Object.assign(new EventEmitter(), { connected: false, socke
 
 describe('raw active MQTT clients', () => {
   it('keeps the live client mutable and unobserved while its handle and status stay reactive', async () => {
-    const state = Vue.observable({ ...app.state, activeConnection: {} } as App)
+    const state = reactive({ ...app.state, activeConnection: {} } as App)
     const first = client()
     const change = (value: any, connected = value.connected) =>
       app.mutations.CHANGE_ACTIVE_CONNECTION(state, { id: 'a', client: value, connected })
     change(first)
     const connection = state.activeConnection.a
     const subscriptions: SubscriptionModel[] = []
-    Vue.set(connection, 'subscriptions', subscriptions)
-    const vm = new Vue({
-      computed: {
-        liveClient: () => state.activeConnection.a.client,
-        online: () => isConnectionConnected(state.activeConnection, 'a'),
-      },
-    }) as Vue & { liveClient: unknown; online: boolean }
+    connection.subscriptions = subscriptions
+    const scope = effectScope()
+    const liveClient = scope.run(() => computed(() => state.activeConnection.a.client))!
+    const online = scope.run(() => computed(() => isConnectionConnected(state.activeConnection, 'a')))!
     try {
-      expect(vm.liveClient).to.equal(first)
-      expect(vm.online).to.equal(false)
-      expect(first).not.to.have.property('__ob__')
-      expect(first.socket).not.to.have.property('__ob__')
+      expect(liveClient.value).to.equal(first)
+      expect(online.value).to.equal(false)
+      expect(isProxy(first)).to.equal(false)
+      expect(isProxy(first.socket)).to.equal(false)
       expect(Object.isFrozen(first)).to.equal(false)
       first.socket.bytes++
       first.connected = true
       change(first, true)
-      await Vue.nextTick()
-      expect(vm.online).to.equal(true)
+      await nextTick()
+      expect(online.value).to.equal(true)
       const replacement = client()
       change(replacement)
-      expect(vm.liveClient).to.equal(replacement)
-      expect(vm.online).to.equal(false)
-      expect(state.activeConnection.a).to.equal(connection)
-      expect(state.activeConnection.a.subscriptions).to.equal(subscriptions)
-      expect(replacement).not.to.have.property('__ob__')
-      expect(replacement.socket).not.to.have.property('__ob__')
+      expect(liveClient.value).to.equal(replacement)
+      expect(online.value).to.equal(false)
+      expect(toRaw(state.activeConnection.a)).to.equal(toRaw(connection))
+      expect(toRaw(state.activeConnection.a.subscriptions)).to.equal(subscriptions)
+      expect(isProxy(replacement)).to.equal(false)
+      expect(isProxy(replacement.socket)).to.equal(false)
     } finally {
-      vm.$destroy()
+      scope.stop()
     }
   })
 })
 
 describe('pending and established client lifecycle', () => {
-  const options = (ConnectionsDetail as any).options
+  const options = ConnectionsDetail as any
   const originalGet = Container.get
   const originalConnect = mqtt.connect
   let state: App
   let fake: any
+  let appInstance: any
   let context: any
   let routes: unknown[]
   let errors: string[]
@@ -72,7 +72,7 @@ describe('pending and established client lifecycle', () => {
   let tools: ReturnType<typeof createConnectionTools>
 
   beforeEach(() => {
-    state = Vue.observable({ ...app.state, activeConnection: {} } as App)
+    state = reactive({ ...app.state, activeConnection: {} } as App)
     routes = []
     errors = []
     deleted = []
@@ -98,8 +98,14 @@ describe('pending and established client lifecycle', () => {
     }
     const topicNodeService = { deleteTopicNodesForConnection: async (id: string) => topicsDeleted.push(id) }
     ;(Container as any).get = (type: any) =>
-      type.name === 'ConnectionService' ? connectionService : type.name === 'TopicNodeService' ? topicNodeService : {}
-    context = new Vue({
+      type === ConnectionService ? connectionService : type === TopicNodeService ? topicNodeService : {}
+    const router = {
+      currentRoute: { value: { query: {}, params: { id: 'a' }, path: '/recent_connections/a' } },
+      push: async (route: unknown) => {
+        routes.push(route)
+      },
+    }
+    appInstance = createApp({
       data: () => ({
         clientReference: Object.freeze({ client: { connected: false, options: {} } }),
         activeConnection: state.activeConnection,
@@ -138,31 +144,30 @@ describe('pending and established client lifecycle', () => {
         onPacketReceived() {},
         notifyMsgWithAgent: (message: string) => errors.push(message),
       },
+      render: () => null,
     })
-    context.$log = { info() {}, warn() {}, error() {} }
-    context.$tc = (key: string) => key
-    context.$notify = () => {}
-    context.$message = { success() {}, warning() {} }
-    const router = {
-      currentRoute: { query: {}, params: { id: 'a' }, path: '/recent_connections/a' },
-      push: async (route: unknown) => {
-        routes.push(route)
-      },
-    }
-    Object.defineProperty(context, '$router', { value: router })
+    appInstance.config.globalProperties.$log = { info() {}, warn() {}, error() {} }
+    appInstance.config.globalProperties.$tc = (key: string) => key
+    appInstance.config.globalProperties.$notify = () => {}
+    appInstance.config.globalProperties.$message = { success() {}, warning() {} }
+    appInstance.config.globalProperties.$router = router
+    context = appInstance.mount(document.createElement('div'))
     const view = options.methods.createConnectionView.call(context)
     tools = createConnectionTools({
       bridge: { open: async () => view, current: () => view },
       services: { connectionService, topicNodeService, collectionService: { getAll: async () => [] } },
       store: { getters: { activeConnection: state.activeConnection }, dispatch: async () => {} },
-      router,
+      router: {
+        currentRoute: router.currentRoute.value,
+        push: router.push,
+      },
     } as any)
   })
 
   afterEach(() => {
     tearDownMessagePipeline(fake)
     fake.removeAllListeners()
-    context.$destroy()
+    appInstance.unmount()
     mqtt.connect = originalConnect
     Container.get = originalGet
   })
@@ -181,7 +186,7 @@ describe('pending and established client lifecycle', () => {
     expect(state.activeConnection).not.to.have.property('a')
     expect(context.client).to.equal(fake)
     expect(options.methods.createConnectionView.call(context).getClient()).to.equal(fake)
-    expect(fake).not.to.have.property('__ob__')
+    expect(isProxy(fake)).to.equal(false)
     context.cancel()
     expect(fake.disconnecting).to.equal(true)
     expect(context.connectLoading).to.equal(false)
@@ -197,13 +202,10 @@ describe('pending and established client lifecycle', () => {
     expect(state.activeConnection).not.to.have.property('a')
     expect(errors[0]).to.include('ECONNREFUSED')
     expect(
-      (ConnectionSelect as any).options.methods.getConnectionStatus.call(
-        { activeConnection: state.activeConnection },
-        'a',
-      ),
+      (ConnectionSelect as any).methods.getConnectionStatus.call({ activeConnection: state.activeConnection }, 'a'),
     ).to.equal(false)
     expect(
-      (ConnectionsList as any).options.methods.getDisabledStatus.call({
+      (ConnectionsList as any).methods.getDisabledStatus.call({
         activeConnection: state.activeConnection,
         selectedConnection: context.record,
       }),
@@ -248,7 +250,7 @@ describe('pending and established client lifecycle', () => {
   })
 
   it('keeps AgentPanel currentConnected reactive when a raw client connects and disconnects', async () => {
-    const panelOptions = (AgentPanel as any).options
+    const panelOptions = AgentPanel as any
     const view = options.methods.createConnectionView.call(context)
     connectionBridge.configure({
       router: {
@@ -258,28 +260,30 @@ describe('pending and established client lifecycle', () => {
       connectionExists: async () => true,
     })
     connectionBridge.register(view)
-    const panelVm = new Vue({
+    const panelApp = createApp({
       data: () => ({ activeConnection: state.activeConnection }),
       computed: {
         currentConnectionId: panelOptions.computed.currentConnectionId,
         currentConnected: panelOptions.computed.currentConnected,
       },
-    }) as Vue & { currentConnected: boolean }
+      render: () => null,
+    })
+    const panelVm = panelApp.mount(document.createElement('div')) as any
     try {
       expect(panelVm.currentConnected).to.equal(false)
       await establish()
-      await Vue.nextTick()
+      await nextTick()
       expect(panelVm.currentConnected).to.equal(true)
       fake.connected = false
       fake.emit('close')
-      await Vue.nextTick()
+      await nextTick()
       expect(panelVm.currentConnected).to.equal(false)
       fake.connected = true
       fake.emit('connect', { properties: {} })
-      await Vue.nextTick()
+      await nextTick()
       expect(panelVm.currentConnected).to.equal(true)
     } finally {
-      panelVm.$destroy()
+      panelApp.unmount()
       connectionBridge.unregister(view)
     }
   })

@@ -1,43 +1,49 @@
 import '../mocks/browserStorage'
 import { expect } from 'chai'
-import { shallowMount, Wrapper } from '@vue/test-utils'
-import { Vue } from 'vue-property-decorator'
+import { shallowMount, VueWrapper } from '@vue/test-utils'
+import { nextTick } from 'vue'
 import MessageList from '@/components/MessageList.vue'
 
 describe('MessageList scroll listener lifecycle', () => {
-  let wrapper: Wrapper<Vue>
+  let wrapper: VueWrapper<any>
   let scrollCalls: number
   let scrollErrors: Error[]
-  const getScrollOffset = (MessageList as any).options.methods.getScrollOffset
+  const getScrollOffset = (MessageList as any).methods.getScrollOffset
   const waitForThrottle = () => new Promise((resolve) => setTimeout(resolve, 250))
 
   beforeEach(async () => {
     scrollCalls = 0
     scrollErrors = []
-    wrapper = shallowMount(MessageList, {
-      propsData: {
-        messages: [],
-        height: 100,
-        subscriptions: [],
-        marginTop: 0,
-      },
-      methods: {
-        getScrollOffset() {
-          scrollCalls += 1
-          try {
-            getScrollOffset.call(this)
-          } catch (error) {
-            // Record asynchronous failures so the regression is reported by an assertion.
-            scrollErrors.push(error as Error)
-          }
+    wrapper = shallowMount(
+      {
+        ...(MessageList as any),
+        methods: {
+          ...(MessageList as any).methods,
+          getScrollOffset(this: any) {
+            scrollCalls += 1
+            try {
+              getScrollOffset.call(this)
+            } catch (error) {
+              // Record asynchronous failures so the regression is reported by an assertion.
+              scrollErrors.push(error as Error)
+            }
+          },
         },
       },
-    })
-    await Vue.nextTick()
+      {
+        props: {
+          messages: [],
+          height: 100,
+          subscriptions: [],
+          marginTop: 0,
+        },
+      },
+    )
+    await nextTick()
   })
 
   afterEach(() => {
-    wrapper.destroy()
+    wrapper.unmount()
   })
 
   it('stops handling scroll events on the old element after destroy', async () => {
@@ -45,7 +51,7 @@ describe('MessageList scroll listener lifecycle', () => {
     element.dispatchEvent(new Event('scroll'))
     expect(scrollCalls).to.equal(1)
 
-    wrapper.destroy()
+    wrapper.unmount()
     element.dispatchEvent(new Event('scroll'))
     await waitForThrottle()
 
@@ -59,7 +65,7 @@ describe('MessageList scroll listener lifecycle', () => {
     element.dispatchEvent(new Event('scroll'))
     expect(scrollCalls).to.equal(1)
 
-    wrapper.destroy()
+    wrapper.unmount()
     await waitForThrottle()
 
     expect(scrollErrors.map((error) => error.message)).to.deep.equal([])
