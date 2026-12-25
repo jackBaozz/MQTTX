@@ -1,7 +1,7 @@
 import '../mocks/browserStorage'
 import { expect } from 'chai'
 import { EventEmitter } from 'events'
-import Vue from 'vue'
+import { nextTick, reactive } from 'vue'
 import { shallowMount } from '@vue/test-utils'
 import MessageList from '@/components/MessageList.vue'
 import MsgLeftItem from '@/components/MsgLeftItem.vue'
@@ -20,12 +20,13 @@ const message = (id: string, topic = 'demo/a'): MessageModel => ({
   out: false,
   createAt: '',
 })
-const options = (ConnectionsDetail as any).options
+const options = ConnectionsDetail as any
 const mountList = (messages: MessageModel[], subscriptions: any[] = []) =>
   shallowMount(MessageList, {
-    sync: false,
-    propsData: { messages, subscriptions, height: 100, marginTop: 0 },
-    stubs: { MsgLeftItem: { template: '<div/>', methods: { applyHighlighting() {} } } },
+    props: { messages, subscriptions, height: 100, marginTop: 0 },
+    global: {
+      stubs: { MsgLeftItem: { template: '<div/>', methods: { applyHighlighting() {} } } },
+    },
   })
 
 describe('message list identity and color lookup', () => {
@@ -39,12 +40,12 @@ describe('message list identity and color lookup', () => {
       await wrapper.setProps({ messages: [first, next] })
       expect(first).not.to.have.property('color')
     } finally {
-      wrapper.destroy()
+      wrapper.unmount()
     }
   })
 
   it('uses the first matching subscription and invalidates colors when topic colors change', async () => {
-    const subscriptions = Vue.observable([
+    const subscriptions = reactive([
       { topic: 'demo/#', color: '' },
       { topic: 'demo/a', color: '#222222' },
     ])
@@ -54,11 +55,11 @@ describe('message list identity and color lookup', () => {
       expect(vm.topicColor('demo/a')).to.equal('')
       expect(vm.topicColor('other/a')).to.equal('')
       subscriptions[0].color = '#123456'
-      await Vue.nextTick()
+      await nextTick()
       expect(vm.topicColor('demo/a')).to.equal('#123456')
       expect(vm.messages[0]).not.to.have.property('color')
     } finally {
-      wrapper.destroy()
+      wrapper.unmount()
     }
   })
 
@@ -66,44 +67,46 @@ describe('message list identity and color lookup', () => {
     const received = message('received')
     const published = { ...message('published'), out: true }
     const wrapper = shallowMount(MessageList, {
-      sync: false,
-      propsData: {
+      props: {
         messages: [received, published],
         subscriptions: [{ topic: 'demo/#', color: '#123456' }],
         height: 100,
         marginTop: 0,
       },
-      stubs: {
-        MsgLeftItem: {
-          props: ['color'],
-          template: '<div class="received" :data-color="color"/>',
-          methods: { applyHighlighting() {} },
+      global: {
+        stubs: {
+          MsgLeftItem: {
+            props: ['color'],
+            template: '<div class="received" :data-color="color"/>',
+            methods: { applyHighlighting() {} },
+          },
+          MsgRightItem: { props: ['color'], template: '<div class="published" :data-color="color"/>' },
         },
-        MsgRightItem: { props: ['color'], template: '<div class="published" :data-color="color"/>' },
       },
     })
     try {
-      await Vue.nextTick()
+      await nextTick()
       expect(wrapper.find('.received').attributes('data-color')).to.equal('#123456')
       expect(wrapper.find('.published').attributes('data-color')).to.equal('#123456')
       expect(received).not.to.have.property('color')
       expect(published).not.to.have.property('color')
     } finally {
-      wrapper.destroy()
+      wrapper.unmount()
     }
   })
 
   it('applies search highlighting from one list watcher after the child props update', async () => {
     let calls = 0
     const wrapper = shallowMount(MessageList, {
-      sync: false,
-      propsData: { messages: [message('first'), message('second')], subscriptions: [], height: 100, marginTop: 0 },
-      stubs: {
-        MsgLeftItem: {
-          template: '<div/>',
-          methods: {
-            applyHighlighting() {
-              calls++
+      props: { messages: [message('first'), message('second')], subscriptions: [], height: 100, marginTop: 0 },
+      global: {
+        stubs: {
+          MsgLeftItem: {
+            template: '<div/>',
+            methods: {
+              applyHighlighting() {
+                calls++
+              },
             },
           },
         },
@@ -111,30 +114,31 @@ describe('message list identity and color lookup', () => {
     })
     try {
       await wrapper.setProps({ searchParams: { topic: '', payload: 'first' } })
-      await Vue.nextTick()
+      await nextTick()
       expect(calls).to.equal(2)
     } finally {
-      wrapper.destroy()
+      wrapper.unmount()
     }
   })
 
   it('replies exactly once per submit and once per clear, not per keystroke', async () => {
     let calls = 0
     const wrapper = shallowMount(MessageList, {
-      sync: false,
-      propsData: {
+      props: {
         messages: [message('first'), message('second')],
         subscriptions: [],
         height: 100,
         marginTop: 0,
         searchParams: { topic: '', payload: '' },
       },
-      stubs: {
-        MsgLeftItem: {
-          template: '<div/>',
-          methods: {
-            applyHighlighting() {
-              calls++
+      global: {
+        stubs: {
+          MsgLeftItem: {
+            template: '<div/>',
+            methods: {
+              applyHighlighting() {
+                calls++
+              },
             },
           },
         },
@@ -146,19 +150,19 @@ describe('message list identity and color lookup', () => {
       draft.payload = 'f'
       draft.payload = 'fi'
       draft.payload = 'fir'
-      await Vue.nextTick()
+      await nextTick()
       expect(calls).to.equal(0)
 
       await wrapper.setProps({ searchParams: { topic: '', payload: 'first' } })
-      await Vue.nextTick()
+      await nextTick()
       expect(calls).to.equal(2)
 
       // Clearing the search (submitting an empty object) fires again for cleanup.
       await wrapper.setProps({ searchParams: { topic: '', payload: '' } })
-      await Vue.nextTick()
+      await nextTick()
       expect(calls).to.equal(4)
     } finally {
-      wrapper.destroy()
+      wrapper.unmount()
     }
   })
 })
@@ -492,23 +496,30 @@ describe('message batches and pagination', () => {
 
 describe('MsgLeftItem Prism JSON highlighting', () => {
   const mountBubble = (payload: string) =>
-    shallowMount(MsgLeftItem, {
-      sync: false,
-      propsData: {
-        msgId: 'm1',
-        topic: 'demo/json',
-        qos: 0,
-        payload,
-        createAt: '2026-12-24 00:00:00:000',
-        meta: JSON.stringify({ msgType: 'JSON' }),
+    shallowMount(
+      {
+        ...(MsgLeftItem as any),
+        computed: {
+          ...(MsgLeftItem as any).computed,
+          jsonHighlight: () => true,
+          theme: () => 'light',
+          maxPayloadDisplaySize: () => 512 * 1024,
+        },
       },
-      computed: {
-        jsonHighlight: () => true,
-        theme: () => 'light',
-        maxPayloadDisplaySize: () => 512 * 1024,
+      {
+        props: {
+          msgId: 'm1',
+          topic: 'demo/json',
+          qos: 0,
+          payload,
+          createAt: '2026-12-24 00:00:00:000',
+          meta: JSON.stringify({ msgType: 'JSON' }),
+        },
+        global: {
+          mocks: { $t: (key: string) => key },
+        },
       },
-      mocks: { $t: (key: string) => key },
-    })
+    )
 
   it('renders Prism token spans for JSON payloads within the size cap', () => {
     const wrapper = mountBubble('{"hello":"world","n":1}')
@@ -517,7 +528,7 @@ describe('MsgLeftItem Prism JSON highlighting', () => {
       expect(code.exists()).to.equal(true)
       expect(code.html()).to.include('token')
     } finally {
-      wrapper.destroy()
+      wrapper.unmount()
     }
   })
 
@@ -528,7 +539,7 @@ describe('MsgLeftItem Prism JSON highlighting', () => {
       expect(wrapper.find('code.language-json').exists()).to.equal(false)
       expect(wrapper.find('pre').text()).to.equal(large)
     } finally {
-      wrapper.destroy()
+      wrapper.unmount()
     }
   })
 })

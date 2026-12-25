@@ -1,16 +1,13 @@
 import '../mocks/browserStorage'
 import { expect } from 'chai'
 import zlib from 'zlib'
-import Vuex from 'vuex'
-import ElementUI from 'element-ui'
-import { createLocalVue, shallowMount } from '@vue/test-utils'
+import { createStore } from 'vuex'
+import { shallowMount } from '@vue/test-utils'
+import ElementPlus from '@/utils/element'
 import ConnectionsDetail from '@/views/connections/ConnectionsDetail.vue'
 import MsgLeftItem from '@/components/MsgLeftItem.vue'
 
-const methods = (ConnectionsDetail as any).options.methods
-const localVue = createLocalVue()
-localVue.use(Vuex)
-localVue.use(ElementUI)
+const methods = (ConnectionsDetail as any).methods
 
 function receive(payload: Buffer, decompressGzip = true) {
   return methods.processReceivedMessage.call(
@@ -22,24 +19,26 @@ function receive(payload: Buffer, decompressGzip = true) {
 }
 
 function render(message: MessageModel) {
+  const store = createStore({ getters: { jsonHighlight: () => false, currentTheme: () => 'light' } })
   return shallowMount(MsgLeftItem, {
-    localVue,
-    store: new Vuex.Store({ getters: { jsonHighlight: () => false, currentTheme: () => 'light' } }),
-    propsData: { ...message, msgId: message.id },
-    mocks: { $t: (key: string) => key },
+    props: { ...message, msgId: message.id },
+    global: {
+      plugins: [store, ElementPlus],
+      mocks: { $t: (key: string) => key },
+    },
   })
 }
 
 describe('Received GZIP indicator', () => {
   let stackTraceLimit: number
 
-  before(() => {
+  beforeAll(() => {
     stackTraceLimit = Error.stackTraceLimit
     // Formatting the zlib error's stack through the test bundle's source map takes ~600 ms.
     Error.stackTraceLimit = 0
   })
 
-  after(() => {
+  afterAll(() => {
     Error.stackTraceLimit = stackTraceLimit
   })
 
@@ -51,7 +50,7 @@ describe('Received GZIP indicator', () => {
     const wrapper = render(message)
     expect(wrapper.find('.gzip-tag').text()).to.equal('GZIP')
     expect(wrapper.find('.gzip-tag').attributes('title')).to.equal('connections.gzipDecompressed')
-    wrapper.destroy()
+    wrapper.unmount()
   })
 
   it('does not mark ordinary, corrupted, or disabled GZIP messages', () => {
@@ -68,7 +67,7 @@ describe('Received GZIP indicator', () => {
     for (const message of messages) {
       const wrapper = render(message)
       expect(wrapper.find('.gzip-tag').exists()).to.equal(false)
-      wrapper.destroy()
+      wrapper.unmount()
     }
   })
 })

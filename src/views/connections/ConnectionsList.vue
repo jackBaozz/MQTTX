@@ -12,25 +12,27 @@
           <a href="javascript:;" class="new-button">
             <i class="iconfont icon-create-new"></i>
           </a>
-          <el-dropdown-menu class="connection-oper-item" slot="dropdown">
-            <el-dropdown-item command="newConnection">
-              <i class="iconfont icon-connections"></i>{{ $t('connections.newConnections') }}
-            </el-dropdown-item>
-            <el-dropdown-item command="newGroup">
-              <i class="el-icon-folder"></i>{{ $t('connections.newCollection') }}
-            </el-dropdown-item>
-            <el-dropdown-item command="exportConnectionPackage" divided>
-              <i class="iconfont icon-export-data"></i>{{ $t('connections.exportConnectionPackage') }}
-            </el-dropdown-item>
-            <el-dropdown-item command="importConnectionPackage">
-              <i class="iconfont icon-import-data"></i>{{ $t('connections.importConnectionPackage') }}
-            </el-dropdown-item>
-          </el-dropdown-menu>
+          <template #dropdown>
+            <el-dropdown-menu class="connection-oper-item">
+              <el-dropdown-item command="newConnection">
+                <i class="iconfont icon-connections"></i>{{ $t('connections.newConnections') }}
+              </el-dropdown-item>
+              <el-dropdown-item command="newGroup">
+                <el-icon class="el-icon-folder"><el-icon-folder /></el-icon>{{ $t('connections.newCollection') }}
+              </el-dropdown-item>
+              <el-dropdown-item command="exportConnectionPackage" divided>
+                <i class="iconfont icon-export-data"></i>{{ $t('connections.exportConnectionPackage') }}
+              </el-dropdown-item>
+              <el-dropdown-item command="importConnectionPackage">
+                <i class="iconfont icon-import-data"></i>{{ $t('connections.importConnectionPackage') }}
+              </el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
         </el-dropdown>
         <el-tooltip
           placement="bottom"
           :effect="theme !== 'light' ? 'light' : 'dark'"
-          :open-delay="500"
+          :show-after="500"
           :content="$t('connections.hideConnections')"
         >
           <a
@@ -64,106 +66,108 @@
           :allow-drop="allowDrop"
           :allow-drag="allowDrag"
         >
-          <span class="custom-tree-node" slot-scope="{ node, data }">
-            <el-input
-              v-if="data.isEdit"
-              ref="newCollectionInput"
-              size="small"
-              @blur="handleEditCompeleted(node, data)"
-              @keyup.enter.native="handleEditCompeleted(node, data)"
-              @keyup.esc.native="handleEditCancel(node, data)"
-              :placeholder="$t('connections.collectionPlaceholder')"
-              v-model="data.name"
-            ></el-input>
-            <!-- connection -->
-            <div
-              v-else-if="!data.isCollection"
-              class="connection-item"
-              :class="{ 'menu-open': isConnectionMenuOpen(data) }"
-              @click="handleSelectConnection(data)"
-              @contextmenu.prevent="handleContextMenu(data, $event)"
-            >
-              <div class="client-info">
-                <!-- Native title: per-row el-tooltip mounted a Popper instance
-                     for every connection (hundreds of them on large setups). -->
-                <div
-                  :class="[
-                    'client-name',
-                    {
-                      online: activeConnection[data.id] ? activeConnection[data.id].connected : false,
-                    },
-                  ]"
-                  :title="`${data.name}@${data.host}:${data.port}`"
-                >
-                  {{ data.name }}@{{ data.host }}:{{ data.port }}
+          <template #default="{ node, data }">
+            <span class="custom-tree-node">
+              <el-input
+                v-if="data.isEdit"
+                ref="newCollectionInput"
+                size="small"
+                @blur="handleEditCompeleted(node, data)"
+                @keyup.enter="handleEditCompeleted(node, data)"
+                @keyup.esc="handleEditCancel(node, data)"
+                :placeholder="$t('connections.collectionPlaceholder')"
+                v-model="data.name"
+              ></el-input>
+              <!-- connection -->
+              <div
+                v-else-if="!data.isCollection"
+                class="connection-item"
+                :class="{ 'menu-open': isConnectionMenuOpen(data) }"
+                @click="handleSelectConnection(data)"
+                @contextmenu.prevent="handleContextMenu(data, $event)"
+              >
+                <div class="client-info">
+                  <!-- Native title: per-row el-tooltip mounted a Popper instance
+                       for every connection (hundreds of them on large setups). -->
+                  <div
+                    :class="[
+                      'client-name',
+                      {
+                        online: activeConnection[data.id] ? activeConnection[data.id].connected : false,
+                      },
+                    ]"
+                    :title="`${data.name}@${data.host}:${data.port}`"
+                  >
+                    {{ data.name }}@{{ data.host }}:{{ data.port }}
+                  </div>
                 </div>
+                <div v-if="data.ssl" class="ssl-tag">
+                  <span>SSL</span>
+                </div>
+                <div v-if="unreadMessageCount[data.id] > 0" class="new-msg-count">
+                  {{ unreadMessageCount[data.id] }}
+                </div>
+                <button
+                  v-if="!isNewWindow"
+                  type="button"
+                  class="row-action-trigger"
+                  :aria-label="$t('connections.connectionMenu')"
+                  :title="$t('connections.connectionMenu')"
+                  @click.stop="openConnectionMenuFromButton(data, $event)"
+                  @mousedown.stop="onOperPointerDown"
+                >
+                  <i class="iconfont icon-more"></i>
+                </button>
               </div>
-              <div v-if="data.ssl" class="ssl-tag">
-                <span>SSL</span>
-              </div>
-              <div v-if="unreadMessageCount[data.id] > 0" class="new-msg-count">
-                {{ unreadMessageCount[data.id] }}
-              </div>
-              <button
-                v-if="!isNewWindow"
-                type="button"
-                class="row-action-trigger"
-                :aria-label="$t('connections.connectionMenu')"
-                :title="$t('connections.connectionMenu')"
-                @click.stop="openConnectionMenuFromButton(data, $event)"
-                @mousedown.stop="onOperPointerDown"
+              <!-- collection -->
+              <div
+                v-else
+                class="custom-tree-node-collection"
+                :class="{ 'menu-open': isCollectionMenuOpen(data) }"
+                @click="handleSelectCollection(data)"
+                @contextmenu.prevent="handleCollectionContextMenu($event, data)"
               >
-                <i class="iconfont icon-more"></i>
-              </button>
-            </div>
-            <!-- collection -->
-            <div
-              v-else
-              class="custom-tree-node-collection"
-              :class="{ 'menu-open': isCollectionMenuOpen(data) }"
-              @click="handleSelectCollection(data)"
-              @contextmenu.prevent="handleCollectionContextMenu($event, data)"
-            >
-              <div class="collection-name" :title="data.name">
-                <svg class="icon" aria-hidden="true">
-                  <use :xlink:href="!node.expanded ? '#icon-fold' : '#icon-unfold'"></use>
-                </svg>
-                <span>{{ data.name }}</span>
+                <div class="collection-name" :title="data.name">
+                  <svg class="icon" aria-hidden="true">
+                    <use :xlink:href="!node.expanded ? '#icon-fold' : '#icon-unfold'"></use>
+                  </svg>
+                  <span>{{ data.name }}</span>
+                </div>
+                <button
+                  type="button"
+                  class="row-action-trigger"
+                  :aria-label="$t('connections.collectionMenu')"
+                  :title="$t('connections.collectionMenu')"
+                  @click.stop="openCollectionMenuFromButton(data, $event)"
+                  @mousedown.stop="onOperPointerDown"
+                >
+                  <i class="iconfont icon-more"></i>
+                </button>
               </div>
-              <button
-                type="button"
-                class="row-action-trigger"
-                :aria-label="$t('connections.collectionMenu')"
-                :title="$t('connections.collectionMenu')"
-                @click.stop="openCollectionMenuFromButton(data, $event)"
-                @mousedown.stop="onOperPointerDown"
-              >
-                <i class="iconfont icon-more"></i>
-              </button>
-            </div>
-          </span>
+            </span>
+          </template>
         </el-tree>
       </template>
       <template v-else>
-        <el-skeleton class="connections-list-skeleton" :row="8" animated />
+        <el-skeleton class="connections-list-skeleton" :rows="8" animated />
       </template>
-      <contextmenu :visible.sync="showContextmenu" v-bind="contextmenuConfig" :anchor="connectionMenuAnchor">
+      <contextmenu v-model:visible="showContextmenu" v-bind="contextmenuConfig" :anchor="connectionMenuAnchor">
         <a
           v-if="isSelectedConnectionActive()"
           href="javascript:;"
           class="context-menu__item danger"
           @click="handleStopConnection"
         >
-          <i class="el-icon-switch-button"></i>{{ $t('connections.menuStop') }}
+          <el-icon class="el-icon-switch-button"><el-icon-switch-button /></el-icon>{{ $t('connections.menuStop') }}
         </a>
         <a v-else href="javascript:;" class="context-menu__item connect" @click="handleConnectConnection">
-          <i class="el-icon-caret-right"></i>{{ $t('connections.menuConnect') }}
+          <el-icon class="el-icon-caret-right"><el-icon-caret-right /></el-icon>{{ $t('connections.menuConnect') }}
         </a>
         <a href="javascript:;" class="context-menu__item" @click="handleNewWindow">
           <i class="iconfont icon-new-window"></i>{{ $t('common.newWindow') }}
         </a>
         <a href="javascript:;" class="context-menu__item" @click="handleDuplicate">
-          <i class="el-icon-document-add"></i>{{ $t('common.duplicate') }}
+          <el-icon class="el-icon-document-add"><el-icon-document-add /></el-icon>{{ $t('common.duplicate') }}
         </a>
         <a href="javascript:;" class="context-menu__item" @click="handleCopyHost">
           <i class="iconfont icon-copy"></i>{{ $t('common.copyTarget', { target: 'Host' }) }}
@@ -182,7 +186,7 @@
         </a>
       </contextmenu>
       <contextmenu
-        :visible.sync="showCollectionsContextmenu"
+        v-model:visible="showCollectionsContextmenu"
         v-bind="collectionsContextmenuConfig"
         :anchor="collectionsMenuAnchor"
       >
@@ -197,7 +201,7 @@
         </a>
       </contextmenu>
       <ConnectionTransferDialog
-        :visible.sync="showTransferDialog"
+        v-model:visible="showTransferDialog"
         :mode="transferDialogMode"
         :preselect-connection-id="exportPreselectId || undefined"
       />
@@ -206,15 +210,15 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Watch } from 'vue-property-decorator'
-import { Getter, Action } from 'vuex-class'
+import { defineComponent } from 'vue'
+import { mapGetters, mapActions } from 'vuex'
 import Contextmenu from '@/components/Contextmenu.vue'
 import ConnectionTransferDialog, { TransferDialogMode } from '@/components/ConnectionTransferDialog.vue'
 import { ipcRenderer } from 'electron'
-import { TreeNode, ElTree } from 'element-ui/types/tree'
+import type { TreeInstance } from 'element-plus'
+import type Node from 'element-plus/es/components/tree/src/model/node'
 import { getClientId, getCollectionId } from '@/utils/idGenerator'
-import { flushCurSequenceId } from '@/utils/connections'
-import { sortConnectionTree } from '@/utils/connections'
+import { flushCurSequenceId, sortConnectionTree } from '@/utils/connections'
 import '@/assets/font/iconfont'
 import useServices from '@/database/useServices'
 import time from '@/utils/time'
@@ -222,740 +226,701 @@ import getContextmenuPosition from '@/utils/getContextmenuPosition'
 import { globalEventBus } from '@/utils/globalEventBus'
 import { AGENT_DATA_CHANGED, AgentDataChangedPayload } from '@/utils/ai/agent/agentEvents'
 
-@Component({
+export default defineComponent({
+  name: 'ConnectionsList',
   components: {
     Contextmenu,
     ConnectionTransferDialog,
   },
-})
-export default class ConnectionsList extends Vue {
-  @Action('UNREAD_MESSAGE_COUNT_INCREMENT') private unreadMessageIncrement!: (payload: UnreadMessage) => void
-  @Action('SET_CONNECTIONS_TREE') private setConnectionsTree!: (payload: ConnectionTreeState) => void
-  @Action('TOGGLE_SHOW_CONNECTION_LIST') private toggleShowConnectionList!: (payload: {
-    showConnectionList: boolean
-  }) => void
-
-  @Getter('activeConnection') private activeConnection!: ActiveConnection
-  @Getter('unreadMessageCount') private unreadMessageCount: UnreadMessage | undefined
-  @Getter('currentTheme') private theme!: Theme
-  @Getter('connectionTreeState') private treeState!: ConnectionTreeStateMap
-
-  private isLoadingData = false
-  private connectionId: string = this.$route.params.id
-  private showContextmenu = false
-  private showCollectionsContextmenu = false
-  private showTransferDialog = false
-  private transferDialogMode: TransferDialogMode = 'export'
-  private exportPreselectId = ''
-  private selectedConnection: ConnectionModel | null = null
-  private selectedCollection: CollectionModel | null = null
-  private contextmenuConfig: ContextmenuModel = {
-    top: 0,
-    left: 0,
-  }
-  private collectionsContextmenuConfig: ContextmenuModel = {
-    top: 0,
-    left: 0,
-  }
-  // Set by the ⋯ entry, so the menu hangs off the button instead of the pointer.
-  private connectionMenuAnchor: DOMRect | null = null
-  private collectionsMenuAnchor: DOMRect | null = null
-  private treeData: ConnectionModelTree[] = []
-
-  // Set while a press on ⋯ is held, so el-tree won't start a row drag (see allowDrag).
-  private operPointerActive = false
-
-  @Watch('showContextmenu')
-  private handleShowContextmenuChange(val: boolean) {
-    if (!val) {
-      this.selectedConnection = null
-      this.connectionMenuAnchor = null
+  emits: ['delete', 'reload', 'connect', 'stop'],
+  data() {
+    return {
+      isLoadingData: false,
+      connectionId: this.$route.params.id as string,
+      showContextmenu: false,
+      showCollectionsContextmenu: false,
+      showTransferDialog: false,
+      transferDialogMode: 'export' as TransferDialogMode,
+      exportPreselectId: '',
+      selectedConnection: null as ConnectionModel | null,
+      selectedCollection: null as CollectionModel | null,
+      contextmenuConfig: {
+        top: 0,
+        left: 0,
+      } as ContextmenuModel,
+      collectionsContextmenuConfig: {
+        top: 0,
+        left: 0,
+      } as ContextmenuModel,
+      // Set by the ⋯ entry, so the menu hangs off the button instead of the pointer.
+      connectionMenuAnchor: null as DOMRect | null,
+      collectionsMenuAnchor: null as DOMRect | null,
+      treeData: [] as ConnectionModelTree[],
+      // Set while a press on ⋯ is held, so el-tree won't start a row drag (see allowDrag).
+      operPointerActive: false,
+      initialLoad: null as Promise<ConnectionModelTree[]> | null,
     }
-  }
-  @Watch('showCollectionsContextmenu')
-  private handleShowCollectionContextMenuChange(val: boolean) {
-    if (!val) {
-      this.selectedCollection = null
-      this.collectionsMenuAnchor = null
-    }
-  }
-  @Watch('$route.params.id')
-  private handleConnectionIdChanged(id: string) {
-    this.$nextTick(() => {
-      if (id) {
-        const treeRef = this.$refs.tree as ElTree<ConnectionModelTree['id'], ConnectionModelTree>
-        treeRef?.setCurrentKey(id)
-        if (treeRef?.getNode(id)) {
-          this.connectionId = id
-          this.expandTreeNodeAncestor(id)
-          this.loadConnectionState()
-        }
-        this.initUnreadMessageCount(id)
-      }
-    })
-  }
-
-  get isNewWindow() {
-    return this.$route.name === 'newWindow'
-  }
-
-  private handleNodeClick() {
-    this.showContextmenu = false
-    this.showCollectionsContextmenu = false
-  }
-
-  private handleNodeExpand(data: ConnectionModelTree, expanded: boolean) {
-    if (!data?.isCollection || !data.id) return
-    this.setConnectionsTree({
-      id: data.id,
-      expanded,
-    } as ConnectionTreeState)
-  }
-
-  private expandTreeNodeAncestor(id: string, preserveCollapsed = false) {
-    const tree = this.treeData
-    const expandNodeIDs: string[] = []
-    const travelTree = (root: ConnectionModelTree): boolean => {
-      if (root.isCollection) {
-        for (let i = 0; i < root.children.length; i++) {
-          const child = root.children[i]
-          if (child.id === id) {
-            expandNodeIDs.push(root.id)
-            return true
-          }
-          if (child.isCollection) {
-            if (travelTree(child)) {
-              expandNodeIDs.push(root.id)
-              return true
-            }
-          }
-        }
-      }
-      return false
-    }
-    for (let i = 0; i < tree.length; i++) {
-      travelTree(tree[i])
-    }
-
-    expandNodeIDs.map((id) => {
-      if (preserveCollapsed && this.treeState[id]?.expanded === false) return
-      this.setConnectionsTree({
-        id,
-        expanded: true,
-      } as ConnectionTreeState)
-    })
-  }
-
-  private async loadConnectionState() {
-    const treeRef = this.$refs.tree as $TSFixed // nodesMap is not an export function
-    const treeState = this.treeState as ConnectionTreeStateMap
-    if (!treeRef || !treeState) return
-    const nodes = treeRef.store.nodesMap
-    Object.keys(nodes).map((id: string) => {
-      if (treeState[id]) {
-        nodes[id].expanded = treeState[id]?.expanded ?? false
-      }
-    })
-  }
-
-  private allowDrop(
-    draggingNode: TreeNode<CollectionModel['id'], CollectionModel>,
-    dropNode: TreeNode<CollectionModel['id'], CollectionModel>,
-    type: 'prev' | 'inner' | 'next',
-  ) {
-    let isAllow = true
-    const sublings = draggingNode.parent?.childNodes
-    const currentIdx = sublings?.findIndex((e) => e.data.id === draggingNode.data.id) ?? 0
-
-    const orderSequence = function (
-      data: TreeNode<CollectionModel['id'], CollectionModel>[],
-      currentIdx: number,
-    ): boolean {
-      return data.every(
-        (e, idx) =>
-          (e.data.isCollection && idx < currentIdx) || (!e.data.isCollection && idx > currentIdx) || idx === currentIdx,
-      )
-    }
-    switch (type) {
-      case 'inner':
-        // not allow drop into collection
-        if (!dropNode.data.isCollection) {
-          isAllow = false
-        }
-        break
-      default:
-        // not allow collection next connection or connection prev collection
-        if (draggingNode.data.isCollection && !dropNode.data.isCollection && sublings) {
-          isAllow = type === 'prev' ? orderSequence(sublings, currentIdx) : false
-        } else if (!draggingNode.data.isCollection && dropNode.data.isCollection && sublings) {
-          isAllow = type === 'next' ? orderSequence(sublings, currentIdx) : false
-        }
-        break
-    }
-    return isAllow
-  }
-
-  private allowDrag() {
-    return !this.operPointerActive
-  }
-
-  private onOperPointerDown() {
-    this.operPointerActive = true
-  }
-
-  private onDocumentMouseUp() {
-    this.operPointerActive = false
-  }
-
-  private handleDragEnd(
-    draggingNode: TreeNode<ConnectionModelTree['id'], ConnectionModelTree>,
-    dropNode: TreeNode<CollectionModel['id'], CollectionModel>,
-    position: 'before' | 'after' | 'inner',
-    event: MouseEvent,
-  ) {
-    const { clientX, clientY } = event
-    ipcRenderer.send('getWindowSize')
-    // `once` instead of `on`: the listener fired (or never will) after this
-    // single answer; `on` accumulated one leaked listener per drag.
-    ipcRenderer.once('getWindowSize', (_event: Electron.Event, ...args: any[]) => {
-      const { height, width } = args[0]
-      if (clientX > width || clientX < 0 || clientY > height || clientY < 0) {
-        ipcRenderer.send('newWindow', draggingNode.data.id)
-      }
-    })
-  }
-
-  private async handleDrop(
-    draggingNode: TreeNode<ConnectionModelTree['id'], ConnectionModelTree>,
-    dropNode: TreeNode<CollectionModel['id'], CollectionModel>,
-    position: 'before' | 'after' | 'inner',
-  ) {
-    this.showContextmenu = false
-    this.showCollectionsContextmenu = false
-    // handle connection
-    if (!draggingNode || !draggingNode.data || !dropNode || !dropNode.data || !draggingNode.data.id) {
-      return
-    }
-    const { connectionService, collectionService } = useServices()
-    switch (position) {
-      case 'inner':
-        if (draggingNode.data.isCollection) {
-          await collectionService.updateCollectionId((draggingNode.data as CollectionModel).id, dropNode.data.id)
-        } else {
-          await connectionService.updateCollectionId(draggingNode.data.id, dropNode.data.id)
-        }
-        break
-      default:
-        const parentId = dropNode.parent?.data.id ?? null
-        if (draggingNode.data.isCollection) {
-          await collectionService.updateCollectionId((draggingNode.data as CollectionModel).id, parentId)
-        } else {
-          await connectionService.updateCollectionId(draggingNode.data.id, parentId)
-        }
-        break
-    }
-    await flushCurSequenceId(this.treeData)
-  }
-
-  public async loadData(firstLoad = false) {
-    firstLoad && (this.isLoadingData = true)
-    const { collectionService } = useServices()
-    const treeData: ConnectionModelTree[] = (await collectionService.getAll()) ?? []
-    this.treeData = treeData
-    // Only display the single connection.
-    if (this.isNewWindow) {
-      const id = this.$route.params.id
-      const findConnection = (id: string, data: ConnectionModelTree[]): ConnectionModelTree => {
-        let res!: ConnectionModelTree
-        data.some(($) => ($.id === id && (res = $)) || ($.isCollection && (res = findConnection(id, $.children))))
-        return res
-      }
-      const res = findConnection(id, this.treeData)
-      this.treeData = [res]
-    }
-    // sort collection trees
-    const sortTree = () => {
-      this.treeData.forEach((el: ConnectionModelTree) => {
-        if (el.isCollection) {
-          sortConnectionTree(el.children)
-        }
-      })
-      sortConnectionTree(this.treeData)
-    }
-    sortTree()
-    firstLoad && (this.isLoadingData = false)
-
-    // load selected connection active state
-    const { id } = this.$route.params
-    const preserveCollapsed = id === this.connectionId
-    this.$nextTick(() => {
-      const treeRef = this.$refs.tree as ElTree<ConnectionModelTree['id'], ConnectionModelTree>
-      if (id) {
-        treeRef?.setCurrentKey(id)
-        this.connectionId = id
-      }
-    })
-
-    //load collection expanded state
-    this.$nextTick(() => {
-      this.expandTreeNodeAncestor(id, preserveCollapsed)
-      this.loadConnectionState()
-    })
-
-    return treeData
-  }
-
-  private async handleEditCompeleted(node: TreeNode<'id', CollectionModel>, data: CollectionModel) {
-    if (!data) return
-    const { collectionService } = useServices()
-    if (!this.handleCollectionNameValidate(data.name)) {
-      await this.handleEditCancel(node, data)
-    } else {
-      await collectionService.update(data, node.parent?.data.id)
-      await this.loadData(false)
-    }
-    data.isEdit = false
-    data.isNewing = false
-  }
-
-  private handleCollectionNameValidate(name: string): boolean {
-    return (name ? true : false) && !/(^\s+$)/g.test(name)
-  }
-
-  private async handleEditCancel(node: TreeNode<'id', CollectionModel>, data: CollectionModel) {
-    const { collectionService } = useServices()
-    if (data.isNewing) {
-      //remove because it's new
-      const parent = node.parent
-      if (parent) {
-        const children = parent.data.children || parent.data
-        const index = children.findIndex((d: ConnectionModelTree) => d.id === data.id)
-        children.splice(index, 1)
-        await collectionService.delete(data.id)
-      }
-    } else {
-      await collectionService.update(data)
-    }
-    data.isEdit = false
-    data.isNewing = false
-    await this.loadData(false)
-  }
-
-  private handleSelectConnection(row: ConnectionModel) {
-    this.handleConnectionTreeClick(row)
-    if (row.id) {
-      this.initUnreadMessageCount(row.id.toString() as string)
-    }
-    if (this.isNewWindow) {
-      return
-    }
-    this.$router.push({ path: `/recent_connections/${row.id}` })
-  }
-
-  private handleSelectCollection(row: ConnectionModelTree) {
-    this.handleConnectionTreeClick(row)
-  }
-
-  private handleConnectionTreeClick(treeNode: ConnectionModelTree) {
-    const treeRef = this.$refs.tree as ElTree<ConnectionModelTree['id'], ConnectionModelTree>
-    treeRef?.setCurrentKey(treeNode.id)
-    if (treeNode.isCollection) {
-      this.selectedCollection = treeNode
-      this.selectedConnection = null
-    } else {
-      this.selectedConnection = treeNode
-      this.selectedCollection = null
-    }
-  }
-
-  private handleContextMenu(row: ConnectionModel, event: MouseEvent) {
-    if (this.isNewWindow) {
-      return
-    }
-    if (!this.showContextmenu) {
-      const { x, y } = getContextmenuPosition(event as MouseEvent, 180, 288)
-      this.contextmenuConfig.left = x
-      this.contextmenuConfig.top = y
-      this.connectionMenuAnchor = null
-      this.showContextmenu = true
-      this.showCollectionsContextmenu = false
-      this.selectedConnection = row
-    } else {
-      this.showContextmenu = false
-    }
-  }
-
-  private handleCollectionContextMenu(event: MouseEvent, row: CollectionModel) {
-    if (!this.showCollectionsContextmenu) {
-      const { x, y } = getContextmenuPosition(event as MouseEvent, 150, 130)
-      this.collectionsContextmenuConfig.left = x
-      this.collectionsContextmenuConfig.top = y
-      this.collectionsMenuAnchor = null
-      this.showCollectionsContextmenu = true
-      this.showContextmenu = false
-      this.selectedCollection = row
-    } else {
-      this.showCollectionsContextmenu = false
-    }
-  }
-
-  private openConnectionMenuFromButton(row: ConnectionModel, event: MouseEvent) {
-    if (this.isConnectionMenuOpen(row)) {
-      this.showContextmenu = false
-      return
-    }
-    this.connectionMenuAnchor = (event.currentTarget as HTMLElement).getBoundingClientRect()
-    this.showCollectionsContextmenu = false
-    this.selectedConnection = row
-    this.showContextmenu = true
-  }
-
-  private openCollectionMenuFromButton(row: CollectionModel, event: MouseEvent) {
-    if (this.isCollectionMenuOpen(row)) {
-      this.showCollectionsContextmenu = false
-      return
-    }
-    this.collectionsMenuAnchor = (event.currentTarget as HTMLElement).getBoundingClientRect()
-    this.showContextmenu = false
-    this.selectedCollection = row
-    this.showCollectionsContextmenu = true
-  }
-
-  private isConnectionMenuOpen(row: ConnectionModelTree): boolean {
-    return this.showContextmenu && this.selectedConnection?.id === row.id
-  }
-
-  private isCollectionMenuOpen(row: ConnectionModelTree): boolean {
-    return this.showCollectionsContextmenu && this.selectedCollection?.id === row.id
-  }
-
-  private initUnreadMessageCount(id: string) {
-    this.unreadMessageIncrement({ id, unreadMessageCount: 0 })
-  }
-
-  private handleDelete() {
-    this.$emit('delete', this.selectedConnection)
-  }
-
-  /** A client that is connected or still retrying is running, so the menu offers to stop it. */
-  private isSelectedConnectionActive(): boolean {
-    const id = this.selectedConnection?.id
-    if (!id) {
-      return false
-    }
-    const active = this.activeConnection[id]
-    if (!active) {
-      return false
-    }
-    return active.connected === true || Boolean(active.client?.connected) || Boolean(active.client?.reconnecting)
-  }
-
-  /** The client lives on the connection page, so the parent opens the connection and connects it there. */
-  private handleConnectConnection() {
-    const id = this.selectedConnection?.id
-    this.showContextmenu = false
-    if (!id) {
-      return
-    }
-    this.$emit('connect', id)
-  }
-
-  private handleStopConnection() {
-    const id = this.selectedConnection?.id
-    this.showContextmenu = false
-    if (!id) {
-      return
-    }
-    this.$emit('stop', id)
-  }
-
-  private copyText(text?: string, target?: string) {
-    if (!text || !target) {
-      return
-    }
-    this.$copyText(text)
-      .then(() => {
-        this.$message.success(this.$t('common.copyTargetSuccess', { target }) as string)
-      })
-      .catch(() => {
-        this.$message.error(this.$t('common.copyTargetFailed', { target }) as string)
-      })
-      .finally(() => {
-        this.showContextmenu = false
-      })
-  }
-
-  private getBrokerAddress(connection?: ConnectionModel | null) {
-    if (!connection) {
-      return ''
-    }
-    const protocol = connection.protocol || 'mqtt'
-    return `${protocol}://${connection.host}:${connection.port}`
-  }
-
-  private handleCopyHost() {
-    this.copyText(this.selectedConnection?.host, 'Host')
-  }
-
-  private handleCopyBrokerAddress() {
-    this.copyText(this.getBrokerAddress(this.selectedConnection), 'Broker')
-  }
-
-  private handleNewWindow() {
-    if (this.selectedConnection) {
-      ipcRenderer.send('newWindow', this.selectedConnection.id)
-      this.showContextmenu = false
-    }
-  }
-
-  private getDisabledStatus() {
-    const id = this.selectedConnection?.id
-    let disabled = false
-    if (id) {
-      const currConnect = this.activeConnection[id]
-      if (currConnect && currConnect.client.connected) {
-        disabled = true
-      }
-    }
-    return disabled
-  }
-
-  private handleExportConnectionPackage() {
-    const id = this.selectedConnection?.id
-    this.showContextmenu = false
-    if (!id) {
-      return
-    }
-    this.exportPreselectId = id
-    this.transferDialogMode = 'export'
-    this.showTransferDialog = true
-  }
-
-  private handleEdit() {
-    const disabled = this.getDisabledStatus()
-    if (disabled) {
-      return
-    }
-    const id = this.selectedConnection?.id
-    this.showContextmenu = false
-    this.$router.push({
-      path: `/recent_connections/${id}`,
-      query: { oper: 'edit' },
-    })
-  }
-
-  private async handleDuplicate() {
-    const id = this.selectedConnection?.id
-    if (!id) {
-      return
-    }
-    const copyName = (name: string) => {
-      if (name.includes('copy')) {
-        const num = parseInt(name.match(/\d+/g)?.[0] || '0', 10)
-        return `${name.replace(/\d+/g, '')}${num + 1}`
-      }
-      return `${name}_copy`
-    }
-    const { connectionService } = useServices()
-    const res: ConnectionModel | undefined = await connectionService.get(id)
-    if (res) {
-      const { id, createAt, updateAt, ...restConnection } = res
-      if (restConnection.will?.id) {
-        delete restConnection.will.id
-      }
-      restConnection.messages = []
-      restConnection.clientId = getClientId()
-      restConnection.subscriptions = []
-      restConnection.name = copyName(res.name)
-      try {
-        const newConnection = await connectionService.create({
-          ...restConnection,
-          createAt: time.getNowDate(),
-          updateAt: time.getNowDate(),
-        })
-        this.$log.info(`Duplicated ${res.name} as ${newConnection?.name}`)
-        this.$message.success(
-          this.$t('connections.duplicated', {
-            name: newConnection?.name,
-            oldName: res.name,
-          }) as string,
-        )
-        this.loadData(false)
-        this.$router.push({
-          path: `/recent_connections/${newConnection?.id}`,
-        })
-      } catch (error) {
-        const err = error as Error
-        this.$message.error(err.toString())
-      } finally {
-        this.showContextmenu = false
-      }
-    }
-  }
-
-  private async handleNewCollection() {
-    const newCollection: CollectionModel = {
-      id: getCollectionId(),
-      name: '',
-      isCollection: true,
-      children: [],
-      isEdit: true,
-    }
-    const { collectionService } = useServices()
-    await collectionService.add(newCollection, this.selectedCollection?.id)
-    if (this.selectedCollection) {
-      const collectionChildren = this.selectedCollection.children as CollectionModel[]
-      newCollection.isNewing = true
-      collectionChildren.push(newCollection)
-    }
-    this.showCollectionsContextmenu = false
-  }
-
-  private async handleNewCollectionOnTop() {
-    const treeRef = this.treeData as ConnectionModelTree[]
-    const newCollection = {
-      id: getCollectionId(),
-      name: '',
-      isCollection: true,
-      children: [],
-      isEdit: true,
-    } as CollectionModel
-    const { collectionService } = useServices()
-    await collectionService.add(newCollection)
-    treeRef.push(newCollection)
-    newCollection.isNewing = true
-    this.$nextTick(() => {
-      const newCollectionInputDom = this.$refs.newCollectionInput as Vue
-      if (newCollectionInputDom) {
-        const input = newCollectionInputDom.$el.children[0] as HTMLElement
-        input.focus()
-      }
-    })
-  }
-
-  private getTreeNodeParent(node: ConnectionModelTree): ConnectionModelTree | ConnectionModelTree[] | null {
-    let findRes = false
-    let res: ConnectionModelTree | ConnectionModelTree[] | null = null
-    const treeData = this.treeData
-    treeData.forEach((treeNode: ConnectionModelTree) => {
-      if (treeNode.id === node.id) {
-        findRes = true
-        res = treeData
-        return
-      }
-    })
-    if (!findRes) {
-      const treeTravel = (rootNode: ConnectionModelTree, parentNode: ConnectionModelTree | null) => {
-        if (rootNode.id === node.id) {
-          findRes = true
-          res = parentNode
-        }
-        if (rootNode.isCollection) {
-          rootNode.children.forEach((element) => {
-            treeTravel(element, rootNode)
-          })
-        }
-      }
-      //travel tree to get parent
-      treeData.forEach((treeNode: ConnectionModelTree) => {
-        treeTravel(treeNode, null)
-      })
-    }
-    if (!findRes) {
-      return this.treeData
-    }
-    return res
-  }
-
-  private async handleDeleteCollection() {
-    const selectedCollection = this.selectedCollection
-    if (selectedCollection && selectedCollection.isCollection) {
-      const { name } = selectedCollection
-      const confirmDelete: string = this.$t('common.confirmDelete', { name }) as string
-      this.$confirm(confirmDelete, this.$tc('common.warning'), {
-        type: 'warning',
-      })
-        .then(async () => {
-          const nodeParent: ConnectionModelTree[] | ConnectionModelTree = this.getTreeNodeParent(selectedCollection) as
-            | ConnectionModelTree[]
-            | ConnectionModelTree
-          const childrenNode: ConnectionModelTree[] = Array.isArray(nodeParent)
-            ? nodeParent
-            : (nodeParent as CollectionModel).children
-          // delete collection
-          const index = childrenNode.findIndex((d: ConnectionModelTree) => d.id === selectedCollection.id)
-          childrenNode.splice(index, 1)
-          // delete the chilren
-          const { collectionService } = useServices()
-          await collectionService.delete(selectedCollection.id)
-          this.$message.success(this.$tc('common.deleteSuccess'))
-          this.$log.info(`Group ${name} was successfully deleted`)
-          this.$emit('reload')
-        })
-        .catch((error) => {
-          this.$log.error(error.toString())
-        })
-    }
-    this.showCollectionsContextmenu = false
-  }
-
-  private handleRenameCollection() {
-    if (this.selectedCollection) {
-      this.selectedCollection.isEdit = true
-    }
-    this.showCollectionsContextmenu = false
-  }
-
-  private handleCommand(command: 'newConnection' | 'newGroup' | 'exportConnectionPackage' | 'importConnectionPackage') {
-    switch (command) {
-      case 'newConnection':
-        this.$router.push({
-          path: '/recent_connections/0',
-          query: { oper: 'create', parentId: this.selectedCollection?.id },
-        })
-        break
-      case 'newGroup':
-        this.handleNewCollectionOnTop()
-        break
-      case 'exportConnectionPackage':
-        this.exportPreselectId = ''
-        this.transferDialogMode = 'export'
-        this.showTransferDialog = true
-        break
-      case 'importConnectionPackage':
-        this.exportPreselectId = ''
-        this.transferDialogMode = 'import'
-        this.showTransferDialog = true
-        break
-      default:
-        break
-    }
-  }
-
-  public initialLoad: Promise<ConnectionModelTree[]> | null = null
-
-  private mounted() {
+  },
+  computed: {
+    ...mapGetters({
+      activeConnection: 'activeConnection',
+      unreadMessageCount: 'unreadMessageCount',
+      theme: 'currentTheme',
+      treeState: 'connectionTreeState',
+    }),
+    isNewWindow(): boolean {
+      return this.$route.name === 'newWindow'
+    },
+  },
+  watch: {
+    showContextmenu(val: boolean) {
+      this.handleShowContextmenuChange(val)
+    },
+    showCollectionsContextmenu(val: boolean) {
+      this.handleShowCollectionContextMenuChange(val)
+    },
+    '$route.params.id'(id: string) {
+      this.handleConnectionIdChanged(id)
+    },
+  },
+  mounted() {
     this.initialLoad = this.loadData(true)
     this.initUnreadMessageCount(this.connectionId)
     globalEventBus.on(AGENT_DATA_CHANGED, this.onAgentDataChanged)
     document.addEventListener('mouseup', this.onDocumentMouseUp)
-  }
-
-  /** The agent changed connections, groups or messages: reload the tree */
-  private onAgentDataChanged({ domain }: AgentDataChangedPayload) {
-    if (domain === 'connections' || domain === 'messages') this.loadData(false)
-  }
-
-  private beforeDestroy() {
+  },
+  beforeUnmount() {
     globalEventBus.off(AGENT_DATA_CHANGED, this.onAgentDataChanged)
     document.removeEventListener('mouseup', this.onDocumentMouseUp)
-  }
-}
+  },
+  methods: {
+    ...mapActions({
+      unreadMessageIncrement: 'UNREAD_MESSAGE_COUNT_INCREMENT',
+      setConnectionsTree: 'SET_CONNECTIONS_TREE',
+      toggleShowConnectionList: 'TOGGLE_SHOW_CONNECTION_LIST',
+    }),
+    handleShowContextmenuChange(val: boolean) {
+      if (!val) {
+        this.selectedConnection = null
+        this.connectionMenuAnchor = null
+      }
+    },
+    handleShowCollectionContextMenuChange(val: boolean) {
+      if (!val) {
+        this.selectedCollection = null
+        this.collectionsMenuAnchor = null
+      }
+    },
+    handleConnectionIdChanged(id: string) {
+      this.$nextTick(() => {
+        if (id) {
+          const treeRef = this.$refs.tree as TreeInstance | undefined
+          treeRef?.setCurrentKey(id)
+          if (treeRef?.getNode(id)) {
+            this.connectionId = id
+            this.expandTreeNodeAncestor(id)
+            this.loadConnectionState()
+          }
+          this.initUnreadMessageCount(id)
+        }
+      })
+    },
+    handleNodeClick() {
+      this.showContextmenu = false
+      this.showCollectionsContextmenu = false
+    },
+    handleNodeExpand(data: ConnectionModelTree, expanded: boolean) {
+      if (!data?.isCollection || !data.id) return
+      this.setConnectionsTree({
+        id: data.id,
+        expanded,
+      } as ConnectionTreeState)
+    },
+    expandTreeNodeAncestor(id: string, preserveCollapsed = false) {
+      const tree = this.treeData
+      const expandNodeIDs: string[] = []
+      const travelTree = (root: ConnectionModelTree): boolean => {
+        if (root.isCollection) {
+          for (let i = 0; i < root.children.length; i++) {
+            const child = root.children[i]
+            if (child.id === id) {
+              expandNodeIDs.push(root.id)
+              return true
+            }
+            if (child.isCollection) {
+              if (travelTree(child)) {
+                expandNodeIDs.push(root.id)
+                return true
+              }
+            }
+          }
+        }
+        return false
+      }
+      for (let i = 0; i < tree.length; i++) {
+        travelTree(tree[i])
+      }
+
+      expandNodeIDs.map((nodeId) => {
+        if (preserveCollapsed && this.treeState[nodeId]?.expanded === false) return
+        this.setConnectionsTree({
+          id: nodeId,
+          expanded: true,
+        } as ConnectionTreeState)
+      })
+    },
+    async loadConnectionState() {
+      const treeRef = this.$refs.tree as $TSFixed // nodesMap is not an export function
+      const treeState = this.treeState as ConnectionTreeStateMap
+      if (!treeRef || !treeState) return
+      const nodes = treeRef.store.nodesMap
+      Object.keys(nodes).map((id: string) => {
+        if (treeState[id]) {
+          nodes[id].expanded = treeState[id]?.expanded ?? false
+        }
+      })
+    },
+    allowDrop(draggingNode: Node, dropNode: Node, type: 'prev' | 'inner' | 'next') {
+      let isAllow = true
+      const sublings = draggingNode.parent?.childNodes
+      const currentIdx = sublings?.findIndex((e) => e.data.id === draggingNode.data.id) ?? 0
+
+      const orderSequence = function (data: Node[], currentIdx: number): boolean {
+        return data.every(
+          (e, idx) =>
+            (e.data.isCollection && idx < currentIdx) ||
+            (!e.data.isCollection && idx > currentIdx) ||
+            idx === currentIdx,
+        )
+      }
+      switch (type) {
+        case 'inner':
+          // not allow drop into collection
+          if (!dropNode.data.isCollection) {
+            isAllow = false
+          }
+          break
+        default:
+          // not allow collection next connection or connection prev collection
+          if (draggingNode.data.isCollection && !dropNode.data.isCollection && sublings) {
+            isAllow = type === 'prev' ? orderSequence(sublings, currentIdx) : false
+          } else if (!draggingNode.data.isCollection && dropNode.data.isCollection && sublings) {
+            isAllow = type === 'next' ? orderSequence(sublings, currentIdx) : false
+          }
+          break
+      }
+      return isAllow
+    },
+    allowDrag() {
+      return !this.operPointerActive
+    },
+    onOperPointerDown() {
+      this.operPointerActive = true
+    },
+    onDocumentMouseUp() {
+      this.operPointerActive = false
+    },
+    handleDragEnd(draggingNode: Node, _dropNode: Node, _position: 'before' | 'after' | 'inner', event: DragEvent) {
+      const { clientX, clientY } = event
+      ipcRenderer.send('getWindowSize')
+      // `once` instead of `on`: the listener fired (or never will) after this
+      // single answer; `on` accumulated one leaked listener per drag.
+      ipcRenderer.once('getWindowSize', (_event: Electron.Event, ...args: any[]) => {
+        const { height, width } = args[0]
+        if (clientX > width || clientX < 0 || clientY > height || clientY < 0) {
+          ipcRenderer.send('newWindow', draggingNode.data.id)
+        }
+      })
+    },
+    async handleDrop(draggingNode: Node, dropNode: Node, position: 'before' | 'after' | 'inner') {
+      this.showContextmenu = false
+      this.showCollectionsContextmenu = false
+      // handle connection
+      if (!draggingNode || !draggingNode.data || !dropNode || !dropNode.data || !draggingNode.data.id) {
+        return
+      }
+      const { connectionService, collectionService } = useServices()
+      switch (position) {
+        case 'inner':
+          if (draggingNode.data.isCollection) {
+            await collectionService.updateCollectionId((draggingNode.data as CollectionModel).id, dropNode.data.id)
+          } else {
+            await connectionService.updateCollectionId(draggingNode.data.id, dropNode.data.id)
+          }
+          break
+        default: {
+          const parentId = dropNode.parent?.data.id ?? null
+          if (draggingNode.data.isCollection) {
+            await collectionService.updateCollectionId((draggingNode.data as CollectionModel).id, parentId)
+          } else {
+            await connectionService.updateCollectionId(draggingNode.data.id, parentId)
+          }
+          break
+        }
+      }
+      await flushCurSequenceId(this.treeData)
+    },
+    async loadData(firstLoad = false) {
+      firstLoad && (this.isLoadingData = true)
+      const { collectionService } = useServices()
+      const treeData: ConnectionModelTree[] = (await collectionService.getAll()) ?? []
+      this.treeData = treeData
+      // Only display the single connection.
+      if (this.isNewWindow) {
+        const id = this.$route.params.id as string
+        const findConnection = (targetId: string, data: ConnectionModelTree[]): ConnectionModelTree => {
+          let res!: ConnectionModelTree
+          data.some(
+            ($) => ($.id === targetId && (res = $)) || ($.isCollection && (res = findConnection(targetId, $.children))),
+          )
+          return res
+        }
+        const res = findConnection(id, this.treeData)
+        this.treeData = [res]
+      }
+      // sort collection trees
+      const sortTree = () => {
+        this.treeData.forEach((el: ConnectionModelTree) => {
+          if (el.isCollection) {
+            sortConnectionTree(el.children)
+          }
+        })
+        sortConnectionTree(this.treeData)
+      }
+      sortTree()
+      firstLoad && (this.isLoadingData = false)
+
+      // load selected connection active state
+      const id = this.$route.params.id as string
+      const preserveCollapsed = id === this.connectionId
+      this.$nextTick(() => {
+        const treeRef = this.$refs.tree as TreeInstance | undefined
+        if (id) {
+          treeRef?.setCurrentKey(id)
+          this.connectionId = id
+        }
+      })
+
+      //load collection expanded state
+      this.$nextTick(() => {
+        this.expandTreeNodeAncestor(id, preserveCollapsed)
+        this.loadConnectionState()
+      })
+
+      return treeData
+    },
+    async handleEditCompeleted(node: Node, data: CollectionModel) {
+      if (!data) return
+      const { collectionService } = useServices()
+      if (!this.handleCollectionNameValidate(data.name)) {
+        await this.handleEditCancel(node, data)
+      } else {
+        await collectionService.update(data, node.parent?.data.id)
+        await this.loadData(false)
+      }
+      data.isEdit = false
+      data.isNewing = false
+    },
+    handleCollectionNameValidate(name: string): boolean {
+      return (name ? true : false) && !/(^\s+$)/g.test(name)
+    },
+    async handleEditCancel(node: Node, data: CollectionModel) {
+      const { collectionService } = useServices()
+      if (data.isNewing) {
+        //remove because it's new
+        const parent = node.parent
+        if (parent) {
+          const children = parent.data.children || parent.data
+          const index = children.findIndex((d: ConnectionModelTree) => d.id === data.id)
+          children.splice(index, 1)
+          await collectionService.delete(data.id)
+        }
+      } else {
+        await collectionService.update(data)
+      }
+      data.isEdit = false
+      data.isNewing = false
+      await this.loadData(false)
+    },
+    handleSelectConnection(row: ConnectionModel) {
+      this.handleConnectionTreeClick(row)
+      if (row.id) {
+        this.initUnreadMessageCount(row.id.toString() as string)
+      }
+      if (this.isNewWindow) {
+        return
+      }
+      this.$router.push({ path: `/recent_connections/${row.id}` })
+    },
+    handleSelectCollection(row: ConnectionModelTree) {
+      this.handleConnectionTreeClick(row)
+    },
+    handleConnectionTreeClick(treeNode: ConnectionModelTree) {
+      const treeRef = this.$refs.tree as TreeInstance | undefined
+      treeRef?.setCurrentKey(treeNode.id)
+      if (treeNode.isCollection) {
+        this.selectedCollection = treeNode
+        this.selectedConnection = null
+      } else {
+        this.selectedConnection = treeNode
+        this.selectedCollection = null
+      }
+    },
+    handleContextMenu(row: ConnectionModel, event: MouseEvent) {
+      if (this.isNewWindow) {
+        return
+      }
+      if (!this.showContextmenu) {
+        const { x, y } = getContextmenuPosition(event as MouseEvent, 180, 288)
+        this.contextmenuConfig.left = x
+        this.contextmenuConfig.top = y
+        this.connectionMenuAnchor = null
+        this.showContextmenu = true
+        this.showCollectionsContextmenu = false
+        this.selectedConnection = row
+      } else {
+        this.showContextmenu = false
+      }
+    },
+    handleCollectionContextMenu(event: MouseEvent, row: CollectionModel) {
+      if (!this.showCollectionsContextmenu) {
+        const { x, y } = getContextmenuPosition(event as MouseEvent, 150, 130)
+        this.collectionsContextmenuConfig.left = x
+        this.collectionsContextmenuConfig.top = y
+        this.collectionsMenuAnchor = null
+        this.showCollectionsContextmenu = true
+        this.showContextmenu = false
+        this.selectedCollection = row
+      } else {
+        this.showCollectionsContextmenu = false
+      }
+    },
+    openConnectionMenuFromButton(row: ConnectionModel, event: MouseEvent) {
+      if (this.isConnectionMenuOpen(row)) {
+        this.showContextmenu = false
+        return
+      }
+      this.connectionMenuAnchor = (event.currentTarget as HTMLElement).getBoundingClientRect()
+      this.showCollectionsContextmenu = false
+      this.selectedConnection = row
+      this.showContextmenu = true
+    },
+    openCollectionMenuFromButton(row: CollectionModel, event: MouseEvent) {
+      if (this.isCollectionMenuOpen(row)) {
+        this.showCollectionsContextmenu = false
+        return
+      }
+      this.collectionsMenuAnchor = (event.currentTarget as HTMLElement).getBoundingClientRect()
+      this.showContextmenu = false
+      this.selectedCollection = row
+      this.showCollectionsContextmenu = true
+    },
+    isConnectionMenuOpen(row: ConnectionModelTree): boolean {
+      return this.showContextmenu && this.selectedConnection?.id === row.id
+    },
+    isCollectionMenuOpen(row: ConnectionModelTree): boolean {
+      return this.showCollectionsContextmenu && this.selectedCollection?.id === row.id
+    },
+    initUnreadMessageCount(id: string) {
+      this.unreadMessageIncrement({ id, unreadMessageCount: 0 })
+    },
+    handleDelete() {
+      this.$emit('delete', this.selectedConnection)
+    },
+    /** A client that is connected or still retrying is running, so the menu offers to stop it. */
+    isSelectedConnectionActive(): boolean {
+      const id = this.selectedConnection?.id
+      if (!id) {
+        return false
+      }
+      const active = this.activeConnection[id]
+      if (!active) {
+        return false
+      }
+      return active.connected === true || Boolean(active.client?.connected) || Boolean(active.client?.reconnecting)
+    },
+    /** The client lives on the connection page, so the parent opens the connection and connects it there. */
+    handleConnectConnection() {
+      const id = this.selectedConnection?.id
+      this.showContextmenu = false
+      if (!id) {
+        return
+      }
+      this.$emit('connect', id)
+    },
+    handleStopConnection() {
+      const id = this.selectedConnection?.id
+      this.showContextmenu = false
+      if (!id) {
+        return
+      }
+      this.$emit('stop', id)
+    },
+    copyText(text?: string, target?: string) {
+      if (!text || !target) {
+        return
+      }
+      this.$copyText(text)
+        .then(() => {
+          this.$message.success(this.$t('common.copyTargetSuccess', { target }) as string)
+        })
+        .catch(() => {
+          this.$message.error(this.$t('common.copyTargetFailed', { target }) as string)
+        })
+        .finally(() => {
+          this.showContextmenu = false
+        })
+    },
+    getBrokerAddress(connection?: ConnectionModel | null) {
+      if (!connection) {
+        return ''
+      }
+      const protocol = connection.protocol || 'mqtt'
+      return `${protocol}://${connection.host}:${connection.port}`
+    },
+    handleCopyHost() {
+      this.copyText(this.selectedConnection?.host, 'Host')
+    },
+    handleCopyBrokerAddress() {
+      this.copyText(this.getBrokerAddress(this.selectedConnection), 'Broker')
+    },
+    handleNewWindow() {
+      if (this.selectedConnection) {
+        ipcRenderer.send('newWindow', this.selectedConnection.id)
+        this.showContextmenu = false
+      }
+    },
+    getDisabledStatus() {
+      const id = this.selectedConnection?.id
+      let disabled = false
+      if (id) {
+        const currConnect = this.activeConnection[id]
+        if (currConnect && currConnect.client.connected) {
+          disabled = true
+        }
+      }
+      return disabled
+    },
+    handleExportConnectionPackage() {
+      const id = this.selectedConnection?.id
+      this.showContextmenu = false
+      if (!id) {
+        return
+      }
+      this.exportPreselectId = id
+      this.transferDialogMode = 'export'
+      this.showTransferDialog = true
+    },
+    handleEdit() {
+      const disabled = this.getDisabledStatus()
+      if (disabled) {
+        return
+      }
+      const id = this.selectedConnection?.id
+      this.showContextmenu = false
+      this.$router.push({
+        path: `/recent_connections/${id}`,
+        query: { oper: 'edit' },
+      })
+    },
+    async handleDuplicate() {
+      const id = this.selectedConnection?.id
+      if (!id) {
+        return
+      }
+      const copyName = (name: string) => {
+        if (name.includes('copy')) {
+          const num = parseInt(name.match(/\d+/g)?.[0] || '0', 10)
+          return `${name.replace(/\d+/g, '')}${num + 1}`
+        }
+        return `${name}_copy`
+      }
+      const { connectionService } = useServices()
+      const res: ConnectionModel | undefined = await connectionService.get(id)
+      if (res) {
+        const { id: _oldId, createAt: _createAt, updateAt: _updateAt, ...restConnection } = res
+        if (restConnection.will?.id) {
+          delete restConnection.will.id
+        }
+        restConnection.messages = []
+        restConnection.clientId = getClientId()
+        restConnection.subscriptions = []
+        restConnection.name = copyName(res.name)
+        try {
+          const newConnection = await connectionService.create({
+            ...restConnection,
+            createAt: time.getNowDate(),
+            updateAt: time.getNowDate(),
+          })
+          this.$log.info(`Duplicated ${res.name} as ${newConnection?.name}`)
+          this.$message.success(
+            this.$t('connections.duplicated', {
+              name: newConnection?.name,
+              oldName: res.name,
+            }) as string,
+          )
+          this.loadData(false)
+          this.$router.push({
+            path: `/recent_connections/${newConnection?.id}`,
+          })
+        } catch (error) {
+          const err = error as Error
+          this.$message.error(err.toString())
+        } finally {
+          this.showContextmenu = false
+        }
+      }
+    },
+    async handleNewCollection() {
+      const newCollection: CollectionModel = {
+        id: getCollectionId(),
+        name: '',
+        isCollection: true,
+        children: [],
+        isEdit: true,
+      }
+      const { collectionService } = useServices()
+      await collectionService.add(newCollection, this.selectedCollection?.id)
+      if (this.selectedCollection) {
+        const collectionChildren = this.selectedCollection.children as CollectionModel[]
+        newCollection.isNewing = true
+        collectionChildren.push(newCollection)
+      }
+      this.showCollectionsContextmenu = false
+    },
+    async handleNewCollectionOnTop() {
+      const treeRef = this.treeData as ConnectionModelTree[]
+      const newCollection = {
+        id: getCollectionId(),
+        name: '',
+        isCollection: true,
+        children: [],
+        isEdit: true,
+      } as CollectionModel
+      const { collectionService } = useServices()
+      await collectionService.add(newCollection)
+      treeRef.push(newCollection)
+      newCollection.isNewing = true
+      this.$nextTick(() => {
+        const newCollectionInputDom = this.$refs.newCollectionInput as
+          | { focus?: () => void; $el?: HTMLElement }
+          | undefined
+        if (newCollectionInputDom) {
+          if (typeof newCollectionInputDom.focus === 'function') {
+            newCollectionInputDom.focus()
+          } else {
+            const input = newCollectionInputDom.$el?.querySelector('input') as HTMLElement | null
+            input?.focus()
+          }
+        }
+      })
+    },
+    getTreeNodeParent(node: ConnectionModelTree): ConnectionModelTree | ConnectionModelTree[] | null {
+      let findRes = false
+      let res: ConnectionModelTree | ConnectionModelTree[] | null = null
+      const treeData = this.treeData
+      treeData.forEach((treeNode: ConnectionModelTree) => {
+        if (treeNode.id === node.id) {
+          findRes = true
+          res = treeData
+          return
+        }
+      })
+      if (!findRes) {
+        const treeTravel = (rootNode: ConnectionModelTree, parentNode: ConnectionModelTree | null) => {
+          if (rootNode.id === node.id) {
+            findRes = true
+            res = parentNode
+          }
+          if (rootNode.isCollection) {
+            rootNode.children.forEach((element) => {
+              treeTravel(element, rootNode)
+            })
+          }
+        }
+        //travel tree to get parent
+        treeData.forEach((treeNode: ConnectionModelTree) => {
+          treeTravel(treeNode, null)
+        })
+      }
+      if (!findRes) {
+        return this.treeData
+      }
+      return res
+    },
+    async handleDeleteCollection() {
+      const selectedCollection = this.selectedCollection
+      if (selectedCollection && selectedCollection.isCollection) {
+        const { name } = selectedCollection
+        const confirmDelete: string = this.$t('common.confirmDelete', { name }) as string
+        this.$confirm(confirmDelete, this.$tc('common.warning'), {
+          type: 'warning',
+        })
+          .then(async () => {
+            const nodeParent: ConnectionModelTree[] | ConnectionModelTree = this.getTreeNodeParent(
+              selectedCollection,
+            ) as ConnectionModelTree[] | ConnectionModelTree
+            const childrenNode: ConnectionModelTree[] = Array.isArray(nodeParent)
+              ? nodeParent
+              : (nodeParent as CollectionModel).children
+            // delete collection
+            const index = childrenNode.findIndex((d: ConnectionModelTree) => d.id === selectedCollection.id)
+            childrenNode.splice(index, 1)
+            // delete the chilren
+            const { collectionService } = useServices()
+            await collectionService.delete(selectedCollection.id)
+            this.$message.success(this.$tc('common.deleteSuccess'))
+            this.$log.info(`Group ${name} was successfully deleted`)
+            this.$emit('reload')
+          })
+          .catch((error) => {
+            this.$log.error(error.toString())
+          })
+      }
+      this.showCollectionsContextmenu = false
+    },
+    handleRenameCollection() {
+      if (this.selectedCollection) {
+        this.selectedCollection.isEdit = true
+      }
+      this.showCollectionsContextmenu = false
+    },
+    handleCommand(command: 'newConnection' | 'newGroup' | 'exportConnectionPackage' | 'importConnectionPackage') {
+      switch (command) {
+        case 'newConnection':
+          this.$router.push({
+            path: '/recent_connections/0',
+            query: { oper: 'create', parentId: this.selectedCollection?.id },
+          })
+          break
+        case 'newGroup':
+          this.handleNewCollectionOnTop()
+          break
+        case 'exportConnectionPackage':
+          this.exportPreselectId = ''
+          this.transferDialogMode = 'export'
+          this.showTransferDialog = true
+          break
+        case 'importConnectionPackage':
+          this.exportPreselectId = ''
+          this.transferDialogMode = 'import'
+          this.showTransferDialog = true
+          break
+        default:
+          break
+      }
+    },
+    /** The agent changed connections, groups or messages: reload the tree */
+    onAgentDataChanged({ domain }: AgentDataChangedPayload) {
+      if (domain === 'connections' || domain === 'messages') this.loadData(false)
+    },
+  },
+})
 </script>
 
 <style lang="scss" scoped>
-@import '~@/assets/scss/variable.scss';
-@import '~@/assets/scss/mixins.scss';
+@import '@/assets/scss/variable.scss';
+@import '@/assets/scss/mixins.scss';
 .connection-container {
   height: 100%;
   width: 100%;
@@ -1001,7 +966,7 @@ export default class ConnectionsList extends Vue {
       margin: 0 16px;
     }
     // Element renders the tree rows itself, so the scope attribute stops above the tree root.
-    ::v-deep .el-tree {
+    :deep(.el-tree) {
       height: 100%;
       background-color: var(--color-bg-normal);
       .is-current > .el-tree-node__content {

@@ -1,9 +1,10 @@
 import '../mocks/browserStorage'
 import { expect } from 'chai'
 import { Container } from 'typedi'
+import MessageService from '@/database/services/MessageService'
 import ConnectionsDetail from '@/views/connections/ConnectionsDetail.vue'
 
-const methods = (ConnectionsDetail as any).options.methods
+const methods = (ConnectionsDetail as any).methods
 
 const makeMsg = (id: string, out = false): MessageModel => ({
   id,
@@ -176,7 +177,7 @@ describe('ConnectionsDetail autoScroll toggle', () => {
   it('clears newMsgsCount when manual forward paging reaches the end', async () => {
     const originalGet = Container.get
     ;(Container as any).get = (type: any) =>
-      type.name === 'MessageService'
+      type === MessageService
         ? {
             loadMore: async () => ({ list: [makeMsg('m2')], moreMsg: false }),
           }

@@ -43,7 +43,7 @@ describe('connection message pipeline', () => {
   })
 
   it('rebinds a connected client to the page that is mounted', () => {
-    const methods = (ConnectionsDetail as any).options.methods
+    const methods = (ConnectionsDetail as any).methods
     const client = new EventEmitter() as any
     client.connected = true
     const received: string[] = []

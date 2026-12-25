@@ -5,7 +5,7 @@ import { Duplex } from 'stream'
 import ConnectionsDetail from '@/views/connections/ConnectionsDetail.vue'
 import { getDefaultRecord } from '@/utils/mqttUtils'
 
-const methods = (ConnectionsDetail as any).options.methods
+const methods = (ConnectionsDetail as any).methods
 
 function createClient(kind: 'closing' | 'half-open'): { client: MqttClient; stream: Duplex } {
   const stream = new Duplex({
@@ -120,8 +120,9 @@ describe('Disconnecting a connection', () => {
     })
 
     methods.disconnect.call(context)
-    const hooks = (ConnectionsDetail as any).options.beforeDestroy || []
-    hooks.forEach((hook: () => void) => hook.call(context))
+    const hook = (ConnectionsDetail as any).beforeUnmount
+    const hooks = Array.isArray(hook) ? hook : hook ? [hook] : []
+    hooks.forEach((fn: () => void) => fn.call(context))
 
     expect(context.disconnectTimer).to.equal(null)
     expect(stream.destroyed).to.equal(true)

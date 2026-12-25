@@ -15,7 +15,7 @@
       <template v-if="isLoadingData">
         <el-skeleton
           class="connection-skeleton-page"
-          :row="8"
+          :rows="8"
           animated
           :style="{
             marginLeft: showConnectionList ? '370px' : '96px',
@@ -45,8 +45,8 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Watch } from 'vue-property-decorator'
-import { Action, Getter } from 'vuex-class'
+import { defineComponent, defineAsyncComponent } from 'vue'
+import { mapActions, mapGetters } from 'vuex'
 import type { MqttClient } from 'mqtt'
 import EmptyPage from '@/components/EmptyPage.vue'
 import ConnectionsList from './ConnectionsList.vue'
@@ -56,277 +56,283 @@ import { getDefaultRecord } from '@/utils/mqttUtils'
 import { forceCloseClient, isClientPendingOrReconnecting, stopBackgroundClient } from '@/utils/connectionLifecycle'
 import time from '@/utils/time'
 
-@Component({
+type ConnectionsDetailRef = {
+  stopTimedSend: () => void
+  setMessageListHeight: () => void
+  forceStopToReconnect: () => void
+  connect: () => unknown
+  disconnect: () => unknown
+  removeConnection: (data: ConnectionModel) => void
+  resetPendingState?: (client?: Partial<MqttClient>) => void
+}
+
+type ConnectionsListRef = {
+  initialLoad: Promise<ConnectionModelTree[]> | null
+  loadData: (firstLoad?: boolean) => Promise<ConnectionModelTree[]>
+}
+
+export default defineComponent({
+  name: 'Connections',
   components: {
     ConnectionsList,
     ConnectionsDetail,
-    ConnectionForm: () => import(/* webpackChunkName: "connection-form" */ './ConnectionForm.vue'),
+    ConnectionForm: defineAsyncComponent(() => import('./ConnectionForm.vue')),
     EmptyPage,
   },
-})
-export default class Connections extends Vue {
-  @Getter('showConnectionList') private showConnectionList!: boolean
-  @Getter('activeConnection') private activeConnection!: ActiveConnection
-
-  @Action('SET_CURRENT_CONNECTION_ID') private setCurrentConnectionId!: (id: string) => void
-  @Action('CHANGE_ACTIVE_CONNECTION') private changeActiveConnection!: (payload: Client) => void
-  @Action('SET_DATABASE_FAIL_MESSAGE') private setDatabaseFailMessage!: ({
-    connectDatabaseFailMessage,
-  }: {
-    connectDatabaseFailMessage: string
-  }) => void
-
-  private isEmpty = false
-  private isLoadingData = true
-  private isQuickConnecting = false
-  public currentConnection: ConnectionModel = { ...getDefaultRecord() }
-
-  @Watch('$route.params.id')
-  private handleIdChanged(val: string) {
-    const connectionsDetailRef: ConnectionsDetail = this.$refs.connectionsDetail as ConnectionsDetail
-    if (connectionsDetailRef) {
-      connectionsDetailRef.stopTimedSend()
+  data() {
+    return {
+      isEmpty: false,
+      isLoadingData: true,
+      isQuickConnecting: false,
+      currentConnection: { ...getDefaultRecord() } as ConnectionModel,
     }
-    if (val === '0' || val === undefined) {
-      return
-    }
-    const isFirstLoad = this.isEmpty && val !== '0'
-    if (isFirstLoad) {
-      // First ever load still needs the full sidebar tree.
-      this.loadData(false, true)
-    } else {
-      // Switching between existing connections only changes the detail pane:
-      // rebuilding the whole tree (N collection queries + full re-render) made
-      // every click feel sluggish.
-      this.loadDetail(val)
-    }
-  }
-
-  @Watch('oper')
-  private handleOperChange(val: string | undefined) {
-    if (val === undefined) {
-      setTimeout(() => {
-        const connectionsDetailRef: ConnectionsDetail | undefined = this.$refs.connectionsDetail as ConnectionsDetail
-        if (connectionsDetailRef !== undefined) {
-          connectionsDetailRef.setMessageListHeight()
-        }
-      }, 500)
-    } else if (val === 'edit') {
-      // Stop reconnecting with the old config while the connection is being edited
-      const connectionsDetailRef: ConnectionsDetail | undefined = this.$refs.connectionsDetail as ConnectionsDetail
-      if (connectionsDetailRef !== undefined) {
-        connectionsDetailRef.forceStopToReconnect()
-      }
-      const existing = this.connectionId ? this.activeConnection?.[this.connectionId]?.client : undefined
-      if (existing && isClientPendingOrReconnecting(existing)) {
-        forceCloseClient(existing)
-        if (this.activeConnection?.[this.connectionId]?.client === existing) {
-          this.changeActiveConnection?.({ id: this.connectionId, client: existing, connected: false })
-        }
-      }
-    }
-  }
-
-  get oper(): string | Array<string | null> {
-    return this.$route.query.oper
-  }
-
-  get connectionId(): string {
-    return this.$route.params.id
-  }
-
-  private async loadDetail(id: string): Promise<void> {
-    // Connection ID only needs to be set for non-new connections.
-    if (id !== '0') {
-      this.setCurrentConnectionId(id)
-    }
-    const { connectionService } = useServices()
-    const res = await connectionService.get(id)
-    if (res) {
-      this.currentConnection = res
-    }
-  }
-
-  private async loadData(shouldLoadLatest = false, firstLoad = false, callback?: () => void): Promise<void> {
-    try {
-      if (firstLoad) {
-        this.isLoadingData = true
-      }
-      const { connectionService } = useServices()
-      const tree = await this.refreshConnectionList(firstLoad)
-      const hasConnection = (nodes: ConnectionModelTree[]): boolean =>
-        nodes.some((node) => !node.isCollection || hasConnection(node.children || []))
-      const hasConnections = hasConnection(tree)
-      this.isLoadingData = false
-      if (hasConnections && shouldLoadLatest) {
-        const latestId = await connectionService.getLeatestId()
-        this.$router.push({ path: `/recent_connections/${latestId}` })
-      }
-      if (hasConnections && this.connectionId !== 'create') {
-        this.isEmpty = false
-        await this.loadDetail(this.connectionId)
-      } else {
-        if (this.oper === 'edit') {
-          this.$router.push({ path: '/recent_connections' })
-        }
-        this.isEmpty = true
-      }
-    } catch (error) {
-      const err = error as any
-      this.$log.error(`Failed to load data: ${JSON.stringify(err, null, 2)}`)
-      if (err.code === 'SQLITE_ERROR') {
-        this.setDatabaseFailMessage({ connectDatabaseFailMessage: `Failed to load data: ${error}` })
-      }
-    } finally {
-      callback && callback()
-    }
-  }
-
-  private toCreateConnection() {
-    this.$router.push({ path: '/recent_connections/0?oper=create' })
-  }
-
-  private async quickConnect() {
-    if (this.isQuickConnecting) {
-      return
-    }
-    this.isQuickConnecting = true
-    try {
-      const { connectionService } = useServices()
-      const now = time.getNowDate()
-      const res = await connectionService.create({
-        ...getDefaultRecord(),
-        name: 'broker.emqx.io',
-        parentId: null,
-        createAt: now,
-        updateAt: now,
-      })
-      if (!res?.id) {
-        throw new Error('no connection id returned')
-      }
-      this.changeActiveConnection({ id: res.id, client: { connected: false } })
-      this.$router.push(`/recent_connections/${res.id}`)
-      this.onConnect()
-    } catch (error) {
-      this.$message.error(this.$tc('common.createfailed'))
-      this.$log.error(`Failed to create a connection for the public broker: ${error}`)
-    } finally {
-      this.isQuickConnecting = false
-    }
-  }
-
-  private async onConnect() {
-    this.isEmpty = false
-    await this.loadData()
-    setTimeout(() => {
-      const connectionsDetailRef = this.$refs.connectionsDetail as ConnectionsDetail
-      connectionsDetailRef.connect()
-    }, 500)
-  }
-
-  private onDelete(data: ConnectionModel) {
-    const connectionsDetailRef = this.$refs.connectionsDetail as ConnectionsDetail
-    connectionsDetailRef.removeConnection(data)
-  }
-
-  /** The list asked to connect a row: open it, then let its page connect (the client lives there). */
-  private async onConnectFromList(id: string) {
-    if (!id) {
-      return
-    }
-    if (this.oper) {
-      // Leaving the form would drop unsaved edits
-      this.$message.warning(this.$tc('connections.menuConnectWhileEditing'))
-      return
-    }
-    if (this.connectionId !== id) {
-      try {
-        await this.$router.push({ path: `/recent_connections/${id}` })
-      } catch (error) {
-        // vue-router rejects a navigation to the route that is already shown
-        if ((error as { name?: string })?.name !== 'NavigationDuplicated') {
-          this.$log.error(`Failed to open connection ${id}: ${(error as Error).toString()}`)
-          return
-        }
-      }
-    }
-    await this.waitForConnectionDetail(id)
-    const connectionsDetailRef = this.$refs.connectionsDetail as ConnectionsDetail | undefined
-    if (!connectionsDetailRef || this.connectionId !== id) {
-      return
-    }
-    connectionsDetailRef.connect()
-  }
-
-  /** Waits until the detail page has loaded the record of `id` (its connect() uses that record). */
-  private async waitForConnectionDetail(id: string, timeout = 5000): Promise<boolean> {
-    const startedAt = Date.now()
-    while (Date.now() - startedAt < timeout) {
-      const connectionsDetailRef = this.$refs.connectionsDetail as ConnectionsDetail | undefined
-      if (connectionsDetailRef && this.connectionId === id && this.currentConnection.id === id) {
-        return true
-      }
-      await new Promise((resolve) => setTimeout(resolve, 50))
-    }
-    return false
-  }
-
-  /** The list asked to stop a row: the page disconnects itself, anything else is ended here. */
-  private async onStopFromList(id: string) {
-    if (!id) {
-      return
-    }
-    const client = this.activeConnection[id]?.client
-    if (!client) {
-      return
-    }
-    const connectionsDetailRef = this.$refs.connectionsDetail as ConnectionsDetail | undefined
-    const pageIsOpen = Boolean(connectionsDetailRef) && this.connectionId === id && this.currentConnection.id === id
-    if (pageIsOpen && client.connected) {
-      // The open page owns this client: its disconnect() keeps the page state and the button in sync
-      connectionsDetailRef!.disconnect()
-      return
-    }
-    if (pageIsOpen) {
-      // A retrying client keeps a timed publish running on the page, which would queue packets on a dead link
-      connectionsDetailRef!.stopTimedSend()
-    }
-    await stopBackgroundClient(client)
-    if (pageIsOpen) {
-      ;(
-        connectionsDetailRef as unknown as { resetPendingState?: (client?: Partial<MqttClient>) => void }
-      )?.resetPendingState?.(client)
-    }
-    // Only when the store entry still holds the client that was stopped
-    if (this.activeConnection[id]?.client === client) {
-      this.changeActiveConnection({ id, client, connected: false })
-    }
-    this.$notify({
-      title: this.$tc('connections.disconnected'),
-      message: '',
-      type: 'success',
-      duration: 1500,
-      offset: 30,
-    })
-    this.$log.info(`Stopped connection ${id} from the connection list`)
-  }
-
-  private refreshConnectionList(firstLoad = false) {
-    const connectionListRef = this.$refs.connectionList as ConnectionsList
-    if (firstLoad && connectionListRef.initialLoad) {
-      const initialLoad = connectionListRef.initialLoad
-      connectionListRef.initialLoad = null
-      return initialLoad
-    }
-    return connectionListRef.loadData(firstLoad)
-  }
-
-  private mounted() {
+  },
+  computed: {
+    ...mapGetters(['showConnectionList', 'activeConnection']),
+    oper(): 'edit' | 'create' | undefined {
+      return this.$route.query.oper as 'edit' | 'create' | undefined
+    },
+    connectionId(): string {
+      return this.$route.params.id as string
+    },
+  },
+  watch: {
+    '$route.params.id'(val: string) {
+      this.handleIdChanged(val)
+    },
+    oper(val: string | undefined) {
+      this.handleOperChange(val)
+    },
+  },
+  mounted() {
     this.loadData(false, true)
-  }
-}
+  },
+  methods: {
+    ...mapActions({
+      setCurrentConnectionId: 'SET_CURRENT_CONNECTION_ID',
+      changeActiveConnection: 'CHANGE_ACTIVE_CONNECTION',
+      setDatabaseFailMessage: 'SET_DATABASE_FAIL_MESSAGE',
+    }),
+    handleIdChanged(val: string) {
+      const connectionsDetailRef = this.$refs.connectionsDetail as ConnectionsDetailRef | undefined
+      if (connectionsDetailRef) {
+        connectionsDetailRef.stopTimedSend()
+      }
+      if (val === '0' || val === undefined) {
+        return
+      }
+      const isFirstLoad = this.isEmpty && val !== '0'
+      if (isFirstLoad) {
+        // First ever load still needs the full sidebar tree.
+        this.loadData(false, true)
+      } else {
+        // Switching between existing connections only changes the detail pane:
+        // rebuilding the whole tree (N collection queries + full re-render) made
+        // every click feel sluggish.
+        this.loadDetail(val)
+      }
+    },
+    handleOperChange(val: string | undefined) {
+      if (val === undefined) {
+        setTimeout(() => {
+          const connectionsDetailRef = this.$refs.connectionsDetail as ConnectionsDetailRef | undefined
+          if (connectionsDetailRef !== undefined) {
+            connectionsDetailRef.setMessageListHeight()
+          }
+        }, 500)
+      } else if (val === 'edit') {
+        // Stop reconnecting with the old config while the connection is being edited
+        const connectionsDetailRef = this.$refs.connectionsDetail as ConnectionsDetailRef | undefined
+        if (connectionsDetailRef !== undefined) {
+          connectionsDetailRef.forceStopToReconnect()
+        }
+        const existing = this.connectionId ? this.activeConnection?.[this.connectionId]?.client : undefined
+        if (existing && isClientPendingOrReconnecting(existing)) {
+          forceCloseClient(existing)
+          if (this.activeConnection?.[this.connectionId]?.client === existing) {
+            this.changeActiveConnection?.({ id: this.connectionId, client: existing, connected: false })
+          }
+        }
+      }
+    },
+    async loadDetail(id: string): Promise<void> {
+      // Connection ID only needs to be set for non-new connections.
+      if (id !== '0') {
+        this.setCurrentConnectionId(id)
+      }
+      const { connectionService } = useServices()
+      const res = await connectionService.get(id)
+      if (res) {
+        this.currentConnection = res
+      }
+    },
+    async loadData(shouldLoadLatest = false, firstLoad = false, callback?: () => void): Promise<void> {
+      try {
+        if (firstLoad) {
+          this.isLoadingData = true
+        }
+        const { connectionService } = useServices()
+        const tree = await this.refreshConnectionList(firstLoad)
+        const hasConnection = (nodes: ConnectionModelTree[]): boolean =>
+          nodes.some((node) => !node.isCollection || hasConnection(node.children || []))
+        const hasConnections = hasConnection(tree)
+        this.isLoadingData = false
+        if (hasConnections && shouldLoadLatest) {
+          const latestId = await connectionService.getLeatestId()
+          this.$router.push({ path: `/recent_connections/${latestId}` })
+        }
+        if (hasConnections && this.connectionId !== 'create') {
+          this.isEmpty = false
+          await this.loadDetail(this.connectionId)
+        } else {
+          if (this.oper === 'edit') {
+            this.$router.push({ path: '/recent_connections' })
+          }
+          this.isEmpty = true
+        }
+      } catch (error) {
+        const err = error as any
+        this.$log.error(`Failed to load data: ${JSON.stringify(err, null, 2)}`)
+        if (err.code === 'SQLITE_ERROR') {
+          this.setDatabaseFailMessage({ connectDatabaseFailMessage: `Failed to load data: ${error}` })
+        }
+      } finally {
+        callback && callback()
+      }
+    },
+    toCreateConnection() {
+      this.$router.push({ path: '/recent_connections/0?oper=create' })
+    },
+    async quickConnect() {
+      if (this.isQuickConnecting) {
+        return
+      }
+      this.isQuickConnecting = true
+      try {
+        const { connectionService } = useServices()
+        const now = time.getNowDate()
+        const res = await connectionService.create({
+          ...getDefaultRecord(),
+          name: 'broker.emqx.io',
+          parentId: null,
+          createAt: now,
+          updateAt: now,
+        })
+        if (!res?.id) {
+          throw new Error('no connection id returned')
+        }
+        this.changeActiveConnection({ id: res.id, client: { connected: false } })
+        this.$router.push(`/recent_connections/${res.id}`)
+        this.onConnect()
+      } catch (error) {
+        this.$message.error(this.$tc('common.createfailed'))
+        this.$log.error(`Failed to create a connection for the public broker: ${error}`)
+      } finally {
+        this.isQuickConnecting = false
+      }
+    },
+    async onConnect() {
+      this.isEmpty = false
+      await this.loadData()
+      setTimeout(() => {
+        const connectionsDetailRef = this.$refs.connectionsDetail as ConnectionsDetailRef
+        connectionsDetailRef.connect()
+      }, 500)
+    },
+    onDelete(data: ConnectionModel) {
+      const connectionsDetailRef = this.$refs.connectionsDetail as ConnectionsDetailRef
+      connectionsDetailRef.removeConnection(data)
+    },
+    /** The list asked to connect a row: open it, then let its page connect (the client lives there). */
+    async onConnectFromList(id: string) {
+      if (!id) {
+        return
+      }
+      if (this.oper) {
+        // Leaving the form would drop unsaved edits
+        this.$message.warning(this.$tc('connections.menuConnectWhileEditing'))
+        return
+      }
+      if (this.connectionId !== id) {
+        try {
+          await this.$router.push({ path: `/recent_connections/${id}` })
+        } catch (error) {
+          // vue-router rejects a navigation to the route that is already shown
+          if ((error as { name?: string })?.name !== 'NavigationDuplicated') {
+            this.$log.error(`Failed to open connection ${id}: ${(error as Error).toString()}`)
+            return
+          }
+        }
+      }
+      await this.waitForConnectionDetail(id)
+      const connectionsDetailRef = this.$refs.connectionsDetail as ConnectionsDetailRef | undefined
+      if (!connectionsDetailRef || this.connectionId !== id) {
+        return
+      }
+      connectionsDetailRef.connect()
+    },
+    /** Waits until the detail page has loaded the record of `id` (its connect() uses that record). */
+    async waitForConnectionDetail(id: string, timeout = 5000): Promise<boolean> {
+      const startedAt = Date.now()
+      while (Date.now() - startedAt < timeout) {
+        const connectionsDetailRef = this.$refs.connectionsDetail as ConnectionsDetailRef | undefined
+        if (connectionsDetailRef && this.connectionId === id && this.currentConnection.id === id) {
+          return true
+        }
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      }
+      return false
+    },
+    /** The list asked to stop a row: the page disconnects itself, anything else is ended here. */
+    async onStopFromList(id: string) {
+      if (!id) {
+        return
+      }
+      const client = this.activeConnection[id]?.client
+      if (!client) {
+        return
+      }
+      const connectionsDetailRef = this.$refs.connectionsDetail as ConnectionsDetailRef | undefined
+      const pageIsOpen = Boolean(connectionsDetailRef) && this.connectionId === id && this.currentConnection.id === id
+      if (pageIsOpen && client.connected) {
+        // The open page owns this client: its disconnect() keeps the page state and the button in sync
+        connectionsDetailRef!.disconnect()
+        return
+      }
+      if (pageIsOpen) {
+        // A retrying client keeps a timed publish running on the page, which would queue packets on a dead link
+        connectionsDetailRef!.stopTimedSend()
+      }
+      await stopBackgroundClient(client)
+      if (pageIsOpen) {
+        connectionsDetailRef?.resetPendingState?.(client)
+      }
+      // Only when the store entry still holds the client that was stopped
+      if (this.activeConnection[id]?.client === client) {
+        this.changeActiveConnection({ id, client, connected: false })
+      }
+      this.$notify({
+        title: this.$tc('connections.disconnected'),
+        message: '',
+        type: 'success',
+        duration: 1500,
+        offset: 30,
+      })
+      this.$log.info(`Stopped connection ${id} from the connection list`)
+    },
+    refreshConnectionList(firstLoad = false) {
+      const connectionListRef = this.$refs.connectionList as ConnectionsListRef
+      if (firstLoad && connectionListRef.initialLoad) {
+        const initialLoad = connectionListRef.initialLoad
+        connectionListRef.initialLoad = null
+        return initialLoad
+      }
+      return connectionListRef.loadData(firstLoad)
+    },
+  },
+})
 </script>
 
 <style lang="scss">
-@import '~@/assets/scss/connections.scss';
+@import '@/assets/scss/connections.scss';
 </style>

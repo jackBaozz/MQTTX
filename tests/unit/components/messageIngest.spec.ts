@@ -3,10 +3,10 @@ import { EventEmitter } from 'events'
 import { Observable } from 'rxjs'
 import { tearDownMessagePipeline } from '@/utils/connectionMessagePipeline'
 import { serializeProtobufToBuffer } from '@/utils/protobuf'
+import ConnectionsDetail from '@/views/connections/ConnectionsDetail.vue'
 
 if (typeof document.queryCommandSupported !== 'function') (document as any).queryCommandSupported = () => false
-const ConnectionsDetail = require('@/views/connections/ConnectionsDetail.vue').default
-const methods = (ConnectionsDetail as any).options.methods
+const methods = (ConnectionsDetail as any).methods
 
 const contextFor = () => ({
   ...methods,
@@ -42,8 +42,7 @@ const errorContext = () => {
 }
 
 describe('Desktop message ingest', () => {
-  it('skips a schema failure and continues saving later messages', async function () {
-    this.timeout(5000)
+  it('skips a schema failure and continues saving later messages', async () => {
     const saved: MessageModel[][] = []
     const errors: unknown[] = []
     const context: any = {
@@ -78,8 +77,7 @@ describe('Desktop message ingest', () => {
     }
   })
 
-  it('handles non-JSON function output with a Protobuf schema in Plaintext mode and persists both valid messages', async function () {
-    this.timeout(5000)
+  it('handles non-JSON function output with a Protobuf schema in Plaintext mode and persists both valid messages', async () => {
     const proto = 'syntax = "proto3"; message Sensor { string name = 1; int32 value = 2; }'
     const saved: MessageModel[][] = []
     const rendered: MessageModel[] = []
@@ -153,8 +151,7 @@ describe('Desktop message ingest', () => {
     }
   })
 
-  it('keeps per-message info below the threshold, summaries in buffer mode, and restores info on exit', async function () {
-    this.timeout(6000)
+  it('keeps per-message info below the threshold, summaries in buffer mode, and restores info on exit', async () => {
     const info: string[] = []
     const context: any = {
       ...contextFor(),
@@ -220,8 +217,7 @@ describe('Desktop message ingest', () => {
     }
   })
 
-  it('batches rendering sooner in low-graphics mode', async function () {
-    this.timeout(6000)
+  it('batches rendering sooner in low-graphics mode', async () => {
     // 13 messages in one window: below the default threshold of 30, so under
     // normal rendering every one is rendered on its own; in low-graphics mode the
     // threshold drops to 12 and the batched path takes over.
@@ -254,8 +250,7 @@ describe('Desktop message ingest', () => {
     }
   })
 
-  it('skips list rendering while the window is hidden and catches up when shown', async function () {
-    this.timeout(6000)
+  it('skips list rendering while the window is hidden and catches up when shown', async () => {
     const rendered: MessageModel[] = []
     const loads: number[] = []
     const context: any = {
@@ -304,8 +299,7 @@ describe('Desktop message ingest', () => {
     }
   })
 
-  it('skips per-message logging entirely when debug is disabled', async function () {
-    this.timeout(6000)
+  it('skips per-message logging entirely when debug is disabled', async () => {
     const info: string[] = []
     const debug: string[] = []
     const context: any = {

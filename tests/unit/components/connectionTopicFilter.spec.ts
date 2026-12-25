@@ -1,33 +1,31 @@
 import '../mocks/browserStorage'
 import { expect } from 'chai'
-import { shallowMount, createLocalVue } from '@vue/test-utils'
-import Vuex from 'vuex'
-import VueRouter from 'vue-router'
+import { shallowMount } from '@vue/test-utils'
+import { createStore } from 'vuex'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import { Container } from 'typedi'
-import ElementUI from 'element-ui'
+import ElementPlus from '@/utils/element'
+import MessageService from '@/database/services/MessageService'
 import ConnectionsDetail from '@/views/connections/ConnectionsDetail.vue'
 import { MAX_MESSAGES_COUNT } from '@/utils/constant'
 
-const methods = (ConnectionsDetail as any).options.methods
+const methods = (ConnectionsDetail as any).methods
 const record = { id: 'A', name: 'A', mqttVersion: '5.0', subscriptions: [{ topic: 'a/#' }], messages: [] }
 
 describe('Desktop topic filter transitions', () => {
   it('shows the current filter and clearing reloads messages while preserving search', async () => {
-    const localVue = createLocalVue()
-    localVue.use(Vuex)
-    localVue.use(ElementUI)
-    localVue.use(VueRouter)
-    // A real router, because another spec installs VueRouter globally and $route cannot be mocked.
-    const router = new VueRouter({
-      routes: [{ path: '/recent_connections/:id', name: 'ConnectionsDetail', component: { render: (h) => h('div') } }],
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/recent_connections/:id', name: 'ConnectionsDetail', component: { render: () => null } }],
     })
     await router.push('/recent_connections/A')
+    await router.isReady()
     let reloads = 0
     const options = {
-      ...(ConnectionsDetail as any).options,
-      created: [],
-      mounted: [],
-      beforeDestroy: [],
+      ...(ConnectionsDetail as any),
+      created: undefined,
+      mounted: undefined,
+      beforeUnmount: undefined,
       watch: {},
       methods: {
         ...methods,
@@ -36,32 +34,34 @@ describe('Desktop topic filter transitions', () => {
         },
       },
     }
-    const wrapper = shallowMount(options, {
-      localVue,
-      propsData: { record },
-      router,
-      mocks: {
-        $t: (key: string) => key,
-        $tc: (key: string) => key,
+    const store = createStore({
+      getters: {
+        activeConnection: () => ({}),
+        currentTheme: () => 'light',
+        showConnectionList: () => true,
+        showClientInfo: () => ({}),
+        enableCopilot: () => false,
       },
-      store: new Vuex.Store({
-        getters: {
-          activeConnection: () => ({}),
-          currentTheme: () => 'light',
-          showConnectionList: () => true,
-          showClientInfo: () => ({}),
-          enableCopilot: () => false,
+    })
+    const wrapper = shallowMount(options, {
+      props: { record },
+      global: {
+        plugins: [store, router, ElementPlus],
+        renderStubDefaultSlot: true,
+        mocks: {
+          $t: (key: string) => key,
+          $tc: (key: string) => key,
         },
-      }),
+      },
     })
     await wrapper.setData({ activeTopic: 'a/#', searchParams: { topic: 'temp', payload: '' } })
     expect(wrapper.find('.topic-filter-value').text()).to.equal('a/#')
     await wrapper.find('.clear-topic-filter').trigger('click')
     expect((wrapper.vm as any).activeTopic).to.equal('')
     expect((wrapper.vm as any).searchParams.topic).to.equal('temp')
-    expect(wrapper.find('.topic-filter').exists()).to.be.false
+    expect(wrapper.find('.topic-filter').exists()).to.equal(false)
     expect(reloads).to.equal(1)
-    wrapper.destroy()
+    wrapper.unmount()
   })
 
   it('resets the topic filter and invalidates pending messages when connections change', () => {
@@ -97,7 +97,7 @@ describe('Desktop topic filter transitions', () => {
     const originalGet = Container.get
     const pending: Array<(value: any) => void> = []
     ;(Container as any).get = (service: any) =>
-      service.name === 'MessageService' ? { get: () => new Promise((resolve) => pending.push(resolve)) } : {}
+      service === MessageService ? { get: () => new Promise((resolve) => pending.push(resolve)) } : {}
     const vm = {
       ...methods,
       curConnectionId: 'A',
@@ -126,7 +126,7 @@ describe('Desktop topic filter transitions', () => {
     let resolveFirstPage: (value: any) => void = () => {}
     const pendingPages: Array<(value: any) => void> = []
     ;(Container as any).get = (service: any) =>
-      service.name === 'MessageService'
+      service === MessageService
         ? {
             get: () =>
               new Promise((resolve) => {
@@ -171,9 +171,9 @@ describe('Desktop topic filter transitions', () => {
   })
 
   it('positions the filter below the measured search/connection panel height', () => {
-    const computed = (ConnectionsDetail as any).options.computed
+    const computed = (ConnectionsDetail as any).computed
     const vm = { connectionTopbarHeight: 307, showClientInfo: true }
-    expect(computed.bodyTopValue.get.call(vm)).to.equal('307px')
-    expect(computed.msgTopValue.get.call(vm)).to.equal('339px')
+    expect(computed.bodyTopValue.call(vm)).to.equal('307px')
+    expect(computed.msgTopValue.call(vm)).to.equal('339px')
   })
 })

@@ -1,10 +1,11 @@
+<!-- eslint-disable vue/no-mutating-props -->
 <template>
   <div class="connection-info">
     <el-form ref="form" label-position="top" :model="connection" :rules="rules">
       <el-row :gutter="20">
         <el-col :span="8">
           <el-form-item :label="$t('connections.name')" prop="name">
-            <el-input size="mini" v-model="connection.name" :disabled="isClientConnected"></el-input>
+            <el-input size="small" v-model="connection.name" :disabled="isClientConnected"></el-input>
           </el-form-item>
         </el-col>
         <el-col :span="8">
@@ -13,7 +14,7 @@
               class="icon-client-time"
               placement="top"
               :effect="theme !== 'light' ? 'light' : 'dark'"
-              :open-delay="500"
+              :show-after="500"
               :offset="80"
               :content="$t('connections.clientIdWithTimeTip')"
             >
@@ -23,69 +24,72 @@
                 @click="reverseClientIDWithTime"
                 :class="{ 'icon-oper-active': clientIdWithTime }"
               >
-                <i class="el-icon-time"></i>
+                <el-icon class="el-icon-time"><el-icon-time /></el-icon>
               </a>
             </el-tooltip>
-            <el-input size="mini" v-model="connection.clientId" :disabled="isClientConnected">
-              <i
-                slot="suffix"
-                :title="$t('common.refresh')"
-                class="el-icon-refresh"
-                :class="{ 'icon-oper-disable': isClientConnected }"
-                @click="refreshClientId"
-              >
-              </i>
+            <el-input size="small" v-model="connection.clientId" :disabled="isClientConnected">
+              <template #suffix>
+                <el-icon
+                  :title="$t('common.refresh')"
+                  class="el-icon-refresh"
+                  :class="{ 'icon-oper-disable': isClientConnected }"
+                  @click="refreshClientId"
+                >
+                  <el-icon-refresh />
+                </el-icon>
+              </template>
             </el-input>
           </el-form-item>
         </el-col>
         <el-col :span="8">
           <el-form-item :label="$t('connections.username')">
-            <el-input size="mini" v-model="connection.username" :disabled="isClientConnected"></el-input>
+            <el-input size="small" v-model="connection.username" :disabled="isClientConnected"></el-input>
           </el-form-item>
         </el-col>
         <el-col :span="8">
           <el-form-item :label="$t('connections.password')">
             <el-input
-              size="mini"
+              size="small"
               :type="passwordVisible ? 'text' : 'password'"
               v-model="connection.password"
               :disabled="isClientConnected"
             >
-              <i
-                slot="suffix"
-                class="password-eye"
-                :class="{ 'is-visible': passwordVisible }"
-                :title="passwordVisible ? $t('connections.hidePassword') : $t('connections.showPassword')"
-                @click="togglePasswordVisible"
-              >
-                <!-- Closed eye (default) is the open eye with a slash through it. -->
-                <svg v-if="!passwordVisible" class="eye-icon" viewBox="0 0 16 16" aria-hidden="true">
-                  <path
-                    d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8s-2.5 4.5-6.5 4.5S1.5 8 1.5 8z"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.3"
-                  />
-                  <circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.3" />
-                  <path d="M2.5 13.5l11-11" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
-                </svg>
-                <svg v-else class="eye-icon" viewBox="0 0 16 16" aria-hidden="true">
-                  <path
-                    d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8s-2.5 4.5-6.5 4.5S1.5 8 1.5 8z"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.3"
-                  />
-                  <circle cx="8" cy="8" r="2" fill="currentColor" />
-                </svg>
-              </i>
+              <template #suffix>
+                <i
+                  class="password-eye"
+                  :class="{ 'is-visible': passwordVisible }"
+                  :title="passwordVisible ? $t('connections.hidePassword') : $t('connections.showPassword')"
+                  @click="togglePasswordVisible"
+                >
+                  <!-- Closed eye (default) is the open eye with a slash through it. -->
+                  <svg v-if="!passwordVisible" class="eye-icon" viewBox="0 0 16 16" aria-hidden="true">
+                    <path
+                      d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8s-2.5 4.5-6.5 4.5S1.5 8 1.5 8z"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.3"
+                    />
+                    <circle cx="8" cy="8" r="2" fill="none" stroke="currentColor" stroke-width="1.3" />
+                    <path d="M2.5 13.5l11-11" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
+                  </svg>
+                  <svg v-else class="eye-icon" viewBox="0 0 16 16" aria-hidden="true">
+                    <path
+                      d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8s-2.5 4.5-6.5 4.5S1.5 8 1.5 8z"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.3"
+                    />
+                    <circle cx="8" cy="8" r="2" fill="currentColor" />
+                  </svg>
+                </i>
+              </template>
             </el-input>
           </el-form-item>
         </el-col>
         <el-col :span="8">
           <el-form-item label="Keep Alive">
             <el-input-number
-              size="mini"
+              size="small"
               type="number"
               :min="0"
               v-model="connection.keepalive"
@@ -110,9 +114,9 @@
           <el-button
             v-if="!isClientConnected"
             class="btn connect"
-            icon="el-icon-caret-right"
+            icon="CaretRight"
             type="primary"
-            size="mini"
+            size="small"
             :loading="btnLoading"
             @click="connect"
           >
@@ -121,9 +125,9 @@
           <el-button
             v-else
             class="btn disconnect"
-            icon="el-icon-switch-button"
+            icon="SwitchButton"
             type="danger"
-            size="mini"
+            size="small"
             :loading="btnLoading"
             @click="disconnect"
           >
@@ -132,9 +136,9 @@
           <el-button
             v-if="!isClientConnected && btnLoading"
             class="disconnect cancel btn"
-            icon="el-icon-close"
+            icon="Close"
             type="danger"
-            size="mini"
+            size="small"
             @click="cancel"
           >
             {{ $t('common.cancel') }}
@@ -146,133 +150,158 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
+import { defineComponent, PropType } from 'vue'
+import { mapGetters } from 'vuex'
 import { getClientId } from '@/utils/idGenerator'
-import { Getter } from 'vuex-class'
 import { formatBytes } from '@/utils/formatter'
 import useServices from '@/database/useServices'
 
-@Component
-export default class ConnectionInfo extends Vue {
-  @Prop({ required: true }) public connection!: ConnectionModel
-  @Prop({ required: true }) public btnLoading!: boolean
-  @Prop({ required: true }) public clientConnected!: boolean
-  @Prop({ required: true }) public titleName!: string
-
-  @Prop() public batchNegotiation?: string
-  @Prop() public maximumPacketSize?: number
-
-  @Getter('currentTheme') private theme!: Theme
-
-  private oldName = ''
-  // Off by default: the password is masked until the user asks to see it.
-  private passwordVisible = false
-
-  @Watch('titleName', { immediate: true })
-  private handleNameChange(titleName: string) {
-    this.oldName = titleName
-    // The info panel is reused across connections: never carry a revealed
-    // password over to the next connection the user switches to.
-    this.passwordVisible = false
-  }
-
-  private togglePasswordVisible() {
-    // Suffix icons do not inherit the input's `disabled`, so gate it here.
-    if (this.isClientConnected) return
-    this.passwordVisible = !this.passwordVisible
-  }
-
-  // Return the status of client connection
-  get isClientConnected() {
-    return this.clientConnected
-  }
-
-  get maximumPacketSizeLabel(): string {
-    if (this.maximumPacketSize === undefined) return String(this.$t('connections.batchNotDeclared'))
-    return formatBytes(this.maximumPacketSize)
-  }
-
-  get rules() {
+export default defineComponent({
+  name: 'ConnectionInfo',
+  props: {
+    connection: {
+      type: Object as PropType<ConnectionModel>,
+      required: true,
+    },
+    btnLoading: {
+      type: Boolean,
+      required: true,
+    },
+    clientConnected: {
+      type: Boolean,
+      required: true,
+    },
+    titleName: {
+      type: String,
+      required: true,
+    },
+    batchNegotiation: {
+      type: String,
+      default: undefined,
+    },
+    maximumPacketSize: {
+      type: Number,
+      default: undefined,
+    },
+  },
+  emits: ['handleConnect', 'handleDisconnect', 'handleCancel'],
+  data() {
     return {
-      name: [
-        { required: true, message: this.$t('common.inputRequired') },
-        { validator: this.validateName, trigger: 'blur' },
-      ],
+      oldName: '',
+      // Off by default: the password is masked until the user asks to see it.
+      passwordVisible: false,
     }
-  }
-
-  get vueForm(): VueForm {
-    return this.$refs.form as VueForm
-  }
-
-  get clientIdWithTime(): boolean {
-    if (this.connection.clientIdWithTime === undefined) {
-      this.connection.clientIdWithTime = false
-    }
-    return this.connection.clientIdWithTime
-  }
-
-  // Reverse the status of clientIdWithTime.
-  private reverseClientIDWithTime() {
-    // when the client connected, we should disable this icon event
-    if (this.isClientConnected) {
-      return
-    }
-    if (this.connection.clientIdWithTime === undefined) {
-      this.connection.clientIdWithTime = false
-    }
-    this.connection.clientIdWithTime = !this.connection.clientIdWithTime
-  }
-
-  private async validateName(rule: FormRule, name: string, callBack: NameCallBack) {
-    const { connectionService } = useServices()
-    if (name === this.oldName) {
-      return
-    }
-    // One indexed existence query instead of pulling every connection row.
-    const duplicate = await connectionService.existsName(name)
-    if (duplicate) {
-      callBack(this.$tc('connections.duplicateName'))
-    }
-  }
-
-  private async connect(): Promise<void> {
-    this.vueForm.validate(async (valid: boolean) => {
-      if (!valid) {
-        return false
+  },
+  computed: {
+    ...mapGetters({
+      theme: 'currentTheme',
+    }),
+    // Return the status of client connection
+    isClientConnected(): boolean {
+      return this.clientConnected
+    },
+    maximumPacketSizeLabel(): string {
+      if (this.maximumPacketSize === undefined) return String(this.$t('connections.batchNotDeclared'))
+      return formatBytes(this.maximumPacketSize)
+    },
+    rules(): Record<string, any> {
+      return {
+        name: [
+          { required: true, message: this.$t('common.inputRequired') },
+          { validator: this.validateName, trigger: 'blur' },
+        ],
       }
+    },
+    vueForm(): VueForm {
+      return this.$refs.form as VueForm
+    },
+    clientIdWithTime(): boolean {
+      return Boolean(this.connection.clientIdWithTime)
+    },
+  },
+  watch: {
+    titleName: {
+      immediate: true,
+      handler(titleName: string) {
+        this.handleNameChange(titleName)
+      },
+    },
+  },
+  methods: {
+    handleNameChange(titleName: string) {
+      this.oldName = titleName
+      // The info panel is reused across connections: never carry a revealed
+      // password over to the next connection the user switches to.
+      this.passwordVisible = false
+    },
+    togglePasswordVisible() {
+      // Suffix icons do not inherit the input's `disabled`, so gate it here.
+      if (this.isClientConnected) return
+      this.passwordVisible = !this.passwordVisible
+    },
+    // Reverse the status of clientIdWithTime.
+    reverseClientIDWithTime() {
+      // when the client connected, we should disable this icon event
+      if (this.isClientConnected) {
+        return
+      }
+      if (this.connection.clientIdWithTime === undefined) {
+        // eslint-disable-next-line vue/no-mutating-props
+        this.connection.clientIdWithTime = false
+      }
+      // eslint-disable-next-line vue/no-mutating-props
+      this.connection.clientIdWithTime = !this.connection.clientIdWithTime
+    },
+    async validateName(_rule: FormRule, name: string, callBack: (error?: Error) => void) {
       const { connectionService } = useServices()
-      if (this.connection.id) {
-        const res = await connectionService.update(this.connection.id, this.connection)
-        if (res) {
-          this.$emit('handleConnect', this.connection)
-        } else {
-          const msgError = this.$tc('common.editfailed')
-          this.$message.error(msgError)
-          this.$log.error(msgError)
-        }
+      if (name === this.oldName) {
+        callBack()
+        return
       }
-    })
-  }
-
-  private disconnect() {
-    // Disconnecting is not gated on the form; validating here used to run the
-    // name rule (a full connection-table query) on every disconnect click.
-    this.$emit('handleDisconnect', this.connection)
-  }
-
-  private cancel() {
-    this.$emit('handleCancel', this.connection)
-  }
-
-  private refreshClientId() {
-    // when the client connected, we should disable this icon event
-    if (this.isClientConnected) {
-      return
-    }
-    this.connection.clientId = getClientId()
-  }
-}
+      // One indexed existence query instead of pulling every connection row.
+      const duplicate = await connectionService.existsName(name)
+      if (duplicate) {
+        callBack(new Error(this.$tc('connections.duplicateName')))
+        return
+      }
+      callBack()
+    },
+    async connect(): Promise<void> {
+      this.vueForm.validate(async (valid: boolean) => {
+        if (!valid) {
+          return false
+        }
+        const { connectionService } = useServices()
+        if (this.connection.id) {
+          const res = await connectionService.update(this.connection.id, this.connection)
+          if (res) {
+            this.$emit('handleConnect', this.connection)
+          } else {
+            const msgError = this.$tc('common.editfailed')
+            this.$message.error(msgError)
+            this.$log.error(msgError)
+          }
+        }
+      })
+    },
+    disconnect() {
+      // Disconnecting is not gated on the form; validating here used to run the
+      // name rule (a full connection-table query) on every disconnect click.
+      this.$emit('handleDisconnect', this.connection)
+    },
+    cancel() {
+      this.$emit('handleCancel', this.connection)
+    },
+    refreshClientId() {
+      // when the client connected, we should disable this icon event
+      if (this.isClientConnected) {
+        return
+      }
+      // eslint-disable-next-line vue/no-mutating-props
+      this.connection.clientId = getClientId()
+    },
+  },
+})
 </script>
 
 <style lang="scss">
@@ -367,6 +396,7 @@ export default class ConnectionInfo extends Vue {
     .el-button.cancel {
       margin-right: 10px;
     }
+    .el-form-item.is-success .el-input__wrapper,
     .el-form-item.is-success .el-input__inner,
     .el-form-item.is-success .el-input__inner:focus,
     .el-form-item.is-success .el-textarea__inner,

@@ -5,10 +5,10 @@ import { getBatchNegotiationStatus } from '@/utils/batchPayload'
 import { tearDownMessagePipeline } from '@/utils/connectionMessagePipeline'
 import store from '@/store'
 import time from '@/utils/time'
+import ConnectionsDetail from '@/views/connections/ConnectionsDetail.vue'
 
 if (typeof document.queryCommandSupported !== 'function') (document as any).queryCommandSupported = () => false
-const ConnectionsDetail = require('@/views/connections/ConnectionsDetail.vue').default
-const methods = (ConnectionsDetail as any).options.methods
+const methods = (ConnectionsDetail as any).methods
 const packet = (items = [Buffer.from('first'), Buffer.from('second')]) => ({
   topic: 'demo',
   payload: encodeBatchPayload(items),
@@ -55,13 +55,13 @@ const publishContext = (overrides: Record<string, any> = {}): any => ({
 describe('Desktop batch message pipeline', () => {
   let stackTraceLimit: number
 
-  before(() => {
+  beforeAll(() => {
     stackTraceLimit = Error.stackTraceLimit
     // Formatting stacks through the test bundle's source map takes ~600 ms.
     Error.stackTraceLimit = 0
   })
 
-  after(() => {
+  afterAll(() => {
     Error.stackTraceLimit = stackTraceLimit
   })
 

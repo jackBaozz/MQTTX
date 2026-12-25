@@ -6,8 +6,8 @@ import ConnectionsDetail from '@/views/connections/ConnectionsDetail.vue'
 import Connections from '@/views/connections/index.vue'
 import { getDefaultRecord } from '@/utils/mqttUtils'
 
-const detailOptions = (ConnectionsDetail as any).options
-const connectionsOptions = (Connections as any).options
+const detailOptions = ConnectionsDetail as any
+const connectionsOptions = Connections as any
 
 function createMemoryClient(): MqttClient {
   return new MqttClient(
