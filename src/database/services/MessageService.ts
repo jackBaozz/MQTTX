@@ -480,8 +480,14 @@ export default class MessageService {
     connectionId: string,
     batchSize = 1000,
   ): AsyncGenerator<MessageModel[], void, unknown> {
+    // Only export rows present when the export started: a late ACK can insert a
+    // publish whose createAt sorts before an already exported page.
+    const { lastRow } = await this.messageRepository
+      .createQueryBuilder('msg')
+      .select('MAX(msg.rowid)', 'lastRow')
+      .getRawOne()
     // Row-value cursor pagination: OFFSET-based paging rescanned the whole
-    // table for every batch (O(N²) on large exports).
+    // table for every batch (O(N^2) on large exports).
     let lastCreateAt: string | null = null
     let lastId: string | null = null
 
@@ -489,6 +495,7 @@ export default class MessageService {
       const query = this.messageRepository
         .createQueryBuilder('msg')
         .where('msg.connectionId = :connectionId', { connectionId })
+        .andWhere('msg.rowid <= :lastRow', { lastRow })
       if (lastCreateAt !== null && lastId !== null) {
         query.andWhere('(msg.createAt, msg.id) > (:lastCreateAt, :lastId)', { lastCreateAt, lastId })
       }

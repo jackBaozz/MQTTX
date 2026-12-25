@@ -387,6 +387,7 @@ import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
 import { Getter, Action } from 'vuex-class'
 import { ipcRenderer } from 'electron'
 import { MqttClient, IConnackPacket, IPublishPacket, IClientPublishOptions, IDisconnectPacket, Packet } from 'mqtt'
+import once from 'lodash/once'
 import pick from 'lodash/pick'
 import throttle from 'lodash/throttle'
 import { Subject, Subscription, fromEvent, merge, timer } from 'rxjs'
@@ -448,7 +449,7 @@ import MsgTip from '@/components/MsgTip.vue'
 import sandbox from '@/utils/sandbox'
 import { hasMessagePayloadID, hasMessageHeaderID, compareMessageOrder } from '@/utils/historyRecordUtils'
 import useServices from '@/database/useServices'
-import { getMessageId, getSubscriptionId } from '@/utils/idGenerator'
+import { getOrderedMessageId, getSubscriptionId } from '@/utils/idGenerator'
 import getContextmenuPosition from '@/utils/getContextmenuPosition'
 import { deserializeBufferToProtobuf, printObjectAsString, serializeProtobufToBuffer } from '@/utils/protobuf'
 import { LeftValues, BodyTopValues, MsgTopValues, DetailLeftValues } from '@/utils/styles'
@@ -1782,7 +1783,7 @@ export default class ConnectionsDetail extends Vue {
       const summary = this.batchStorageMode === 'summary' && !batch.error
       const stored = items ? storeBatchItems(items, summary ? 'summary' : 'full', this.receivedMsgType) : undefined
       const receivedMessage: MessageModel = {
-        id: getMessageId(),
+        id: getOrderedMessageId(),
         out: false,
         createAt: time.getNowDate(),
         topic,
@@ -1860,7 +1861,7 @@ export default class ConnectionsDetail extends Vue {
       }
     }
     const receivedMessage: MessageModel = {
-      id: getMessageId(),
+      id: getOrderedMessageId(),
       out: false,
       createAt: time.getNowDate(),
       topic,
@@ -2257,7 +2258,6 @@ export default class ConnectionsDetail extends Vue {
         input = inspectBatchLines(message.payload, type)
         inspectedPayload = message.payload
       }
-      message.id = getMessageId()
       this.publishMessage({ ...message }, type, undefined, undefined, input)
     }, time * 1000)
   }
@@ -2360,28 +2360,27 @@ export default class ConnectionsDetail extends Vue {
       }
     }
 
-    this.client.publish!(
-      wireTopic,
-      finalPayload,
-      { qos, retain, properties: props as IClientPublishOptions['properties'] },
-      async (error: Error) => {
-        if (error) {
-          this.handleErrorOnPublish(error, Boolean(message.batch))
-          onResult?.(error)
-          return
-        }
-        /*
-         * Store the message in the database and update the UI. We store the convertedPayload instead of the finalPayload for these reasons:
-         * 1. The finalPayload might be a Buffer, which isn't suitable for storage.
-         * 2. To retain a human-readable payload that reflects the original or the user-script processed data.
-         */
-        await this.handleSuccessfulPublish(
-          message.batch ? { ...message, properties: props } : message,
-          convertedPayload,
-        )
-        onResult?.()
-      },
-    )
+    const options = { qos, retain, properties: props as IClientPublishOptions['properties'] }
+    // Stamp the id and timestamp when the broker acknowledges, not when Send was
+    // pressed: a slow ACK must not sort this row after the echo of the same message.
+    const outgoing = { ...message, id: getOrderedMessageId(), createAt: time.getNowDate() }
+    if (message.batch) outgoing.properties = props
+    const onPublish = async (error?: Error) => {
+      if (error) {
+        this.handleErrorOnPublish(error, Boolean(message.batch))
+        onResult?.(error)
+        return
+      }
+      /*
+       * Store the message in the database and update the UI. We store the convertedPayload instead of the finalPayload for these reasons:
+       * 1. The finalPayload might be a Buffer, which isn't suitable for storage.
+       * 2. To retain a human-readable payload that reflects the original or the user-script processed data.
+       */
+      await this.handleSuccessfulPublish(outgoing, convertedPayload)
+      onResult?.()
+    }
+    // MQTT.js can invoke the callback again when removing a rejected packet from its store.
+    this.client.publish!(wireTopic, finalPayload, options, once(onPublish))
 
     afterSendCallback?.()
     return true
@@ -2425,7 +2424,7 @@ export default class ConnectionsDetail extends Vue {
     const publishMessage: MessageModel = {
       id,
       out: true,
-      createAt: time.getNowDate(),
+      createAt: message.createAt,
       topic,
       payload: publishedPayload.toString(),
       qos,
