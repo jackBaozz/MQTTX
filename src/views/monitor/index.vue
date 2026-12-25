@@ -14,35 +14,41 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Watch } from 'vue-property-decorator'
+import { defineComponent } from 'vue'
 
 enum MonitorTab {
   Dashboard = 'MonitorDashboard',
   Producer = 'MonitorProducer',
 }
 
-@Component
-export default class Monitor extends Vue {
-  private activeTab = MonitorTab.Dashboard
-
-  @Watch('$route.name')
-  private setDefaultTab() {
-    const name = this.$route.name as MonitorTab
-    if (name === MonitorTab.Dashboard || name === MonitorTab.Producer) {
-      this.activeTab = name
+export default defineComponent({
+  name: 'Monitor',
+  data() {
+    return {
+      activeTab: MonitorTab.Dashboard as MonitorTab,
     }
-  }
-
+  },
+  watch: {
+    '$route.name': 'setDefaultTab',
+  },
   created() {
     this.setDefaultTab()
-  }
-
-  private handleTabClick(tab: { name: MonitorTab }) {
-    if (this.$route.name !== tab.name) {
-      this.$router.push({ name: tab.name }).catch(() => {})
-    }
-  }
-}
+  },
+  methods: {
+    setDefaultTab() {
+      const name = this.$route.name as MonitorTab
+      if (name === MonitorTab.Dashboard || name === MonitorTab.Producer) {
+        this.activeTab = name
+      }
+    },
+    handleTabClick(tab: { paneName?: string | number; props?: { name?: string | number }; name?: string }) {
+      const name = (tab.paneName ?? tab.props?.name ?? tab.name) as MonitorTab
+      if (name && this.$route.name !== name) {
+        this.$router.push({ name }).catch(() => {})
+      }
+    },
+  },
+})
 </script>
 
 <style lang="scss">

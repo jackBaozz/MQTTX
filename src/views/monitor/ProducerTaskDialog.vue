@@ -1,11 +1,11 @@
 <template>
   <my-dialog
     :title="task ? $t('monitor.editTask') : $t('monitor.newTask')"
-    :visible.sync="showDialog"
+    v-model:visible="showDialog"
     width="620px"
     :confirmLoading="saving"
     :btnDisabled="confirmDisabled"
-    custom-class="monitor-dialog"
+    class="monitor-dialog"
     append-to-body
     @confirm="handleSave"
     @close="handleClose"
@@ -36,20 +36,24 @@
           <div class="topic-preview-row">
             <span class="topic-preview-tag">{{ $t('monitor.logKindMetrics') }}</span>
             <span class="topic-preview-value" :title="previewMetricTopic">{{ previewMetricTopic }}</span>
-            <i
+            <el-icon
               class="el-icon-document-copy topic-copy-icon"
               :title="$t('monitor.clickToCopy')"
               @click="handleCopyText(previewMetricTopic)"
-            ></i>
+            >
+              <el-icon-document-copy />
+            </el-icon>
           </div>
           <div class="topic-preview-row">
             <span class="topic-preview-tag">{{ $t('monitor.logKindStatus') }}</span>
             <span class="topic-preview-value" :title="previewStatusTopic">{{ previewStatusTopic }}</span>
-            <i
+            <el-icon
               class="el-icon-document-copy topic-copy-icon"
               :title="$t('monitor.clickToCopy')"
               @click="handleCopyText(previewStatusTopic)"
-            ></i>
+            >
+              <el-icon-document-copy />
+            </el-icon>
           </div>
         </div>
       </el-form-item>
@@ -95,11 +99,11 @@
       <el-radio-group
         v-if="testPreviewWireJson && form.encryptionEnabled"
         v-model="previewTab"
-        size="mini"
+        size="small"
         class="preview-tab-group"
       >
-        <el-radio-button label="encrypted">{{ $t('monitor.previewEncryptedTab') }}</el-radio-button>
-        <el-radio-button label="plaintext">{{ $t('monitor.previewPlaintextTab') }}</el-radio-button>
+        <el-radio-button value="encrypted">{{ $t('monitor.previewEncryptedTab') }}</el-radio-button>
+        <el-radio-button value="plaintext">{{ $t('monitor.previewPlaintextTab') }}</el-radio-button>
       </el-radio-group>
     </div>
     <pre v-if="activePreviewJson" class="payload-preview">{{ activePreviewJson }}</pre>
@@ -107,7 +111,7 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
+import { defineComponent, type PropType } from 'vue'
 import os from 'os'
 import { clipboard, ipcRenderer } from 'electron'
 import { v4 as uuidv4 } from 'uuid'
@@ -124,227 +128,240 @@ import {
 } from '@/utils/monitorProtocol'
 import MonitorConnectionSelect from './MonitorConnectionSelect.vue'
 
-@Component({
+function createDefaultTaskForm(
+  translate: (key: string, values?: Record<string, unknown>) => string,
+): ProducerTaskConfig {
+  const defaultNodeId = sanitizeNodeId(os.hostname()) || 'local-node'
+  return {
+    id: uuidv4(),
+    name: translate('monitor.defaultTaskName', { host: defaultNodeId }),
+    source: 'local',
+    connectionId: '',
+    topicPrefix: DEFAULT_MONITOR_TOPIC_PREFIX,
+    nodeId: defaultNodeId,
+    intervalSec: DEFAULT_INTERVAL_SEC,
+    encryptionEnabled: false,
+    encryptionKey: '',
+    metrics: { cpu: true, memory: true, disks: true, network: true },
+  }
+}
+
+export default defineComponent({
+  name: 'ProducerTaskDialog',
   components: {
     MyDialog,
     MonitorConnectionSelect,
   },
-})
-export default class ProducerTaskDialog extends Vue {
-  @Prop({ default: false }) public visible!: boolean
-  @Prop({ default: null }) public task!: ProducerTaskConfig | null
-  @Prop({ default: 'stopped' }) public taskStatus!: MonitorRunStatus
-
-  private showDialog = this.visible
-  private form: ProducerTaskConfig = this.createDefaultForm()
-  private saving = false
-  private testing = false
-  private testStatus = ''
-  private testError = false
-  private testPreviewPlainJson = ''
-  private testPreviewWireJson = ''
-  private previewTab: 'plaintext' | 'encrypted' = 'plaintext'
-  private connectionVerified = false
-
-  private createDefaultForm(): ProducerTaskConfig {
-    const defaultNodeId = sanitizeNodeId(os.hostname()) || 'local-node'
+  props: {
+    visible: {
+      type: Boolean,
+      default: false,
+    },
+    task: {
+      type: Object as PropType<ProducerTaskConfig | null>,
+      default: null,
+    },
+    taskStatus: {
+      type: String as PropType<MonitorRunStatus>,
+      default: 'stopped',
+    },
+  },
+  emits: ['update:visible', 'saved'],
+  data() {
     return {
-      id: uuidv4(),
-      name: this.$t('monitor.defaultTaskName', { host: defaultNodeId }) as string,
-      source: 'local',
-      connectionId: '',
-      topicPrefix: DEFAULT_MONITOR_TOPIC_PREFIX,
-      nodeId: defaultNodeId,
-      intervalSec: DEFAULT_INTERVAL_SEC,
-      encryptionEnabled: false,
-      encryptionKey: '',
-      metrics: { cpu: true, memory: true, disks: true, network: true },
+      showDialog: this.visible,
+      form: createDefaultTaskForm((key, values) => String(this.$t(key, values || {}))),
+      saving: false,
+      testing: false,
+      testStatus: '',
+      testError: false,
+      testPreviewPlainJson: '',
+      testPreviewWireJson: '',
+      previewTab: 'plaintext' as 'plaintext' | 'encrypted',
+      connectionVerified: false,
     }
-  }
-
-  private get trustedConnectionId(): string {
-    return this.task && this.taskStatus === 'running' ? this.task.connectionId : ''
-  }
-
-  private get normalizedPreviewPrefix(): string {
-    const trimmed = (this.form.topicPrefix || '').trim()
-    const normalized = trimmed.replace(/^\/+|\/+$/g, '').replace(/\/{2,}/g, '/')
-    return normalized || DEFAULT_MONITOR_TOPIC_PREFIX
-  }
-
-  private get previewNodeSegment(): string {
-    return (this.form.nodeId || '').trim() || '<nodeId>'
-  }
-
-  private get previewMetricTopic(): string {
-    return `${this.normalizedPreviewPrefix}/${this.previewNodeSegment}/metrics`
-  }
-
-  private get previewStatusTopic(): string {
-    return `${this.normalizedPreviewPrefix}/${this.previewNodeSegment}/status`
-  }
-
-  private get encryptionKeyError(): string {
-    if (!this.form.encryptionEnabled) return ''
-    return validateMonitorPassphrase(this.form.encryptionKey) ? (this.$t('monitor.encryptionKeyInvalid') as string) : ''
-  }
-
-  private get confirmDisabled(): boolean {
-    return Boolean(this.encryptionKeyError)
-  }
-
-  private get activePreviewJson(): string {
-    if (this.form.encryptionEnabled && this.previewTab === 'encrypted' && this.testPreviewWireJson) {
-      return this.testPreviewWireJson
-    }
-    return this.testPreviewPlainJson
-  }
-
-  private handleGenerateKey() {
-    this.form.encryptionKey = generateRandomMonitorKey()
-  }
-
-  private async handleCopyText(text: string) {
-    if (!text) return
-    try {
-      clipboard.writeText(text)
-      this.$message.success(this.$t('common.copySuccess') as string)
-    } catch {
+  },
+  computed: {
+    trustedConnectionId(): string {
+      return this.task && this.taskStatus === 'running' ? this.task.connectionId : ''
+    },
+    normalizedPreviewPrefix(): string {
+      const trimmed = (this.form.topicPrefix || '').trim()
+      const normalized = trimmed.replace(/^\/+|\/+$/g, '').replace(/\/{2,}/g, '/')
+      return normalized || DEFAULT_MONITOR_TOPIC_PREFIX
+    },
+    previewNodeSegment(): string {
+      return (this.form.nodeId || '').trim() || '<nodeId>'
+    },
+    previewMetricTopic(): string {
+      return `${this.normalizedPreviewPrefix}/${this.previewNodeSegment}/metrics`
+    },
+    previewStatusTopic(): string {
+      return `${this.normalizedPreviewPrefix}/${this.previewNodeSegment}/status`
+    },
+    encryptionKeyError(): string {
+      if (!this.form.encryptionEnabled) return ''
+      return validateMonitorPassphrase(this.form.encryptionKey)
+        ? (this.$t('monitor.encryptionKeyInvalid') as string)
+        : ''
+    },
+    confirmDisabled(): boolean {
+      return Boolean(this.encryptionKeyError)
+    },
+    activePreviewJson(): string {
+      if (this.form.encryptionEnabled && this.previewTab === 'encrypted' && this.testPreviewWireJson) {
+        return this.testPreviewWireJson
+      }
+      return this.testPreviewPlainJson
+    },
+  },
+  watch: {
+    visible(val: boolean) {
+      this.onVisibleChanged(val)
+    },
+  },
+  methods: {
+    createDefaultForm(): ProducerTaskConfig {
+      return createDefaultTaskForm((key, values) => String(this.$t(key, values || {})))
+    },
+    handleGenerateKey() {
+      this.form.encryptionKey = generateRandomMonitorKey()
+    },
+    async handleCopyText(text: string) {
+      if (!text) return
       try {
-        await navigator.clipboard.writeText(text)
+        clipboard.writeText(text)
         this.$message.success(this.$t('common.copySuccess') as string)
       } catch {
-        this.$message.error(this.$t('common.copyFailed') as string)
+        try {
+          await navigator.clipboard.writeText(text)
+          this.$message.success(this.$t('common.copySuccess') as string)
+        } catch {
+          this.$message.error(this.$t('common.copyFailed') as string)
+        }
       }
-    }
-  }
-
-  private async handleCopyKey() {
-    await this.handleCopyText(this.form.encryptionKey || '')
-  }
-
-  private onConnectionVerifiedChange(verified: boolean) {
-    this.connectionVerified = verified
-  }
-
-  @Watch('visible')
-  private onVisibleChanged(val: boolean) {
-    this.showDialog = val
-    if (val) {
+    },
+    async handleCopyKey() {
+      await this.handleCopyText(this.form.encryptionKey || '')
+    },
+    onConnectionVerifiedChange(verified: boolean) {
+      this.connectionVerified = verified
+    },
+    onVisibleChanged(val: boolean) {
+      this.showDialog = val
+      if (val) {
+        this.testStatus = ''
+        this.testError = false
+        this.testPreviewPlainJson = ''
+        this.testPreviewWireJson = ''
+        this.previewTab = 'plaintext'
+        this.connectionVerified = false
+        if (this.task) {
+          this.form = {
+            ...this.task,
+            source: 'local',
+            encryptionEnabled: this.task.encryptionEnabled === true,
+            encryptionKey: this.task.encryptionKey ?? '',
+            metrics: { cpu: true, memory: true, disks: true, network: true },
+          }
+        } else {
+          this.form = this.createDefaultForm()
+        }
+        this.$nextTick(() => {
+          const sel = this.$refs.connSelect as { refresh?: () => Promise<void> } | undefined
+          if (sel && sel.refresh) {
+            sel.refresh()
+          }
+        })
+      }
+    },
+    async handleTestCollect() {
+      if (this.form.encryptionEnabled && validateMonitorPassphrase(this.form.encryptionKey)) {
+        this.$message.warning(this.$t('monitor.encryptionKeyInvalid') as string)
+        return
+      }
+      this.testing = true
       this.testStatus = ''
       this.testError = false
       this.testPreviewPlainJson = ''
       this.testPreviewWireJson = ''
-      this.previewTab = 'plaintext'
-      this.connectionVerified = false
-      if (this.task) {
-        this.form = {
-          ...this.task,
-          source: 'local',
-          encryptionEnabled: this.task.encryptionEnabled === true,
-          encryptionKey: this.task.encryptionKey ?? '',
-          metrics: { cpu: true, memory: true, disks: true, network: true },
+      try {
+        const nodeId = sanitizeNodeId(this.form.nodeId) || 'test-node'
+        const result: { payload: unknown; wirePayload: string; durationMs: number } = await ipcRenderer.invoke(
+          'monitor:testCollector',
+          {
+            source: 'local',
+            nodeId,
+            intervalSec: this.form.intervalSec,
+            encryptionEnabled: this.form.encryptionEnabled,
+            encryptionKey: this.form.encryptionKey,
+          },
+        )
+        this.testStatus = this.$t('monitor.testCollectOk', { ms: result.durationMs }) as string
+        this.testPreviewPlainJson = JSON.stringify(result.payload, null, 2)
+        if (this.form.encryptionEnabled && result.wirePayload) {
+          try {
+            this.testPreviewWireJson = JSON.stringify(JSON.parse(result.wirePayload), null, 2)
+          } catch {
+            this.testPreviewWireJson = result.wirePayload
+          }
+          this.previewTab = 'encrypted'
+        } else {
+          this.testPreviewWireJson = ''
+          this.previewTab = 'plaintext'
         }
-      } else {
-        this.form = this.createDefaultForm()
+      } catch (err) {
+        this.testError = true
+        this.testStatus = err instanceof Error ? err.message : String(err)
+      } finally {
+        this.testing = false
       }
-      this.$nextTick(() => {
-        const sel = this.$refs.connSelect as { refresh?: () => Promise<void> } | undefined
-        if (sel && sel.refresh) {
-          sel.refresh()
-        }
-      })
-    }
-  }
-
-  private async handleTestCollect() {
-    if (this.form.encryptionEnabled && validateMonitorPassphrase(this.form.encryptionKey)) {
-      this.$message.warning(this.$t('monitor.encryptionKeyInvalid') as string)
-      return
-    }
-    this.testing = true
-    this.testStatus = ''
-    this.testError = false
-    this.testPreviewPlainJson = ''
-    this.testPreviewWireJson = ''
-    try {
-      const nodeId = sanitizeNodeId(this.form.nodeId) || 'test-node'
-      const result: { payload: unknown; wirePayload: string; durationMs: number } = await ipcRenderer.invoke(
-        'monitor:testCollector',
-        {
-          source: 'local',
-          nodeId,
-          intervalSec: this.form.intervalSec,
-          encryptionEnabled: this.form.encryptionEnabled,
-          encryptionKey: this.form.encryptionKey,
-        },
-      )
-      this.testStatus = this.$t('monitor.testCollectOk', { ms: result.durationMs }) as string
-      this.testPreviewPlainJson = JSON.stringify(result.payload, null, 2)
-      if (this.form.encryptionEnabled && result.wirePayload) {
-        try {
-          this.testPreviewWireJson = JSON.stringify(JSON.parse(result.wirePayload), null, 2)
-        } catch {
-          this.testPreviewWireJson = result.wirePayload
-        }
-        this.previewTab = 'encrypted'
-      } else {
-        this.testPreviewWireJson = ''
-        this.previewTab = 'plaintext'
+    },
+    async handleSave() {
+      if (!this.form.connectionId) {
+        this.$message.warning(this.$t('monitor.selectConnectionFirst') as string)
+        return
       }
-    } catch (err) {
-      this.testError = true
-      this.testStatus = err instanceof Error ? err.message : String(err)
-    } finally {
-      this.testing = false
-    }
-  }
+      if (!this.connectionVerified) {
+        this.$message.warning(this.$t('monitor.verifyConnectionRequired') as string)
+        return
+      }
+      if (!isValidNodeId(this.form.nodeId)) {
+        this.$message.warning(this.$t('monitor.invalidNodeId') as string)
+        return
+      }
+      try {
+        this.form.topicPrefix = normalizeTopicPrefix(this.form.topicPrefix)
+      } catch (err) {
+        this.$message.warning(err instanceof Error ? err.message : String(err))
+        return
+      }
+      if (this.form.encryptionEnabled && validateMonitorPassphrase(this.form.encryptionKey)) {
+        this.$message.warning(this.$t('monitor.encryptionKeyInvalid') as string)
+        return
+      }
 
-  private async handleSave() {
-    if (!this.form.connectionId) {
-      this.$message.warning(this.$t('monitor.selectConnectionFirst') as string)
-      return
-    }
-    if (!this.connectionVerified) {
-      this.$message.warning(this.$t('monitor.verifyConnectionRequired') as string)
-      return
-    }
-    if (!isValidNodeId(this.form.nodeId)) {
-      this.$message.warning(this.$t('monitor.invalidNodeId') as string)
-      return
-    }
-    try {
-      this.form.topicPrefix = normalizeTopicPrefix(this.form.topicPrefix)
-    } catch (err) {
-      this.$message.warning(err instanceof Error ? err.message : String(err))
-      return
-    }
-    if (this.form.encryptionEnabled && validateMonitorPassphrase(this.form.encryptionKey)) {
-      this.$message.warning(this.$t('monitor.encryptionKeyInvalid') as string)
-      return
-    }
+      this.form.source = 'local'
+      this.form.metrics = { cpu: true, memory: true, disks: true, network: true }
 
-    this.form.source = 'local'
-    this.form.metrics = { cpu: true, memory: true, disks: true, network: true }
-
-    this.saving = true
-    try {
-      const saved: ProducerTaskConfig = await ipcRenderer.invoke('monitor:saveProducerTask', this.form)
-      this.$message.success(this.$t('common.saveSuccess') as string)
-      this.$emit('saved', saved)
-      this.handleClose()
-    } catch (err) {
-      this.$message.error(err instanceof Error ? err.message : String(err))
-    } finally {
-      this.saving = false
-    }
-  }
-
-  private handleClose() {
-    this.showDialog = false
-    this.$emit('update:visible', false)
-  }
-}
+      this.saving = true
+      try {
+        const saved: ProducerTaskConfig = await ipcRenderer.invoke('monitor:saveProducerTask', this.form)
+        this.$message.success(this.$t('common.saveSuccess') as string)
+        this.$emit('saved', saved)
+        this.handleClose()
+      } catch (err) {
+        this.$message.error(err instanceof Error ? err.message : String(err))
+      } finally {
+        this.saving = false
+      }
+    },
+    handleClose() {
+      this.showDialog = false
+      this.$emit('update:visible', false)
+    },
+  },
+})
 </script>
 
 <style lang="scss" scoped>
@@ -435,10 +452,10 @@ export default class ProducerTaskDialog extends Vue {
   .preview-tab-group {
     margin-left: auto;
     flex-shrink: 0;
-    ::v-deep .el-radio-button {
+    :deep(.el-radio-button) {
       margin-right: 0;
     }
-    ::v-deep .el-radio-button__inner {
+    :deep(.el-radio-button__inner) {
       width: auto;
       min-width: 92px;
       padding: 7px 12px;

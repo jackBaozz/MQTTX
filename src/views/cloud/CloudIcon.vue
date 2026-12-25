@@ -1,5 +1,8 @@
 <template>
-  <i v-if="iconClass" :class="iconClass" :style="{ fontSize: `${size}px`, lineHeight: 1 }" aria-hidden="true"></i>
+  <el-icon v-if="elIconName" :class="elIconName" :size="size" aria-hidden="true">
+    <component :is="elIconName" />
+  </el-icon>
+  <i v-else-if="iconClass" :class="iconClass" :style="{ fontSize: `${size}px`, lineHeight: 1 }" aria-hidden="true"></i>
   <svg
     v-else
     :width="size"
@@ -28,24 +31,39 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop } from 'vue-property-decorator'
+import { defineComponent, type PropType } from 'vue'
 
 export type CloudIconName = 'zap' | 'plus' | 'globe' | 'layers' | 'info' | 'external'
 
-const icons: Partial<Record<CloudIconName, string>> = {
+const elIcons: Partial<Record<CloudIconName, string>> = {
   plus: 'el-icon-plus',
-  info: 'iconfont icon-about',
-  globe: 'iconfont icon-language',
   external: 'el-icon-top-right',
 }
 
-@Component
-export default class CloudIcon extends Vue {
-  @Prop({ required: true }) readonly name!: CloudIconName
-  @Prop({ default: 16 }) readonly size!: number
-
-  private get iconClass(): string | undefined {
-    return icons[this.name]
-  }
+const icons: Partial<Record<CloudIconName, string>> = {
+  info: 'iconfont icon-about',
+  globe: 'iconfont icon-language',
 }
+
+export default defineComponent({
+  name: 'CloudIcon',
+  props: {
+    name: {
+      type: String as PropType<CloudIconName>,
+      required: true,
+    },
+    size: {
+      type: Number,
+      default: 16,
+    },
+  },
+  computed: {
+    elIconName(): string | undefined {
+      return elIcons[this.name]
+    },
+    iconClass(): string | undefined {
+      return icons[this.name]
+    },
+  },
+})
 </script>

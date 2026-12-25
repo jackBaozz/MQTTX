@@ -82,7 +82,7 @@ body.night {
     }
   }
 
-  .el-button--text {
+  .el-button.is-link {
     border: none;
     background: transparent;
     box-shadow: none;
@@ -102,7 +102,7 @@ body.night {
     }
   }
 
-  .el-button--text.danger-btn {
+  .el-button.is-link.danger-btn {
     color: var(--color-minor-red);
     &:hover,
     &:focus {
@@ -222,7 +222,8 @@ body.night {
     }
   }
 
-  .el-radio-button__orig-radio:checked + .el-radio-button__inner {
+  .el-radio-button.is-active .el-radio-button__original-radio:not(:disabled) + .el-radio-button__inner,
+  .el-radio-button__original-radio:checked + .el-radio-button__inner {
     background-color: var(--color-light-green);
     border-color: var(--color-main-green);
     color: var(--color-main-green);

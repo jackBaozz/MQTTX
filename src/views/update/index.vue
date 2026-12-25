@@ -1,9 +1,9 @@
 <template>
   <div class="update">
     <el-dialog
-      custom-class="update-dialog"
+      class="update-dialog"
       :title="`${$t('update.updateTitle')} ${version}`"
-      :visible.sync="showDialog"
+      v-model="showDialog"
       :width="dialogWidth"
       :close-on-click-modal="false"
       append-to-body
@@ -12,161 +12,163 @@
       <div class="scrollable-content" :style="{ height: dialogHeight }">
         <div ref="detail_display" class="text-content" v-html="detail"></div>
       </div>
-      <div slot="footer" class="dialog-footer">
-        <el-button size="mini" class="update-button--normal left-button" @click="ignoreUpdate">{{
-          $t('update.ignoreVersion')
-        }}</el-button>
-        <div class="right-buttons">
-          <el-button size="mini" class="update-button--normal" @click="nextUpdate">{{
-            $t('update.nextRemind')
+      <template #footer>
+        <div class="dialog-footer">
+          <el-button size="small" class="update-button--normal left-button" @click="ignoreUpdate">{{
+            $t('update.ignoreVersion')
           }}</el-button>
-          <el-button size="mini" type="primary" @click="toUpdate">{{ $t('update.update') }}</el-button>
+          <div class="right-buttons">
+            <el-button size="small" class="update-button--normal" @click="nextUpdate">{{
+              $t('update.nextRemind')
+            }}</el-button>
+            <el-button size="small" type="primary" @click="toUpdate">{{ $t('update.update') }}</el-button>
+          </div>
         </div>
-      </div>
+      </template>
     </el-dialog>
     <el-dialog
-      custom-class="progress-dialog"
-      :visible.sync="progressVisible"
+      class="progress-dialog"
+      v-model="progressVisible"
       :title="$t('update.downloadProgress')"
       :close-on-click-modal="false"
       :show-close="false"
       center
     >
       <div class="progress-text">{{ !downloaded ? $t('update.downloading') : $t('update.downloaded') }}</div>
-      <el-progress :percentage="progress" show-text :status="downloaded ? 'success' : null"></el-progress>
-      <el-button size="mini" v-if="!downloaded" slot="footer" type="danger" @click="cancelDownload">{{
-        $t('update.cancel')
-      }}</el-button>
-      <el-button size="mini" v-else slot="footer" type="primary" @click="toInstall">{{
-        $t('update.install')
-      }}</el-button>
+      <el-progress :percentage="progress" show-text :status="downloaded ? 'success' : ''"></el-progress>
+      <template #footer>
+        <el-button v-if="!downloaded" size="small" type="danger" @click="cancelDownload">{{
+          $t('update.cancel')
+        }}</el-button>
+        <el-button v-else size="small" type="primary" @click="toInstall">{{ $t('update.install') }}</el-button>
+      </template>
     </el-dialog>
   </div>
 </template>
 
 <script lang="ts">
-import { Component, Ref, Vue } from 'vue-property-decorator'
-import { Getter } from 'vuex-class'
+import { defineComponent } from 'vue'
+import { mapGetters } from 'vuex'
+import Store from 'electron-store'
 import { updateChecker } from '@/main/updateChecker'
 import { sanitizeHtml } from '@/utils/sanitizeHtml'
 import { ipcRenderer } from 'electron'
 
-const Store = require('electron-store')
 const electronStore = new Store()
 
-@Component
-export default class Update extends Vue {
-  @Getter('currentTheme') private theme!: Theme
-  @Getter('currentLang') private getterLang!: Language
-  @Getter('autoCheck') private autoCheck!: boolean
-  @Ref('detail_display') private detail_display!: HTMLDivElement
-  private showDialog = false
-  private progressVisible = false
-  private version = ''
-  private detail = ''
-  private progress = 0
-  private downloaded = false
-  private dialogWidth = '960px'
-  private dialogHeight = '450px'
-
-  private goToLink(url: string) {
-    const windowUrl = window.open(url)
-    if (windowUrl) {
-      windowUrl.opener = null
+export default defineComponent({
+  name: 'Update',
+  data() {
+    return {
+      showDialog: false,
+      progressVisible: false,
+      version: '',
+      detail: '',
+      progress: 0,
+      downloaded: false,
+      dialogWidth: '960px',
+      dialogHeight: '450px',
     }
-  }
-
-  private handleATags() {
-    this.$nextTick(() => {
-      const aTags = this.detail_display.getElementsByTagName('a')
-      for (let a of aTags) {
-        a.onclick = (e) => {
-          e.preventDefault()
-          this.goToLink(a.href)
-          return false
+  },
+  computed: {
+    ...mapGetters({
+      theme: 'currentTheme',
+      getterLang: 'currentLang',
+      autoCheck: 'autoCheck',
+    }),
+  },
+  methods: {
+    goToLink(url: string) {
+      const windowUrl = window.open(url)
+      if (windowUrl) {
+        windowUrl.opener = null
+      }
+    },
+    handleATags() {
+      this.$nextTick(() => {
+        const detailDisplay = this.$refs.detail_display as HTMLDivElement | undefined
+        if (!detailDisplay) return
+        const aTags = detailDisplay.getElementsByTagName('a')
+        for (const a of aTags) {
+          a.onclick = (e) => {
+            e.preventDefault()
+            this.goToLink(a.href)
+            return false
+          }
         }
+      })
+    },
+    setDialogSize() {
+      const width = document.body.clientWidth
+      const height = document.body.clientHeight
+      const defWidth = 900
+      if (width < defWidth) {
+        this.dialogWidth = '100%'
+      } else {
+        this.dialogWidth = defWidth + 'px'
       }
-    })
-  }
 
-  private setDialogSize() {
-    const width = document.body.clientWidth
-    const height = document.body.clientHeight
-    const def_width = 900
-    if (width < def_width) {
-      this.dialogWidth = '100%'
-    } else {
-      this.dialogWidth = def_width + 'px'
-    }
+      this.dialogHeight = String(Math.floor(height * 0.5)) + 'px'
+    },
+    ignoreUpdate() {
+      electronStore.set('isIgnore', this.version)
+      this.showDialog = false
+    },
+    nextUpdate() {
+      this.showDialog = false
+    },
+    toUpdate() {
+      this.showDialog = false
+      ipcRenderer.send('startDownloadProgress', { version: this.version, detail: this.detail })
+      ipcRenderer.on('downloadProgressPercent', (_, percent) => {
+        const num = Math.trunc(percent)
+        if (num > this.progress) {
+          this.progress = num
+        }
+        if (num === 100) {
+          this.downloaded = true
+        }
+      })
 
-    this.dialogHeight = String(Math.floor(height * 0.5)) + 'px'
-  }
-
-  private ignoreUpdate() {
-    electronStore.set('isIgnore', this.version)
-    this.showDialog = false
-  }
-
-  private nextUpdate() {
-    this.showDialog = false
-  }
-
-  private toUpdate() {
-    this.showDialog = false
-    ipcRenderer.send('startDownloadProgress', { version: this.version, detail: this.detail })
-    ipcRenderer.on('downloadProgressPercent', (_, percent) => {
-      let num = Math.trunc(percent)
-      if (num > this.progress) {
-        this.progress = num
+      this.progressVisible = true
+    },
+    cancelDownload() {
+      this.progressVisible = false
+      ipcRenderer.send('cancelDownload')
+    },
+    toInstall() {
+      this.progressVisible = false
+      ipcRenderer.send('toQuitAndInstall')
+    },
+    async updateCheck(auto: boolean) {
+      const res = await updateChecker(auto)
+      if (res && typeof res !== 'boolean') {
+        this.detail = sanitizeHtml(res.detail || '')
+        this.version = res.version
+        this.showDialog = true
+        this.handleATags()
+      } else if (!auto) {
+        ipcRenderer.send('showMsg')
       }
-      if (num === 100) {
-        this.downloaded = true
-      }
-    })
-
-    this.progressVisible = true
-  }
-
-  private cancelDownload() {
-    this.progressVisible = false
-    ipcRenderer.send('cancelDownload')
-  }
-
-  private toInstall() {
-    this.progressVisible = false
-    ipcRenderer.send('toQuitAndInstall')
-  }
-
-  private async updateCheck(auto: boolean) {
-    let res = await updateChecker(auto)
-    if (res && typeof res !== 'boolean') {
-      this.detail = sanitizeHtml(res.detail || '')
-      this.version = res.version
-      this.showDialog = true
-      this.handleATags()
-    } else if (!auto) {
-      ipcRenderer.send('showMsg')
-    }
-  }
-
-  private async created() {
-    ipcRenderer.on('clickUpdate', (event) => {
+    },
+  },
+  async created() {
+    ipcRenderer.on('clickUpdate', () => {
       this.updateCheck(false)
     })
     if (this.autoCheck) {
       await this.updateCheck(true)
     }
     window.addEventListener('resize', this.setDialogSize)
-  }
-
-  private beforeDestroy() {
+  },
+  beforeUnmount() {
     window.removeEventListener('resize', this.setDialogSize)
-  }
-}
+  },
+})
 </script>
 
 <style lang="scss">
-@import '~@/assets/scss/variable.scss';
+@import '@/assets/scss/variable.scss';
 
 .update-dialog,
 .progress-dialog {
@@ -184,7 +186,7 @@ export default class Update extends Vue {
   }
   .el-dialog__footer {
     padding: 10px 24px;
-    .el-button--text {
+    .el-button.is-link {
       font-size: 14px;
       color: var(--color-text-default);
       &:hover {

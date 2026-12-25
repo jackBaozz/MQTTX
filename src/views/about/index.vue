@@ -31,12 +31,14 @@
             </div>
             <div class="quick-actions">
               <a class="action-link" href="javascript:;" @click.prevent.stop="checkUpdate">
-                <i class="el-icon-refresh" :class="{ 'is-rotating': isCheckingUpdate }"></i>
+                <el-icon class="el-icon-refresh" :class="{ 'is-rotating': isCheckingUpdate }">
+                  <el-icon-refresh />
+                </el-icon>
                 <span>{{ $t('about.update') }}</span>
               </a>
               <span class="action-divider"></span>
               <a class="action-link" :href="releasesLink" target="_blank" rel="noopener noreferrer">
-                <i class="el-icon-document"></i>
+                <el-icon class="el-icon-document"><el-icon-document /></el-icon>
                 <span>{{ $t('about.releases') }}</span>
               </a>
               <span class="action-divider"></span>
@@ -46,7 +48,7 @@
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                <i class="el-icon-service"></i>
+                <el-icon class="el-icon-service"><el-icon-service /></el-icon>
                 <span>{{ $t('about.support') }}</span>
               </a>
             </div>
@@ -120,11 +122,13 @@
               >
                 <i class="iconfont icon-slack"></i>
               </a>
-              <el-popover v-if="getterLang === 'zh'" placement="top-start" width="30" trigger="click">
+              <el-popover v-if="getterLang === 'zh'" placement="top-start" :width="30" trigger="click">
                 <img class="emqx-wechat" src="@/assets/images/wx_qr_code.png" alt="wechat" />
-                <span class="social-link" slot="reference" title="WeChat">
-                  <i class="iconfont icon-wechat"></i>
-                </span>
+                <template #reference>
+                  <span class="social-link" title="WeChat">
+                    <i class="iconfont icon-wechat"></i>
+                  </span>
+                </template>
               </el-popover>
             </div>
           </div>
@@ -135,72 +139,75 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue } from 'vue-property-decorator'
-import { Getter } from 'vuex-class'
+import { defineComponent } from 'vue'
+import { mapGetters } from 'vuex'
 import { ipcRenderer } from 'electron'
 import version from '@/version'
 import gaCustomLinks from '@/utils/gaCustomLinks'
+import mqttxDarkLogo from '@/assets/images/mqttx-dark.png'
+import mqttxLightLogo from '@/assets/images/mqttx-light.png'
+import emqDarkLogo from '@/assets/images/emq-logo-dark.png'
+import emqLightLogo from '@/assets/images/emq-logo-light.png'
 
-@Component
-export default class About extends Vue {
-  @Getter('currentTheme') private getterTheme!: Theme
-  @Getter('currentLang') private getterLang!: Language
-
-  private isCheckingUpdate = false
-
-  get version(): string {
-    return version
-  }
-
-  get fullYear(): number {
-    return new Date().getFullYear()
-  }
-
-  get mqttxLogoSrc(): string {
-    if (this.getterTheme === 'light') {
-      return require('@/assets/images/mqttx-dark.png')
+export default defineComponent({
+  name: 'About',
+  data() {
+    return {
+      isCheckingUpdate: false,
     }
-    return require('@/assets/images/mqttx-light.png')
-  }
-
-  get emqLogoSrc(): string {
-    if (this.getterTheme === 'light') {
-      return require('@/assets/images/emq-logo-dark.png')
-    }
-    return require('@/assets/images/emq-logo-light.png')
-  }
-
-  get emqWebsite(): string {
-    return gaCustomLinks(this.getterLang).about.EMQ
-  }
-
-  get mqttxWebsite(): string {
-    return gaCustomLinks(this.getterLang).about.MQTTX
-  }
-
-  get releasesLink(): string {
-    return gaCustomLinks(this.getterLang).about.releases
-  }
-
-  get faqLink(): string {
-    return gaCustomLinks(this.getterLang).about.faq
-  }
-
-  private checkUpdate(): void {
-    this.isCheckingUpdate = true
-    ipcRenderer.send('clickUpdate')
-    setTimeout(() => {
-      this.isCheckingUpdate = false
-    }, 2000)
-  }
-
-  private goToLink(url: string) {
-    const windowUrl = window.open(url)
-    if (windowUrl) {
-      windowUrl.opener = null
-    }
-  }
-}
+  },
+  computed: {
+    ...mapGetters({
+      getterTheme: 'currentTheme',
+      getterLang: 'currentLang',
+    }),
+    version(): string {
+      return version
+    },
+    fullYear(): number {
+      return new Date().getFullYear()
+    },
+    mqttxLogoSrc(): string {
+      if (this.getterTheme === 'light') {
+        return mqttxDarkLogo
+      }
+      return mqttxLightLogo
+    },
+    emqLogoSrc(): string {
+      if (this.getterTheme === 'light') {
+        return emqDarkLogo
+      }
+      return emqLightLogo
+    },
+    emqWebsite(): string {
+      return gaCustomLinks(this.getterLang as Language).about.EMQ
+    },
+    mqttxWebsite(): string {
+      return gaCustomLinks(this.getterLang as Language).about.MQTTX
+    },
+    releasesLink(): string {
+      return gaCustomLinks(this.getterLang as Language).about.releases
+    },
+    faqLink(): string {
+      return gaCustomLinks(this.getterLang as Language).about.faq
+    },
+  },
+  methods: {
+    checkUpdate(): void {
+      this.isCheckingUpdate = true
+      ipcRenderer.send('clickUpdate')
+      setTimeout(() => {
+        this.isCheckingUpdate = false
+      }, 2000)
+    },
+    goToLink(url: string) {
+      const windowUrl = window.open(url)
+      if (windowUrl) {
+        windowUrl.opener = null
+      }
+    },
+  },
+})
 </script>
 
 <style lang="scss" scoped>
@@ -309,7 +316,8 @@ export default class About extends Vue {
   .action-link {
     color: var(--color-text-default);
 
-    i {
+    i,
+    .el-icon {
       color: var(--color-text-default);
     }
   }
@@ -473,7 +481,8 @@ export default class About extends Vue {
   border-radius: 6px;
   transition: all 0.2s ease;
 
-  i {
+  i,
+  .el-icon {
     font-size: 14px;
     transition: transform 0.3s ease;
 

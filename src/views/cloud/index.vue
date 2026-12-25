@@ -20,28 +20,30 @@
             <template v-if="signedIn">
               <span class="cloud-account-avatar" aria-hidden="true">
                 <template v-if="accountInitial">{{ accountInitial }}</template>
-                <i v-else class="el-icon-user"></i>
+                <el-icon v-else class="el-icon-user"><el-icon-user /></el-icon>
               </span>
               <span v-if="state.session.email" class="cloud-account-email">{{ state.session.email }}</span>
-              <i class="el-icon-arrow-down" aria-hidden="true"></i>
+              <el-icon class="el-icon-arrow-down" aria-hidden="true"><el-icon-arrow-down /></el-icon>
             </template>
             <i v-else class="iconfont icon-more" aria-hidden="true"></i>
           </button>
-          <el-dropdown-menu slot="dropdown">
-            <li class="cloud-extension-details">
-              <div class="cloud-extension-heading">{{ $t('cloud.extensionInfo') }}</div>
-              <div class="cloud-version-item">
-                <template v-if="extensionVersion">
-                  <span>{{ $t('cloud.extensionVersion') }}</span>
-                  <code>{{ extensionVersion }}</code>
-                </template>
-                <template v-else>{{ $t('cloud.extensionVersionUnavailable') }}</template>
-              </div>
-            </li>
-            <el-dropdown-item class="cloud-menu-action" :command="signedIn ? 'logout' : 'remove'">
-              {{ $t(signedIn ? 'cloud.logout' : 'cloud.remove') }}
-            </el-dropdown-item>
-          </el-dropdown-menu>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <li class="cloud-extension-details">
+                <div class="cloud-extension-heading">{{ $t('cloud.extensionInfo') }}</div>
+                <div class="cloud-version-item">
+                  <template v-if="extensionVersion">
+                    <span>{{ $t('cloud.extensionVersion') }}</span>
+                    <code>{{ extensionVersion }}</code>
+                  </template>
+                  <template v-else>{{ $t('cloud.extensionVersionUnavailable') }}</template>
+                </div>
+              </li>
+              <el-dropdown-item class="cloud-menu-action" :command="signedIn ? 'logout' : 'remove'">
+                {{ $t(signedIn ? 'cloud.logout' : 'cloud.remove') }}
+              </el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
         </el-dropdown>
       </div>
     </header>
@@ -58,7 +60,7 @@
         type="info"
         :closable="false"
       >
-        <el-button type="text" :disabled="state.busy" @click="prepare('retry')">{{ $t('cloud.retry') }}</el-button>
+        <el-button link :disabled="state.busy" @click="prepare('retry')">{{ $t('cloud.retry') }}</el-button>
       </el-alert>
       <div v-if="state.removed" class="cloud-login cloud-signin-layout">
         <section class="cloud-intro">
@@ -146,7 +148,7 @@
                 <el-button class="cloud-signin-button" :disabled="removing" @click="authenticate('login')">
                   {{ $t('cloud.reopen') }}<CloudIcon name="external" :size="15" />
                 </el-button>
-                <el-button type="text" class="cloud-signin-cancel" @click="authenticate('cancel')">
+                <el-button link class="cloud-signin-cancel" @click="authenticate('cancel')">
                   {{ $t('common.cancel') }}
                 </el-button>
               </template>
@@ -172,7 +174,9 @@
         <section class="cloud-login-card" role="status" aria-labelledby="cloud-preparing-title">
           <template v-if="state.error || failure">
             <div class="cloud-prepare-mark is-error" aria-hidden="true">
-              <span class="cloud-node-tile"><i class="el-icon-warning-outline"></i></span>
+              <span class="cloud-node-tile">
+                <el-icon class="el-icon-warning-outline"><el-icon-warning-outline /></el-icon>
+              </span>
             </div>
             <h2 id="cloud-preparing-title">{{ $t('cloud.notReady') }}</h2>
             <div class="cloud-login-actions">
@@ -198,8 +202,8 @@
   </div>
 </template>
 <script lang="ts">
-import { Component, Vue, Watch } from 'vue-property-decorator'
-import { Getter } from 'vuex-class'
+import { defineComponent, markRaw } from 'vue'
+import { mapGetters } from 'vuex'
 import { invokeCloud, watchCloudState } from '@/utils/cloudClient'
 import type { CloudState, CloudTheme, CloudIssue } from '@/types/cloud'
 import { cloudIssue } from '@/utils/cloudErrors'
@@ -210,164 +214,178 @@ import CloudIcon from './CloudIcon.vue'
 import type { CloudIconName } from './CloudIcon.vue'
 import CloudWire from './CloudWire.vue'
 
-@Component({ components: { CloudIcon, CloudWire } })
-export default class Cloud extends Vue {
-  @Getter('currentTheme') private currentTheme!: Theme
-  /** Why EMQX Cloud is worth signing in to, shown beside the sign-in panel. */
-  private readonly perks: Array<{ key: string; icon: CloudIconName }> = [
-    { key: 'perkFree', icon: 'zap' },
-    { key: 'perkPrefill', icon: 'plus' },
-    { key: 'perkRegion', icon: 'globe' },
-    { key: 'perkScale', icon: 'layers' },
-  ]
-  private state: CloudState = {
-    revision: -1,
-    session: { status: 'signed-out', message: null, expiresAt: null, email: null },
-    removed: false,
-    busy: false,
-    active: null,
-    candidate: null,
-    error: null,
-    updateError: null,
-  }
-  private get signedIn(): boolean {
-    return this.state.session.status === 'signed-in'
-  }
-  private get extensionVersion(): string | undefined {
-    return this.state.active?.version ?? this.state.candidate?.version
-  }
-  private get accountInitial(): string {
-    return this.state.session.email?.charAt(0).toUpperCase() || ''
-  }
-  private get waiting(): boolean {
-    return ['authorizing', 'exchanging'].includes(this.state.session.status)
-  }
-  private async authenticate(method: 'login' | 'logout' | 'cancel'): Promise<void> {
-    this.failure = null
-    try {
-      const next =
-        method === 'login' ? await invokeCloud('login', { locale: this.$i18n.locale }) : await invokeCloud(method)
-      await this.applyState(next)
-    } catch (error) {
-      if (this.alive) this.failure = cloudIssue(error)
+export default defineComponent({
+  name: 'Cloud',
+  components: { CloudIcon, CloudWire },
+  data() {
+    /** Why EMQX Cloud is worth signing in to, shown beside the sign-in panel. */
+    const perks: Array<{ key: string; icon: CloudIconName }> = [
+      { key: 'perkFree', icon: 'zap' },
+      { key: 'perkPrefill', icon: 'plus' },
+      { key: 'perkRegion', icon: 'globe' },
+      { key: 'perkScale', icon: 'layers' },
+    ]
+    return {
+      perks,
+      state: {
+        revision: -1,
+        session: { status: 'signed-out', message: null, expiresAt: null, email: null },
+        removed: false,
+        busy: false,
+        active: null,
+        candidate: null,
+        error: null,
+        updateError: null,
+      } as CloudState,
+      failure: null as CloudIssue | null,
+      removing: false,
+      frameManager: null as CloudFrameManager | null,
+      alive: true,
+      unwatch: null as (() => void) | null,
+      syncTask: Promise.resolve() as Promise<void>,
     }
-  }
-  private failure: CloudIssue | null = null
-  private removing = false
-  private frameManager: CloudFrameManager | null = null
-  private alive = true
-  private unwatch: (() => void) | null = null
-  private syncTask: Promise<void> = Promise.resolve()
-  private issueText(issue: CloudIssue | null): string {
-    return issue ? String(this.$t(cloudErrorKey(issue), issue.params)) : ''
-  }
+  },
+  computed: {
+    ...mapGetters(['currentTheme']),
+    signedIn(): boolean {
+      return this.state.session.status === 'signed-in'
+    },
+    extensionVersion(): string | undefined {
+      return this.state.active?.version ?? this.state.candidate?.version
+    },
+    accountInitial(): string {
+      return this.state.session.email?.charAt(0).toUpperCase() || ''
+    },
+    waiting(): boolean {
+      return ['authorizing', 'exchanging'].includes(this.state.session.status)
+    },
+  },
+  watch: {
+    currentTheme: 'onAppearanceChanged',
+    '$i18n.locale': 'onAppearanceChanged',
+  },
   async mounted(): Promise<void> {
-    this.frameManager = new CloudFrameManager({
-      container: this.$refs.frames as HTMLElement,
-      theme: () => this.theme(),
-      onState: (state) => this.applyState(state),
-      onCreateConnection: (connection) => {
-        this.$router.push({
-          path: '/recent_connections/0',
-          query: { oper: 'create', cloudConnection: JSON.stringify(connection) },
-        })
-      },
-      onRemove: () => {
-        void this.remove()
-      },
-    })
+    this.frameManager = markRaw(
+      new CloudFrameManager({
+        container: this.$refs.frames as HTMLElement,
+        theme: () => this.theme(),
+        onState: (state) => this.applyState(state),
+        onCreateConnection: (connection) => {
+          this.$router.push({
+            path: '/recent_connections/0',
+            query: { oper: 'create', cloudConnection: JSON.stringify(connection) },
+          })
+        },
+        onRemove: () => {
+          void this.remove()
+        },
+      }),
+    )
     this.unwatch = watchCloudState((state) => {
       this.applyState(state).catch((error) => {
         if (this.alive) this.failure = cloudIssue(error)
       })
     })
     await this.prepare('enter')
-  }
-  private async prepare(method: 'enter' | 'add' | 'retry'): Promise<void> {
-    this.failure = null
-    try {
-      const next = await invokeCloud(method)
-      if (this.alive) {
-        await this.applyState(next)
-      }
-    } catch (e) {
-      if (this.alive) this.failure = cloudIssue(e)
-    }
-  }
-  private applyState(next: CloudState): Promise<void> {
-    this.syncTask = this.syncTask
-      .catch(() => {})
-      .then(async () => {
-        if (!this.alive || next.revision <= this.state.revision) return
-        this.state = next
-        await this.frameManager?.sync(next)
-        this.failure = null
-      })
-    return this.syncTask
-  }
-  private theme(): CloudTheme {
-    const style = getComputedStyle(document.body)
-    return {
-      lang: this.$i18n.locale,
-      messages: Object.fromEntries(
-        Object.keys(cloudMessages.errors).map((code) => [code, String(this.$t(`cloud.errors.${code}`))]),
-      ),
-      tokens: Object.fromEntries(
-        [
-          '--color-text-default',
-          '--color-text-light',
-          '--color-bg-primary',
-          '--color-bg-normal',
-          '--color-bg-item',
-          '--color-bg-card-gradient',
-          '--color-bg-btn-gradient',
-          '--color-bg-skeleton',
-          '--color-bg-skeleton_transition',
-          '--color-shadow-card',
-          '--color-text-title',
-          '--color-main-green',
-          '--color-border-default',
-          '--color-minor-red',
-        ].map((key) => [key, style.getPropertyValue(key).trim()]),
-      ),
-    }
-  }
-  @Watch('currentTheme')
-  @Watch('$i18n.locale')
-  private async onAppearanceChanged(): Promise<void> {
-    await this.$nextTick()
-    if (this.alive) this.frameManager?.syncTheme()
-  }
-  private async remove(): Promise<void> {
-    try {
-      await this.$confirm(String(this.$t('cloud.removeConfirm')), 'EMQX Cloud', {
-        type: 'warning',
-        confirmButtonText: String(this.$t('common.confirm')),
-        cancelButtonText: String(this.$t('common.cancel')),
-      })
-    } catch {
-      return
-    }
-    this.removing = true
-    this.frameManager?.clear()
-    try {
-      await this.applyState(await invokeCloud('remove'))
-      this.failure = null
-    } catch (e) {
-      this.failure = cloudIssue(e)
-      await this.applyState(await invokeCloud('status'))
-    } finally {
-      this.removing = false
-    }
-  }
-  beforeDestroy(): void {
+  },
+  beforeUnmount(): void {
     this.alive = false
     this.unwatch?.()
     this.frameManager?.dispose()
     this.frameManager = null
     void invokeCloud('leave').catch(() => {})
-  }
-}
+  },
+  methods: {
+    async authenticate(method: 'login' | 'logout' | 'cancel'): Promise<void> {
+      this.failure = null
+      try {
+        const next =
+          method === 'login' ? await invokeCloud('login', { locale: this.$i18n.locale }) : await invokeCloud(method)
+        await this.applyState(next)
+      } catch (error) {
+        if (this.alive) this.failure = cloudIssue(error)
+      }
+    },
+    issueText(issue: CloudIssue | null): string {
+      return issue ? String(this.$t(cloudErrorKey(issue), issue.params)) : ''
+    },
+    async prepare(method: 'enter' | 'add' | 'retry'): Promise<void> {
+      this.failure = null
+      try {
+        const next = await invokeCloud(method)
+        if (this.alive) {
+          await this.applyState(next)
+        }
+      } catch (e) {
+        if (this.alive) this.failure = cloudIssue(e)
+      }
+    },
+    applyState(next: CloudState): Promise<void> {
+      this.syncTask = this.syncTask
+        .catch(() => {})
+        .then(async () => {
+          if (!this.alive || next.revision <= this.state.revision) return
+          this.state = next
+          await this.frameManager?.sync(next)
+          this.failure = null
+        })
+      return this.syncTask
+    },
+    theme(): CloudTheme {
+      const style = getComputedStyle(document.body)
+      return {
+        lang: this.$i18n.locale,
+        messages: Object.fromEntries(
+          Object.keys(cloudMessages.errors).map((code) => [code, String(this.$t(`cloud.errors.${code}`))]),
+        ),
+        tokens: Object.fromEntries(
+          [
+            '--color-text-default',
+            '--color-text-light',
+            '--color-bg-primary',
+            '--color-bg-normal',
+            '--color-bg-item',
+            '--color-bg-card-gradient',
+            '--color-bg-btn-gradient',
+            '--color-bg-skeleton',
+            '--color-bg-skeleton_transition',
+            '--color-shadow-card',
+            '--color-text-title',
+            '--color-main-green',
+            '--color-border-default',
+            '--color-minor-red',
+          ].map((key) => [key, style.getPropertyValue(key).trim()]),
+        ),
+      }
+    },
+    async onAppearanceChanged(): Promise<void> {
+      await this.$nextTick()
+      if (this.alive) this.frameManager?.syncTheme()
+    },
+    async remove(): Promise<void> {
+      try {
+        await this.$confirm(String(this.$t('cloud.removeConfirm')), 'EMQX Cloud', {
+          type: 'warning',
+          confirmButtonText: String(this.$t('common.confirm')),
+          cancelButtonText: String(this.$t('common.cancel')),
+        })
+      } catch {
+        return
+      }
+      this.removing = true
+      this.frameManager?.clear()
+      try {
+        await this.applyState(await invokeCloud('remove'))
+        this.failure = null
+      } catch (e) {
+        this.failure = cloudIssue(e)
+        await this.applyState(await invokeCloud('status'))
+      } finally {
+        this.removing = false
+      }
+    },
+  },
+})
 </script>
 <style scoped lang="scss">
 .cloud-view {
@@ -557,7 +575,7 @@ export default class Cloud extends Vue {
   &.el-alert--info {
     background: var(--color-bg-primary);
   }
-  ::v-deep .el-alert__title {
+  :deep(.el-alert__title) {
     font-size: 12px;
     line-height: 1.6;
   }
@@ -797,7 +815,7 @@ export default class Cloud extends Vue {
   font-weight: 500;
   line-height: 1.4;
   white-space: normal;
-  ::v-deep > span {
+  :deep(> span) {
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -873,7 +891,7 @@ export default class Cloud extends Vue {
   flex: 1;
   min-height: 0;
   position: relative;
-  ::v-deep .cloud-frame {
+  :deep(.cloud-frame) {
     position: absolute;
     inset: 0;
     border: 0;

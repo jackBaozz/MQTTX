@@ -3,9 +3,10 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue } from 'vue-property-decorator'
+import { defineComponent } from 'vue'
 
 // Home keeps the Cloud view mounted; this route only selects its visibility.
-@Component
-export default class CloudRoute extends Vue {}
+export default defineComponent({
+  name: 'CloudRoute',
+})
 </script>
