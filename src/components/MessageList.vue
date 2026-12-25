@@ -12,7 +12,7 @@
         <MsgLeftItem
           v-if="!item.out"
           ref="receivedItems"
-          :msgId="item.id"
+          :msgId="item.id || ''"
           :color="topicColor(item.topic)"
           :searchParams="searchParams"
           v-bind="item"

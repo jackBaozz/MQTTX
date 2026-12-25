@@ -61,7 +61,7 @@ export default defineComponent({
       default: false,
     },
     editorTheme: {
-      type: String as PropType<Theme | undefined>,
+      type: String as PropType<Theme | 'editor-log' | 'editor-log-dark' | 'editor-log-night' | undefined>,
       default: undefined,
     },
     isCustomerLang: {

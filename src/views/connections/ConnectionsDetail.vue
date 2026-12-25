@@ -316,7 +316,7 @@
         <SubscriptionsList
           v-if="$route.params.id"
           ref="subList"
-          :connectionId="$route.params.id"
+          :connectionId="curConnectionId"
           :record="record"
           :activeTopic="activeTopic"
           :top="bodyTopValue"
@@ -325,7 +325,7 @@
         />
         <MessageList
           ref="msgList"
-          :key="$route.params.id"
+          :key="curConnectionId"
           :subscriptions="record.subscriptions"
           :messages="recordMsgs.list"
           :height="messageListHeight"
@@ -362,7 +362,7 @@
           :style="{ height: `${inputHeight}px` }"
           :disabled="sendTimeId !== null"
           :clientConnected="clientConnected"
-          :sendTimeId="sendTimeId"
+          :sendTimeId="sendTimeId ?? undefined"
           @handleSend="throttleSendMessage"
           @handleSendTimedMessage="handleCommand('timedMessage')"
         />

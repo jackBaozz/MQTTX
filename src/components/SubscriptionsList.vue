@@ -53,7 +53,7 @@
               <template v-if="Object.keys(sub.userProperties || {}).length">
                 <p class="props-title">{{ $tc('connections.userProperties') }}:</p>
                 <p
-                  v-for="(prop, propIndex) in userPropertiesList(sub.userProperties)"
+                  v-for="(prop, propIndex) in userPropertiesList(sub.userProperties || {})"
                   :key="propIndex"
                   class="prop-row"
                 >

@@ -260,7 +260,7 @@
             class="header-option"
             v-for="item in headersHistory"
             :key="item.id"
-            :label="item.label"
+            :label="item.topic"
             :value="item"
           >
             <div class="header-option-content">
@@ -452,7 +452,7 @@ export default defineComponent({
     batchError() {
       if (!this.msgRecord.batch) return ''
       return formatBatchPublishError(this.batchState, this.batchLimits, this.maximumPacketSize, (key, values) =>
-        String(this.$t(key, values)),
+        String(this.$t(key, values ?? {})),
       )
     },
     batchQosOptions(): QoS[] {
@@ -703,9 +703,13 @@ export default defineComponent({
       const { connectionService } = useServices()
       return await connectionService.addPushProp(props, this.$route.params.id as string)
     },
-    async send(snapshot = { ...this.msgRecord, properties: this.mqtt5PropsEnable ? this.MQTT5PropsSend : undefined }) {
-      if (snapshot.batch && this.batchState.error) return
-      const { payloadType, properties, ...record } = snapshot
+    async send(snapshot?: PushMessageModel & { properties?: PushPropertiesModel }) {
+      const target = snapshot ?? {
+        ...this.msgRecord,
+        properties: this.mqtt5PropsEnable ? this.MQTT5PropsSend : undefined,
+      }
+      if (target.batch && this.batchState.error) return
+      const { payloadType, properties, ...record } = target
       const message: PublishDraft = {
         ...record,
         out: true,

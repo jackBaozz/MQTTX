@@ -9,8 +9,8 @@
     <el-option v-for="conn in connections" :key="conn.id" :label="`${conn.name}@${conn.host}`" :value="conn.id">
       <span style="float: left"> {{ conn.name }}@{{ conn.host }} </span>
       <span style="float: right; color: #8492a6; font-size: 13px; margin-left: 24px">
-        <el-tag size="small" :type="getConnectionStatus(conn.id) ? 'primary' : 'info'">
-          {{ getConnectionStatus(conn.id) ? $t('connections.connected') : $t('connections.noConnection') }}
+        <el-tag size="small" :type="conn.id && getConnectionStatus(conn.id) ? 'primary' : 'info'">
+          {{ conn.id && getConnectionStatus(conn.id) ? $t('connections.connected') : $t('connections.noConnection') }}
         </el-tag>
       </span>
     </el-option>

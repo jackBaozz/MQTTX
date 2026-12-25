@@ -52,6 +52,7 @@ const KNOWN_EXPORTS: Record<string, string[]> = {
     'contextBridge',
     'crashReporter',
     'webUtils',
+    'app',
   ],
   '@electron/remote': [
     'getGlobal',

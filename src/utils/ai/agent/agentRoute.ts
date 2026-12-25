@@ -1,4 +1,4 @@
-import type { Route } from 'vue-router'
+import type { RouteLocationNormalizedLoaded } from 'vue-router'
 
 /** Name of the route that shows the Agent as a full page */
 export const AGENT_ROUTE_NAME = 'Agent'
@@ -26,7 +26,9 @@ export const leaveFullScreenTarget = (previousLocation: string | null | undefine
   previousLocation && previousLocation.trim() ? previousLocation : AGENT_FALLBACK_LOCATION
 
 /** A page worth remembering as the full page's previous page; the start route and the Agent route are not */
-export const previousLocationForRoute = (route: Pick<Route, 'name' | 'fullPath'> | null | undefined): string | null => {
+export const previousLocationForRoute = (
+  route: Pick<RouteLocationNormalizedLoaded, 'name' | 'fullPath'> | null | undefined,
+): string | null => {
   if (!route || !route.name || route.name === AGENT_ROUTE_NAME) return null
   return route.fullPath === '/' ? null : route.fullPath
 }

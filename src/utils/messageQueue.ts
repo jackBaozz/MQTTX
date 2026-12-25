@@ -6,7 +6,7 @@ import { bufferTime, filter, share } from 'rxjs/operators'
  *
  * @typeparam T The type of message to be queued.
  */
-export class MessageQueue<T extends any> {
+export class MessageQueue<T = any> {
   private messageSubject = new Subject<T>()
   private messageObservable: Observable<T[]>
 

@@ -65,6 +65,7 @@
         class="payload-container mt-2 mb-2"
       ><code :class="`language-${payloadFormat}`" v-html="latestMessage"></code></pre>
       <MqttProperties
+        v-if="node.message.properties"
         class="tree-node-info-mqtt-properties"
         :show-colon="false"
         :properties="node.message.properties"

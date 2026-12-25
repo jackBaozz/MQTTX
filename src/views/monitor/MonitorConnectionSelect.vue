@@ -17,8 +17,8 @@
         >
           <span class="opt-label">{{ conn.name }}@{{ conn.host }}:{{ conn.port }}</span>
           <span class="opt-status">
-            <el-tag size="small" :type="badgeTypeOf(conn.id)">
-              {{ badgeLabelOf(conn.id) }}
+            <el-tag size="small" :type="badgeTypeOf(conn.id || '')">
+              {{ badgeLabelOf(conn.id || '') }}
             </el-tag>
           </span>
         </el-option>
