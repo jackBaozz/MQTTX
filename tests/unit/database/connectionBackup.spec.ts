@@ -476,11 +476,16 @@ describe('Desktop connection backup (native SQLite)', () => {
     // continues the same <messages> element with its own type markers.
     const count = 2500
     await seed(source, connection('streamed'))
-    await source.getRepository(MessageEntity).save(
-      Array.from({ length: count }, (_, index) =>
-        MessageService.modelToEntity({ ...message(`streamed-${index}`), payload: index % 7 === 0 ? '' : `${index}` }, 'streamed'),
-      ) as MessageEntity[],
-    )
+    await source
+      .getRepository(MessageEntity)
+      .save(
+        Array.from({ length: count }, (_, index) =>
+          MessageService.modelToEntity(
+            { ...message(`streamed-${index}`), payload: index % 7 === 0 ? '' : `${index}` },
+            'streamed',
+          ),
+        ) as MessageEntity[],
+      )
 
     const records = await (ImportData as any).options.methods.getXMLData(await exportBackup('XML'))
     expect(await targetService.import(records)).to.equal('ok')

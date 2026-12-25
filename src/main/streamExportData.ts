@@ -170,10 +170,7 @@ export class StreamDataExporter {
     for (const connection of connections) {
       const { messages: _messages, ...connectionWithoutMessages } = connection
       // xml-js writes the text `&amp;` as `&`, so escape it once more.
-      const jsonContent = JSON.stringify(connectionWithoutMessages, markSpecialDataTypes).replace(
-        /&amp;/g,
-        '&amp;amp;',
-      )
+      const jsonContent = JSON.stringify(connectionWithoutMessages, markSpecialDataTypes).replace(/&amp;/g, '&amp;amp;')
       let xmlContent = XMLConvert.json2xml(jsonContent, { compact: true, ignoreComment: true, spaces: 2 })
       xmlContent = xmlContent.replace(/<([0-9]*)>/g, '<oneConnection>').replace(/<(\/[0-9]*)>/g, '</oneConnection>')
 
