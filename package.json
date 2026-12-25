@@ -1,6 +1,6 @@
 {
   "name": "MQTTX",
-  "version": "1.13.3-plus",
+  "version": "1.14.1-plus",
   "description": "MQTT desktop client",
   "author": "EMQX Team <yusf@emqx.io>",
   "scripts": {
