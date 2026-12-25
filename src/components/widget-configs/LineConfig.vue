@@ -21,66 +21,77 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
+import { defineComponent, PropType } from 'vue'
 import { defineColors } from '@/utils/colors'
 
-@Component({})
-export default class LineConfig extends Vue {
-  @Prop({ type: Object, required: true }) readonly options!: LineWidgetOptions
-
-  private localColor = '#00B572'
-  private localSmooth = true
-  private localArea = true
-
-  // Add this flag to prevent circular updates
-  private isUpdatingFromProps = false
-
+export default defineComponent({
+  name: 'LineConfig',
+  props: {
+    options: {
+      type: Object as PropType<LineWidgetOptions>,
+      required: true,
+    },
+  },
+  emits: ['update:options'],
+  data() {
+    return {
+      localColor: '#00B572',
+      localSmooth: true,
+      localArea: true,
+      isUpdatingFromProps: false,
+    }
+  },
+  computed: {
+    predefineColors(): string[] {
+      return defineColors
+    },
+  },
+  watch: {
+    options: {
+      deep: true,
+      handler() {
+        this.syncFromProps()
+      },
+    },
+    localColor() {
+      if (!this.isUpdatingFromProps) this.emitOptions()
+    },
+    localSmooth() {
+      if (!this.isUpdatingFromProps) this.emitOptions()
+    },
+    localArea() {
+      if (!this.isUpdatingFromProps) this.emitOptions()
+    },
+  },
   mounted() {
     this.syncFromProps()
-  }
-  @Watch('options', { deep: true }) onOptionsChange() {
-    this.syncFromProps()
-  }
+  },
+  methods: {
+    syncFromProps() {
+      // Set flag to prevent watchers from emitting during sync
+      this.isUpdatingFromProps = true
 
-  private syncFromProps() {
-    // Set flag to prevent watchers from emitting during sync
-    this.isUpdatingFromProps = true
+      const o = this.options || {}
+      this.localColor = o.color || '#00B572'
+      this.localSmooth = o.smooth !== undefined ? o.smooth : true
+      this.localArea = o.area !== undefined ? o.area : true
 
-    const o = this.options || {}
-    this.localColor = o.color || '#00B572'
-    this.localSmooth = o.smooth !== undefined ? o.smooth : true
-    this.localArea = o.area !== undefined ? o.area : true
-
-    // Reset flag after Vue's next tick to allow normal updates
-    this.$nextTick(() => {
-      this.isUpdatingFromProps = false
-    })
-  }
-
-  @Watch('localColor') onLocalColor() {
-    if (!this.isUpdatingFromProps) this.emitOptions()
-  }
-  @Watch('localSmooth') onLocalSmooth() {
-    if (!this.isUpdatingFromProps) this.emitOptions()
-  }
-  @Watch('localArea') onLocalArea() {
-    if (!this.isUpdatingFromProps) this.emitOptions()
-  }
-
-  get predefineColors(): string[] {
-    return defineColors
-  }
-
-  private emitOptions() {
-    const next: LineWidgetOptions = {
-      ...this.options,
-      color: this.localColor || '#00B572',
-      smooth: this.localSmooth,
-      area: this.localArea,
-    }
-    this.$emit('update:options', next)
-  }
-}
+      // Reset flag after Vue's next tick to allow normal updates
+      this.$nextTick(() => {
+        this.isUpdatingFromProps = false
+      })
+    },
+    emitOptions() {
+      const next: LineWidgetOptions = {
+        ...this.options,
+        color: this.localColor || '#00B572',
+        smooth: this.localSmooth,
+        area: this.localArea,
+      }
+      this.$emit('update:options', next)
+    },
+  },
+})
 </script>
 
 <style lang="scss" scoped>

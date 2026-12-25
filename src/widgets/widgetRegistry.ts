@@ -1,11 +1,11 @@
-import { AsyncComponent } from 'vue'
+import { defineAsyncComponent, type Component } from 'vue'
 
-const GaugeChart = () => import('@/components/charts/Gauge.vue')
-const BigNumberChart = () => import('@/components/charts/BigNumber.vue')
-const LineChart = () => import('@/components/charts/LineChart.vue')
+const GaugeChart = defineAsyncComponent(() => import('@/components/charts/Gauge.vue'))
+const BigNumberChart = defineAsyncComponent(() => import('@/components/charts/BigNumber.vue'))
+const LineChart = defineAsyncComponent(() => import('@/components/charts/LineChart.vue'))
 
 interface WidgetConfig {
-  component: AsyncComponent
+  component: Component
   defaultOptions?: any
 }
 
@@ -53,7 +53,7 @@ class WidgetRegistry {
     this.widgets.set(type, config)
   }
 
-  getComponent(type: WidgetType): AsyncComponent | null {
+  getComponent(type: WidgetType): Component | null {
     return this.widgets.get(type)?.component || null
   }
 

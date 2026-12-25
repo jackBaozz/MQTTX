@@ -1,41 +1,43 @@
 <template>
   <div class="tree-view">
     <div class="tree-view-header viewer-toolbar">
-      <el-input :placeholder="$t('viewer.filterDesc')" size="small" v-model="filterText" clearable class="mr-3" />
+      <el-input v-model="filterText" :placeholder="$t('viewer.filterDesc')" size="small" clearable class="mr-3" />
       <div class="tree-view-header-actions">
         <el-tooltip
           :effect="currentTheme !== 'light' ? 'light' : 'dark'"
           placement="top"
           :content="$t('viewer.expendAll')"
-          :open-delay="500"
+          :show-after="500"
         >
-          <el-button size="small" @click="expandAll" icon="el-icon-arrow-down" :disabled="data.length === 0">
+          <el-button size="small" icon="el-icon-arrow-down" :disabled="data.length === 0" @click="expandAll">
           </el-button>
         </el-tooltip>
         <el-tooltip
           :effect="currentTheme !== 'light' ? 'light' : 'dark'"
           placement="top"
           :content="$t('viewer.collapseAll')"
-          :open-delay="500"
+          :show-after="500"
         >
-          <el-button size="small" @click="collapseAll" icon="el-icon-arrow-up" :disabled="data.length === 0">
+          <el-button size="small" icon="el-icon-arrow-up" :disabled="data.length === 0" @click="collapseAll">
           </el-button>
         </el-tooltip>
         <el-dropdown class="tree-operations" trigger="click" @command="handleCommand">
           <el-button size="small" class="more-btn">
             <i class="iconfont icon-more"></i>
           </el-button>
-          <el-dropdown-menu class="tree-oper-item" slot="dropdown">
-            <el-dropdown-item command="visualizeTree" :disabled="data.length === 0">
-              <i class="el-icon-pie-chart"></i>{{ $t('viewer.visualizeTree') }}
-            </el-dropdown-item>
-            <el-dropdown-item command="syncConnection">
-              <i class="iconfont icon-refresh"></i>{{ $t('viewer.syncConnection') }}
-            </el-dropdown-item>
-            <el-dropdown-item class="delete-item" command="clearTree" divided>
-              <i class="iconfont icon-clear-history"></i>{{ $t('viewer.clearTopicTree') }}
-            </el-dropdown-item>
-          </el-dropdown-menu>
+          <template #dropdown>
+            <el-dropdown-menu class="tree-oper-item">
+              <el-dropdown-item command="visualizeTree" :disabled="data.length === 0">
+                <el-icon class="el-icon-pie-chart"><el-icon-pie-chart /></el-icon>{{ $t('viewer.visualizeTree') }}
+              </el-dropdown-item>
+              <el-dropdown-item command="syncConnection">
+                <i class="iconfont icon-refresh"></i>{{ $t('viewer.syncConnection') }}
+              </el-dropdown-item>
+              <el-dropdown-item class="delete-item" command="clearTree" divided>
+                <i class="iconfont icon-clear-history"></i>{{ $t('viewer.clearTopicTree') }}
+              </el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
         </el-dropdown>
       </div>
     </div>
@@ -46,49 +48,55 @@
       node-key="id"
       :default-expanded-keys="expandedKeys"
       :expand-on-click-node="false"
+      :filter-node-method="filterNode"
       @node-click="handleNodeClick"
       @node-expand="handleNodeExpand"
       @node-collapse="handleNodeCollapse"
-      :filter-node-method="filterNode"
     >
-      <template #default="{ node, data }">
+      <template #default="{ node, data: nodeData }">
         <span class="custom-tree-node">
           <span class="tree-node-row">
             <el-tooltip
-              v-if="isTextOverflow(data, node)"
+              v-if="isTextOverflow(nodeData, node)"
               :content="
-                data.connectionInfo && data.connectionInfo.name
-                  ? `${data.connectionInfo.name}@${node.label}`
+                nodeData.connectionInfo && nodeData.connectionInfo.name
+                  ? `${nodeData.connectionInfo.name}@${node.label}`
                   : node.label
               "
               placement="top"
               :effect="currentTheme !== 'light' ? 'light' : 'dark'"
-              :open-delay="500"
+              :show-after="500"
             >
               <span class="tree-node-label">
-                <span v-if="data.connectionInfo && data.connectionInfo.name">{{ data.connectionInfo.name }}@</span
+                <span v-if="nodeData.connectionInfo && nodeData.connectionInfo.name"
+                  >{{ nodeData.connectionInfo.name }}@</span
                 >{{ node.label }}
               </span>
             </el-tooltip>
             <span v-else class="tree-node-label">
-              <span v-if="data.connectionInfo && data.connectionInfo.name">{{ data.connectionInfo.name }}@</span
+              <span v-if="nodeData.connectionInfo && nodeData.connectionInfo.name"
+                >{{ nodeData.connectionInfo.name }}@</span
               >{{ node.label }}
             </span>
-            <el-tag v-if="data.message && !checkPayloadEmpty(data.message.payload)" size="mini" class="value-tag ml-2">
-              {{ truncatePayload(data.message.payload) }}
+            <el-tag
+              v-if="nodeData.message && !checkPayloadEmpty(nodeData.message.payload)"
+              size="small"
+              class="value-tag ml-2"
+            >
+              {{ truncatePayload(nodeData.message.payload) }}
             </el-tag>
           </span>
           <span class="tree-node-meta">
-            <span v-if="data.subTopicCount">{{ data.subTopicCount }} sub-topics</span>
-            <span v-if="data.messageCount" class="ml-2">{{ data.messageCount }} msgs</span>
+            <span v-if="nodeData.subTopicCount">{{ nodeData.subTopicCount }} sub-topics</span>
+            <span v-if="nodeData.messageCount" class="ml-2">{{ nodeData.messageCount }} msgs</span>
           </span>
         </span>
       </template>
     </el-tree>
     <my-dialog
+      v-model:visible="visualizeTreeDialogVisible"
       top="30px"
       :fullscreen="true"
-      :visible.sync="visualizeTreeDialogVisible"
       :title="$t('viewer.visualizeTree')"
       width="96%"
       class="visualize-tree-dialog"
@@ -96,19 +104,19 @@
       @close="handleVisualizeTreeDialogClose"
       @open="handleVisualizeTreeDialogOpen"
     >
-      <el-select size="small" v-model="selectedTreeRoot" class="my-3 ml-3" :style="{ width: '250px' }">
+      <el-select v-model="selectedTreeRoot" size="small" class="my-3 ml-3" :style="{ width: '250px' }">
         <el-option
           v-for="node in data"
           :key="node.id"
-          :label="`${node.connectionInfo.name}@${node.label}`"
+          :label="node.connectionInfo ? `${node.connectionInfo.name}@${node.label}` : node.label"
           :value="node.id"
         >
         </el-option>
       </el-select>
       <el-input-number
+        v-model="defaultExpandLevel"
         controls-position="right"
         class="ml-3"
-        v-model="defaultExpandLevel"
         :min="0"
         size="small"
         @change="handleExpandLevelChange"
@@ -126,21 +134,19 @@
         v-if="selectedTreeData"
         id="tree-view"
         :data="selectedTreeData"
-        :defaultExpandLevel="defaultExpandLevel"
+        :default-expand-level="defaultExpandLevel"
         style="height: calc(100vh - 230px)"
-        :tooltipFormatter="tooltipFormatter"
+        :tooltip-formatter="tooltipFormatter"
       />
     </my-dialog>
   </div>
 </template>
 
 <script lang="ts">
-import { Component, Vue, Watch, Prop } from 'vue-property-decorator'
-import { Getter } from 'vuex-class'
+import { defineComponent, PropType } from 'vue'
+import { mapGetters } from 'vuex'
 import debounce from 'lodash/debounce'
-// Element styles come from the shared customized theme.
-import { Tree } from 'element-ui'
-import { ComponentOptions, CreateElement, VNode, VueConstructor } from 'vue'
+import type { ElTree } from 'element-plus'
 import { getAllIDs, isPayloadEmpty } from '@/utils/topicTree'
 import { escapeHtml } from '@/utils/highlightSearch'
 import MyDialog from '@/components/MyDialog.vue'
@@ -148,259 +154,234 @@ import TreeVisual from '@/components/charts/TreeVisual.vue'
 
 const MAX_EXPAND_ALL_NODES = 1000
 
-// el-tree's per-node collapse animation forces a layout per node; bulk toggles took tens of seconds.
-const ElTreeNode = (Tree as unknown as ComponentOptions<Vue>).components!.ElTreeNode as unknown as VueConstructor
-const ElTreeNodeWithoutAnimation = Vue.extend({
-  extends: ElTreeNode,
-  name: 'ElTreeNode',
-  components: {
-    ElCollapseTransition: {
-      functional: true,
-      render: (h: CreateElement, { children }: { children: VNode[] }) => children,
-    },
-  },
-})
-const ElTree = Vue.extend({ extends: Tree, components: { ElTreeNode: ElTreeNodeWithoutAnimation } })
-
-@Component({
+export default defineComponent({
+  name: 'TreeView',
   components: {
     MyDialog,
     TreeVisual,
-    ElTree,
   },
-})
-export default class TreeView extends Vue {
-  @Prop({ default: () => [] }) public data!: TopicTreeNode[]
-
-  @Getter('currentTheme') private currentTheme!: Theme
-
-  private expandedKeys: string[] = []
-  private filterText = ''
-  private visualizeTreeDialogVisible = false
-  private selectedTreeRoot: string | null = null
-  private defaultExpandLevel = 4
-
-  get selectedTreeData(): EChartsTreeNode | null {
-    if (!this.selectedTreeRoot) {
-      return null
+  props: {
+    data: {
+      type: Array as PropType<TopicTreeNode[]>,
+      default: () => [],
+    },
+  },
+  emits: ['node-click', 'clear-tree', 'sync-connection'],
+  data() {
+    return {
+      expandedKeys: [] as string[],
+      filterText: '',
+      visualizeTreeDialogVisible: false,
+      selectedTreeRoot: null as string | null,
+      defaultExpandLevel: 4,
+      defaultProps: {
+        children: 'children',
+        label: 'label',
+      },
+      debounceFilter: null as ReturnType<typeof debounce> | null,
     }
-    const selectedTree = this.data.find((tree) => tree.id === this.selectedTreeRoot)
-    return selectedTree ? this.convertToEChartsFormat(selectedTree) : null
-  }
+  },
+  computed: {
+    ...mapGetters(['currentTheme']),
+    selectedTreeData(): EChartsTreeNode | null {
+      if (!this.selectedTreeRoot) {
+        return null
+      }
+      const selectedTree = this.data.find((tree) => tree.id === this.selectedTreeRoot)
+      return selectedTree ? this.convertToEChartsFormat(selectedTree) : null
+    },
+    treeRef(): InstanceType<typeof ElTree> {
+      return this.$refs.tree as InstanceType<typeof ElTree>
+    },
+  },
+  watch: {
+    filterText(val: string) {
+      // Debounced: every keystroke used to walk the whole tree synchronously.
+      this.debounceFilter?.(val)
+    },
+    data() {
+      this.$nextTick(() => {
+        // Keep the filter text when data changes
+        if (this.filterText) {
+          this.treeRef.filter(this.filterText)
+        }
+      })
+    },
+  },
+  created() {
+    this.debounceFilter = debounce(this.applyFilter, 250)
+  },
+  beforeUnmount() {
+    this.debounceFilter?.cancel()
+  },
+  methods: {
+    transformTreeAncestors(treeAncestors: { name: string }[]) {
+      return treeAncestors
+        .filter((ancestor, index) => ancestor.name !== '' && index !== 1)
+        .map((ancestor) => ancestor.name)
+        .join('/')
+    },
+    tooltipFormatter(params: Record<string, any>): string {
+      if (!params.data) {
+        return `<div>Label: ${escapeHtml(String(params.name))}</div>`
+      }
 
-  private transformTreeAncestors(treeAncestors: { name: string }[]) {
-    return treeAncestors
-      .filter((ancestor, index) => ancestor.name !== '' && index !== 1)
-      .map((ancestor) => ancestor.name)
-      .join('/')
-  }
+      const { data, treeAncestors } = params
+      const row = (label: string, value: unknown) =>
+        `<div>${label}: <span class="tooltip-topic-value">${escapeHtml(String(value))}</span></div>`
+      const tooltipParts = []
 
-  private tooltipFormatter(params: Record<string, any>): string {
-    if (!params.data) {
-      return `<div>Label: ${escapeHtml(String(params.name))}</div>`
-    }
+      if (treeAncestors) {
+        tooltipParts.push(row('Full Topic', this.transformTreeAncestors(treeAncestors)))
+      }
 
-    const { data, treeAncestors } = params
-    const row = (label: string, value: unknown) =>
-      `<div>${label}: <span class="tooltip-topic-value">${escapeHtml(String(value))}</span></div>`
-    const tooltipParts = []
+      tooltipParts.push(
+        row('Label', data.label),
+        row('Messages', data.messageCount),
+        row('Sub-topics', data.subTopicCount),
+      )
 
-    if (treeAncestors) {
-      tooltipParts.push(row('Full Topic', this.transformTreeAncestors(treeAncestors)))
-    }
+      if (data.message) {
+        const maxLength = 50
+        const payload = data.message.payload
+        const truncatedPayload = payload.length > maxLength ? `${payload.slice(0, maxLength)}...` : payload
+        tooltipParts.push(row('Last payload', truncatedPayload), row('Received Time', data.message.createAt))
+      }
 
-    tooltipParts.push(
-      row('Label', data.label),
-      row('Messages', data.messageCount),
-      row('Sub-topics', data.subTopicCount),
-    )
-
-    if (data.message) {
-      const maxLength = 50
-      const payload = data.message.payload
-      const truncatedPayload = payload.length > maxLength ? `${payload.slice(0, maxLength)}...` : payload
-      tooltipParts.push(row('Last payload', truncatedPayload), row('Received Time', data.message.createAt))
-    }
-
-    return tooltipParts.join('')
-  }
-
-  get treeRef(): Tree {
-    return this.$refs.tree as Tree
-  }
-
-  @Watch('filterText')
-  private filterTextChange(val: string) {
-    // Debounced: every keystroke used to walk the whole tree synchronously.
-    this.debounceFilter(val)
-  }
-
-  private applyFilter(val: string) {
-    this.$nextTick(() => {
-      this.treeRef.filter(val)
-    })
-  }
-
-  private debounceFilter = debounce(this.applyFilter, 250)
-
-  /** Keep huge payloads out of the DOM: the tag visually ellipsizes anyway. */
-  private truncatePayload(payload: string): string {
-    const maxLength = 120
-    return payload.length > maxLength ? `${payload.slice(0, maxLength)}…` : payload
-  }
-
-  @Watch('data')
-  private onDataChange() {
-    this.$nextTick(() => {
-      // Keep the filter text when data changes
+      return tooltipParts.join('')
+    },
+    applyFilter(val: string) {
+      this.$nextTick(() => {
+        this.treeRef.filter(val)
+      })
+    },
+    /** Keep huge payloads out of the DOM: the tag visually ellipsizes anyway. */
+    truncatePayload(payload: string): string {
+      const maxLength = 120
+      return payload.length > maxLength ? `${payload.slice(0, maxLength)}…` : payload
+    },
+    // el-tree does not watch children of unrendered nodes; its typings omit updateChildren.
+    syncChildren(parentId: string) {
+      const node = this.treeRef.getNode(parentId) as unknown as { updateChildren(): void } | null
+      node?.updateChildren()
       if (this.filterText) {
         this.treeRef.filter(this.filterText)
       }
-    })
-  }
-
-  // el-tree does not watch children of unrendered nodes; its typings omit updateChildren.
-  public syncChildren(parentId: string) {
-    const node = this.treeRef.getNode(parentId) as unknown as { updateChildren(): void } | null
-    node?.updateChildren()
-    if (this.filterText) {
-      this.treeRef.filter(this.filterText)
-    }
-  }
-
-  public syncManyChildren(parentIds: Iterable<string>) {
-    for (const parentId of parentIds) {
-      const node = this.treeRef.getNode(parentId) as unknown as { updateChildren(): void } | null
-      node?.updateChildren()
-    }
-    if (this.filterText) {
-      this.treeRef.filter(this.filterText)
-    }
-  }
-
-  private defaultProps = {
-    children: 'children',
-    label: 'label',
-  }
-
-  private filterNode(value: string, data: TopicTreeNode) {
-    if (!value) return true
-    return data.label.toLowerCase().indexOf(value.toLowerCase()) !== -1
-  }
-
-  private handleNodeClick(data: TopicTreeNode) {
-    this.$emit('node-click', data)
-  }
-
-  private handleNodeExpand(data: TopicTreeNode) {
-    if (!this.expandedKeys.includes(data.id)) {
-      this.expandedKeys.push(data.id)
-    }
-  }
-
-  private handleNodeCollapse(data: TopicTreeNode) {
-    const collapsed = new Set(getAllIDs([data]))
-    this.expandedKeys = this.expandedKeys.filter((id) => !collapsed.has(id))
-  }
-
-  private expandAll() {
-    const ids = getAllIDs(this.data)
-    if (ids.length <= MAX_EXPAND_ALL_NODES) {
-      this.expandedKeys = ids
-      return
-    }
-    this.$confirm(
-      this.$tc('viewer.expandAllLargeTreeConfirm', ids.length, { count: ids.length }),
-      this.$tc('common.warning'),
-      {
-        confirmButtonText: this.$tc('common.confirm'),
-        cancelButtonText: this.$tc('common.cancel'),
-        type: 'warning',
-      },
-    )
-      .then(() => {
+    },
+    syncManyChildren(parentIds: Iterable<string>) {
+      for (const parentId of parentIds) {
+        const node = this.treeRef.getNode(parentId) as unknown as { updateChildren(): void } | null
+        node?.updateChildren()
+      }
+      if (this.filterText) {
+        this.treeRef.filter(this.filterText)
+      }
+    },
+    filterNode(value: string, data: TopicTreeNode) {
+      if (!value) return true
+      return data.label.toLowerCase().indexOf(value.toLowerCase()) !== -1
+    },
+    handleNodeClick(data: TopicTreeNode) {
+      this.$emit('node-click', data)
+    },
+    handleNodeExpand(data: TopicTreeNode) {
+      if (!this.expandedKeys.includes(data.id)) {
+        this.expandedKeys.push(data.id)
+      }
+    },
+    handleNodeCollapse(data: TopicTreeNode) {
+      const collapsed = new Set(getAllIDs([data]))
+      this.expandedKeys = this.expandedKeys.filter((id) => !collapsed.has(id))
+    },
+    expandAll() {
+      const ids = getAllIDs(this.data)
+      if (ids.length <= MAX_EXPAND_ALL_NODES) {
         this.expandedKeys = ids
-      })
-      .catch(() => undefined)
-  }
+        return
+      }
+      this.$confirm(
+        this.$tc('viewer.expandAllLargeTreeConfirm', ids.length, { count: ids.length }),
+        this.$tc('common.warning'),
+        {
+          confirmButtonText: this.$tc('common.confirm'),
+          cancelButtonText: this.$tc('common.cancel'),
+          type: 'warning',
+        },
+      )
+        .then(() => {
+          this.expandedKeys = ids
+        })
+        .catch(() => undefined)
+    },
+    collapseAll() {
+      const collapseNode = (node: TopicTreeNode) => {
+        if (node.children && node.children.length > 0) {
+          node.children.forEach(collapseNode)
+        }
+        const treeNode = this.treeRef.getNode(node.id)
+        if (treeNode) {
+          treeNode.expanded = false
+        }
+      }
+      this.data.forEach(collapseNode)
+      this.expandedKeys = []
+    },
+    checkPayloadEmpty(payload: string | Buffer | null | undefined): boolean {
+      return isPayloadEmpty(payload)
+    },
+    isTextOverflow(data: TopicTreeNode, node: any): boolean {
+      const fullText =
+        data.connectionInfo && data.connectionInfo.name ? `${data.connectionInfo.name}@${node.label}` : node.label
+      return fullText.length > 50
+    },
+    handleCommand(command: string) {
+      switch (command) {
+        case 'clearTree':
+          this.clearTree()
+          break
+        case 'visualizeTree':
+          this.selectedTreeRoot = this.data.length > 0 ? this.data[0].id : null
+          this.visualizeTreeDialogVisible = true
+          break
+        case 'syncConnection':
+          this.syncConnection()
+          break
+      }
+    },
+    convertToEChartsFormat(node: TopicTreeNode): EChartsTreeNode {
+      const result: EChartsTreeNode = {
+        name: node.label,
+        id: node.id,
+        label: node.label,
+        messageCount: node.messageCount || 0,
+        subTopicCount: node.subTopicCount || 0,
+        message: node.message,
+      }
 
-  private collapseAll() {
-    const collapseNode = (node: TopicTreeNode) => {
       if (node.children && node.children.length > 0) {
-        node.children.forEach(collapseNode)
+        result.children = node.children.map((child) => this.convertToEChartsFormat(child))
       }
-      const treeNode = this.treeRef.getNode(node.id)
-      if (treeNode) {
-        treeNode.expanded = false
-      }
-    }
-    this.data.forEach(collapseNode)
-    this.expandedKeys = []
-  }
 
-  private checkPayloadEmpty(payload: string | Buffer | null | undefined): boolean {
-    return isPayloadEmpty(payload)
-  }
-
-  private isTextOverflow(data: TopicTreeNode, node: any): boolean {
-    const fullText =
-      data.connectionInfo && data.connectionInfo.name ? `${data.connectionInfo.name}@${node.label}` : node.label
-    return fullText.length > 50
-  }
-
-  private handleCommand(command: string) {
-    switch (command) {
-      case 'clearTree':
-        this.clearTree()
-        break
-      case 'visualizeTree':
-        this.selectedTreeRoot = this.data.length > 0 ? this.data[0].id : null
-        this.visualizeTreeDialogVisible = true
-        break
-      case 'syncConnection':
-        this.syncConnection()
-        break
-    }
-  }
-
-  private convertToEChartsFormat(node: TopicTreeNode): EChartsTreeNode {
-    const result: EChartsTreeNode = {
-      name: node.label,
-      id: node.id,
-      label: node.label,
-      messageCount: node.messageCount || 0,
-      subTopicCount: node.subTopicCount || 0,
-      message: node.message,
-    }
-
-    if (node.children && node.children.length > 0) {
-      result.children = node.children.map((child) => this.convertToEChartsFormat(child))
-    }
-
-    return result
-  }
-
-  private clearTree() {
-    this.$emit('clear-tree')
-  }
-
-  private syncConnection() {
-    this.$emit('sync-connection')
-  }
-
-  private handleVisualizeTreeDialogClose() {
-    this.selectedTreeRoot = null
-  }
-
-  private handleVisualizeTreeDialogOpen() {
-    const expandLevel = localStorage.getItem('tree-view-expand-level')
-    this.defaultExpandLevel = expandLevel ? parseInt(expandLevel) : 4
-  }
-
-  private handleExpandLevelChange(val: number) {
-    localStorage.setItem('tree-view-expand-level', val.toString())
-  }
-}
+      return result
+    },
+    clearTree() {
+      this.$emit('clear-tree')
+    },
+    syncConnection() {
+      this.$emit('sync-connection')
+    },
+    handleVisualizeTreeDialogClose() {
+      this.selectedTreeRoot = null
+    },
+    handleVisualizeTreeDialogOpen() {
+      const expandLevel = localStorage.getItem('tree-view-expand-level')
+      this.defaultExpandLevel = expandLevel ? parseInt(expandLevel) : 4
+    },
+    handleExpandLevelChange(val: number) {
+      localStorage.setItem('tree-view-expand-level', val.toString())
+    },
+  },
+})
 </script>
 
 <style lang="scss">
@@ -490,9 +471,17 @@ export default class TreeView extends Vue {
       }
     }
   }
+  // Disable Element Plus per-node collapse animations so bulk expand/collapse stays fast.
   .el-tree-node__children {
     padding-left: 12px;
     width: 100%;
+    transition: none !important;
+    animation: none !important;
+  }
+  .el-collapse-transition-enter-active,
+  .el-collapse-transition-leave-active {
+    transition: none !important;
+    animation: none !important;
   }
   .el-tree__empty-text {
     color: var(--color-text-light);

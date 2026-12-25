@@ -2,7 +2,7 @@
   <div class="viewer-view rightbar">
     <div class="titlebar flex items-center">
       <h1>{{ $t('viewer.viewer') }}</h1>
-      <el-tag class="ml-2" size="mini" type="info">Beta</el-tag>
+      <el-tag class="ml-2" size="small" type="info">Beta</el-tag>
     </div>
     <div class="viewer-view-tabs">
       <el-tabs v-model="activeTab" @tab-click="handleTabClick">
@@ -17,7 +17,7 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Watch } from 'vue-property-decorator'
+import { defineComponent } from 'vue'
 
 enum ViewerTab {
   TopicTree = 'TopicTree',
@@ -26,27 +26,35 @@ enum ViewerTab {
   PayloadInspector = 'PayloadInspector',
 }
 
-@Component
-export default class Viewer extends Vue {
-  private activeTab = ViewerTab.TopicTree
-
-  @Watch('$route.name')
-  private setDefaultTab() {
-    this.activeTab = this.$route.name as ViewerTab
-  }
-
+export default defineComponent({
+  name: 'Viewer',
+  data() {
+    return {
+      activeTab: ViewerTab.TopicTree as ViewerTab,
+    }
+  },
+  watch: {
+    '$route.name'() {
+      this.setDefaultTab()
+    },
+  },
   created() {
     this.setDefaultTab()
-  }
-
-  private handleTabClick(tab: { name: ViewerTab }) {
-    this.$router.push({ name: tab.name })
-  }
-}
+  },
+  methods: {
+    setDefaultTab() {
+      this.activeTab = this.$route.name as ViewerTab
+    },
+    handleTabClick(tab: { paneName?: string | number; props?: { name?: string | number }; name?: ViewerTab }) {
+      const name = (tab.paneName ?? tab.props?.name ?? tab.name) as ViewerTab
+      this.$router.push({ name })
+    },
+  },
+})
 </script>
 
 <style lang="scss">
-@import '~@/assets/scss/mixins.scss';
+@import '@/assets/scss/mixins.scss';
 
 .viewer-view {
   position: relative;

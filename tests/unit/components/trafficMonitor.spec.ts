@@ -5,7 +5,7 @@ import TrafficMonitor from '@/views/viewer/TrafficMonitor.vue'
 import MessageService from '@/database/services/MessageService'
 import { globalEventBus } from '@/utils/globalEventBus'
 
-const options = (TrafficMonitor as any).options
+const options = TrafficMonitor as any
 
 describe('TrafficMonitor hidden replay and persistence', () => {
   const originalHidden = Object.getOwnPropertyDescriptor(document, 'hidden')
@@ -131,7 +131,7 @@ describe('TrafficMonitor hidden replay and persistence', () => {
       await new Promise((resolve) => setTimeout(resolve, 1100))
       expect(pushedCount).to.equal(0)
     } finally {
-      await runHook(options.beforeDestroy)
+      await runHook(options.beforeUnmount)
     }
   })
 })

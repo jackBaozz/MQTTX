@@ -1,33 +1,33 @@
 <template>
-  <div class="dashboard-header" :style="{ left: leftValue }" v-if="!isAddingWidget">
+  <div v-if="!isAddingWidget" class="dashboard-header" :style="{ left: leftValue }">
     <div class="header-container">
       <div
         v-if="!showDashboardsList"
         class="sidebar-toggle-button"
-        @click="$emit('toggle-list', true)"
         :title="$t('viewer.dashboards')"
+        @click="$emit('toggle-list', true)"
       >
         <i class="iconfont icon-show-connections"></i>
       </div>
       <div class="header-main-content">
         <transition name="el-zoom-in-top" mode="out-in">
-          <div v-if="editingInTopbar" class="dashboard-edit-form" key="edit">
+          <div v-if="editingInTopbar" key="edit" class="dashboard-edit-form">
             <el-input
               ref="editNameInput"
+              v-model="editDashboard.name"
               size="small"
               class="name-input"
-              v-model="editDashboard.name"
               :placeholder="$t('connections.name')"
-              @keyup.enter.native="handleSaveDashboardEdit"
-              @keyup.esc.native="cancelEditTopbar"
+              @keyup.enter="handleSaveDashboardEdit"
+              @keyup.esc="cancelEditTopbar"
             />
             <el-input
+              v-model="editDashboard.description"
               size="small"
               class="description-input"
-              v-model="editDashboard.description"
               :placeholder="$t('viewer.description')"
-              @keyup.enter.native="handleSaveDashboardEdit"
-              @keyup.esc.native="cancelEditTopbar"
+              @keyup.enter="handleSaveDashboardEdit"
+              @keyup.esc="cancelEditTopbar"
             />
             <el-button size="small" type="primary" @click="handleSaveDashboardEdit">
               {{ $t('common.save') }}
@@ -36,15 +36,15 @@
               {{ $t('common.cancel') }}
             </el-button>
           </div>
-          <div v-else class="dashboard-view-section" key="default">
+          <div v-else key="default" class="dashboard-view-section">
             <!-- With the list open, its selected row already names the dashboard -->
             <template v-if="!showDashboardsList">
               <el-select
-                :value="selectedDashboardId"
-                size="mini"
+                :model-value="selectedDashboardId"
+                size="small"
                 :placeholder="$t('viewer.dashboard')"
-                @change="$emit('dashboard-selected', $event)"
                 style="width: 180px"
+                @change="$emit('dashboard-selected', $event)"
               >
                 <el-option
                   v-for="dashboard in dashboards"
@@ -60,17 +60,17 @@
                 :title="$t('common.edit')"
                 @click="toEditDashboard"
               >
-                <i class="el-icon-edit"></i>
+                <el-icon class="el-icon-edit"><el-icon-edit /></el-icon>
               </a>
             </template>
             <TimeRangeSelect
               v-if="selectedDashboard"
-              :value="timeRangeModel"
-              size="mini"
+              :model-value="timeRangeModel"
+              size="small"
               compact
-              @range-relative="$emit('time-range-select', $event)"
               :time-range-type="timeRangeType"
               :duration="duration"
+              @range-relative="$emit('time-range-select', $event)"
             />
             <div class="flex-spacer"></div>
             <el-button
@@ -90,65 +90,97 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop } from 'vue-property-decorator'
+import { defineComponent, PropType } from 'vue'
 import TimeRangeSelect from '@/components/TimeRangeSelect.vue'
 
-@Component({
+export default defineComponent({
+  name: 'DashboardHeader',
   components: {
     TimeRangeSelect,
   },
+  props: {
+    showDashboardsList: {
+      type: Boolean,
+      required: true,
+    },
+    listOffset: {
+      type: Number,
+      required: true,
+    },
+    selectedDashboardId: {
+      type: String as PropType<string | null>,
+      default: null,
+    },
+    dashboards: {
+      type: Array as PropType<DashboardModel[]>,
+      required: true,
+    },
+    selectedDashboard: {
+      type: Object as PropType<DashboardModel | null>,
+      default: null,
+    },
+    timeRangeModel: {
+      type: Array as unknown as PropType<[string, string]>,
+      required: true,
+    },
+    timeRangeType: {
+      type: String as PropType<'live' | 'static'>,
+      required: true,
+    },
+    duration: {
+      type: Number,
+      required: true,
+    },
+    isAddingWidget: {
+      type: Boolean,
+      required: true,
+    },
+  },
+  emits: ['toggle-list', 'dashboard-selected', 'time-range-select', 'add-visualization', 'save-dashboard'],
+  data() {
+    return {
+      editingInTopbar: false,
+      editDashboard: { name: '', description: '' } as Partial<DashboardModel>,
+    }
+  },
+  computed: {
+    leftValue(): string {
+      return this.showDashboardsList ? `${this.listOffset}px` : '0px'
+    },
+  },
+  methods: {
+    toEditDashboard(): void {
+      if (!this.selectedDashboard) return
+      this.editingInTopbar = true
+      this.editDashboard = {
+        name: this.selectedDashboard.name,
+        description: this.selectedDashboard.description,
+      }
+      this.$nextTick(() => {
+        const input = this.$refs.editNameInput as unknown as { focus(): void }
+        input?.focus?.()
+      })
+    },
+    async handleSaveDashboardEdit(): Promise<void> {
+      if (!this.selectedDashboard?.id) return
+      const updates = {
+        id: this.selectedDashboard.id,
+        ...this.editDashboard,
+      }
+      this.$emit('save-dashboard', updates)
+      this.cancelEditTopbar()
+    },
+    cancelEditTopbar(): void {
+      this.editingInTopbar = false
+      this.editDashboard = { name: '', description: '' }
+    },
+  },
 })
-export default class DashboardHeader extends Vue {
-  @Prop({ required: true }) showDashboardsList!: boolean
-  @Prop({ required: true }) listOffset!: number
-  @Prop({ required: true }) selectedDashboardId!: string | null
-  @Prop({ required: true }) dashboards!: DashboardModel[]
-  @Prop({ required: true }) selectedDashboard!: DashboardModel | null
-  @Prop({ required: true }) timeRangeModel!: [string, string]
-  @Prop({ required: true }) timeRangeType!: 'live' | 'static'
-  @Prop({ required: true }) duration!: number
-  @Prop({ required: true }) isAddingWidget!: boolean
-
-  private editingInTopbar = false
-  private editDashboard: Partial<DashboardModel> = { name: '', description: '' }
-
-  get leftValue(): string {
-    return this.showDashboardsList ? `${this.listOffset}px` : '0px'
-  }
-
-  private toEditDashboard(): void {
-    if (!this.selectedDashboard) return
-    this.editingInTopbar = true
-    this.editDashboard = {
-      name: this.selectedDashboard.name,
-      description: this.selectedDashboard.description,
-    }
-    this.$nextTick(() => {
-      const input = this.$refs.editNameInput as unknown as { focus(): void }
-      input?.focus?.()
-    })
-  }
-
-  private async handleSaveDashboardEdit(): Promise<void> {
-    if (!this.selectedDashboard?.id) return
-    const updates = {
-      id: this.selectedDashboard.id,
-      ...this.editDashboard,
-    }
-    this.$emit('save-dashboard', updates)
-    this.cancelEditTopbar()
-  }
-
-  private cancelEditTopbar(): void {
-    this.editingInTopbar = false
-    this.editDashboard = { name: '', description: '' }
-  }
-}
 </script>
 
 <style lang="scss">
-@import '~@/assets/scss/variable.scss';
-@import '~@/assets/scss/mixins.scss';
+@import '@/assets/scss/variable.scss';
+@import '@/assets/scss/mixins.scss';
 
 .dashboard-header {
   position: absolute;
@@ -255,7 +287,8 @@ export default class DashboardHeader extends Vue {
         font-weight: 500;
         transition: color 0.15s ease, border-color 0.15s ease;
 
-        i {
+        i,
+        .el-icon {
           font-size: 14px;
         }
 

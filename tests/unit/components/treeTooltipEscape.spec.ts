@@ -2,8 +2,8 @@ import { expect } from 'chai'
 import TreeView from '@/widgets/TreeView.vue'
 import JSONViewer from '@/widgets/JSONViewer.vue'
 
-const treeMethods = (TreeView as any).options.methods
-const jsonViewerMethods = (JSONViewer as any).options.methods
+const treeMethods = (TreeView as any).methods
+const jsonViewerMethods = (JSONViewer as any).methods
 
 const XSS = '<img src=x onerror=alert(1)>'
 

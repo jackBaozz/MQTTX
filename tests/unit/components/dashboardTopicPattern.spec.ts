@@ -1,7 +1,6 @@
 import '../mocks/browserStorage'
 import { expect } from 'chai'
-import Vue from 'vue'
-import { shallowMount, Wrapper } from '@vue/test-utils'
+import { shallowMount, VueWrapper } from '@vue/test-utils'
 import { Container } from 'typedi'
 import DashboardView from '@/views/viewer/dashboard/DashboardView.vue'
 import MessageService from '@/database/services/MessageService'
@@ -30,12 +29,15 @@ describe('Dashboard live widget topic patterns', () => {
     const originalGet = Container.get
     Container.get = ((type: unknown) =>
       type === MessageService ? { getMessagesByTopicPattern: async () => [] } : {}) as typeof Container.get
-    let wrapper: Wrapper<Vue> | undefined
+    let wrapper: VueWrapper<any> | undefined
     try {
       wrapper = shallowMount(DashboardView, {
-        propsData: { widgets, timeRangeType: 'live' },
-        stubs: ['el-tooltip'],
-        mocks: { $t: (key: string) => key },
+        props: { widgets, timeRangeType: 'live' },
+        global: {
+          stubs: ['el-tooltip', 'el-icon', 'el-icon-warning'],
+          renderStubDefaultSlot: true,
+          mocks: { $t: (key: string) => key },
+        },
       })
       await new Promise((resolve) => setTimeout(resolve, 0))
       for (const [topic, payload, connectionId] of [
@@ -51,7 +53,7 @@ describe('Dashboard live widget topic patterns', () => {
       }
       await new Promise((resolve) => setTimeout(resolve, 1100))
       await wrapper.vm.$nextTick()
-      const values = wrapper.findAll({ name: 'WidgetRenderer' }).wrappers.map((renderer) => ({
+      const values = wrapper.findAllComponents({ name: 'WidgetRenderer' }).map((renderer) => ({
         id: renderer.props('widget').id,
         value: renderer.props('data')?.value,
       }))
@@ -63,7 +65,7 @@ describe('Dashboard live widget topic patterns', () => {
         { id: 'unmatched', value: undefined },
       ])
     } finally {
-      wrapper?.destroy()
+      wrapper?.unmount()
       Container.get = originalGet
     }
   })
@@ -99,17 +101,20 @@ describe('Dashboard live widget topic patterns', () => {
     const originalGet = Container.get
     Container.get = ((type: unknown) =>
       type === MessageService ? { getMessagesByTopicPattern: async () => history } : {}) as typeof Container.get
-    let wrapper: Wrapper<Vue> | undefined
+    let wrapper: VueWrapper<any> | undefined
     try {
       wrapper = shallowMount(DashboardView, {
-        propsData: { widgets, timeRangeType: 'static', timeRange },
-        stubs: ['el-tooltip'],
-        mocks: { $t: (key: string) => key },
+        props: { widgets, timeRangeType: 'static', timeRange },
+        global: {
+          stubs: ['el-tooltip', 'el-icon', 'el-icon-warning'],
+          renderStubDefaultSlot: true,
+          mocks: { $t: (key: string) => key },
+        },
       })
       await new Promise((resolve) => setTimeout(resolve, 50))
 
       const pointCount = () =>
-        wrapper!.findAll({ name: 'WidgetRenderer' }).wrappers[0].props('data')?.chartData?.xData.length
+        wrapper!.findAllComponents({ name: 'WidgetRenderer' })[0].props('data')?.chartData?.xData.length
 
       expect(pointCount()).to.equal(60)
 
@@ -124,7 +129,7 @@ describe('Dashboard live widget topic patterns', () => {
       // A static range loaded its full history; one more point must not trim it.
       expect(pointCount()).to.equal(61)
     } finally {
-      wrapper?.destroy()
+      wrapper?.unmount()
       Container.get = originalGet
     }
   })

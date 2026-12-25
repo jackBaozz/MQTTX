@@ -6,7 +6,7 @@
         <!-- Segmented Control for View Mode -->
         <div class="view-mode-control">
           <button class="segment" :class="{ active: activeViewMode === 'diff' }" @click="activeViewMode = 'diff'">
-            <i class="el-icon-files"></i>
+            <el-icon class="el-icon-files"><el-icon-files /></el-icon>
             {{ $t('viewer.diffView') }}
           </button>
           <button class="segment" :class="{ active: activeViewMode === 'tree' }" @click="activeViewMode = 'tree'">
@@ -55,14 +55,14 @@
         v-if="activeViewMode === 'diff'"
         :key="componentKey"
         :messages="messagesData.list"
-        :hasMore="hasMore"
+        :has-more="hasMore"
         @request-older="loadMessages(true)"
       />
       <JsonViewer
         v-else-if="activeViewMode === 'tree'"
         :key="componentKey"
         :messages="messagesData.list"
-        :hasMore="hasMore"
+        :has-more="hasMore"
         @request-older="loadMessages(true)"
       />
     </div>
@@ -70,140 +70,134 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue } from 'vue-property-decorator'
-import { Getter } from 'vuex-class'
+import { defineComponent } from 'vue'
+import { mapGetters } from 'vuex'
 import ConnectionSelect from '@/components/ConnectionSelect.vue'
 import TopicSelect from '@/components/TopicSelect.vue'
 import useServices from '@/database/useServices'
 import DiffView from '@/widgets/DiffView.vue'
 import JsonViewer from '@/widgets/JSONViewer.vue'
-import MsgTypeTabs from '@/components/MsgTypeTabs.vue'
 
-@Component({
+const MAX_LOADED_MESSAGES = 2000
+
+export default defineComponent({
+  name: 'PayloadInspector',
   components: {
     ConnectionSelect,
     TopicSelect,
     DiffView,
     JsonViewer,
-    MsgTypeTabs,
+  },
+  data() {
+    return {
+      selectedConnectionId: '',
+      selectedTopic: '',
+      hasMoreMessages: true,
+      messagesData: {
+        list: [],
+        total: 0,
+        publishedTotal: 0,
+        receivedTotal: 0,
+        limit: 20,
+        page: 1,
+      } as MessagePaginationModel,
+      currentMessageType: 'all' as MessageType,
+      activeViewMode: 'diff' as 'diff' | 'tree',
+    }
+  },
+  computed: {
+    ...mapGetters(['activeConnection']),
+    componentKey(): string {
+      return `${this.selectedConnectionId}-${this.selectedTopic}-${this.currentMessageType}-${this.activeViewMode}`
+    },
+    hasMore(): boolean {
+      return this.hasMoreMessages
+    },
+  },
+  methods: {
+    async onConnectionChange(connectionId: string) {
+      this.selectedConnectionId = connectionId
+      this.selectedTopic = this.getRecentTopic()
+      this.resetMessagesData()
+    },
+    getRecentTopic(): string {
+      if (!this.selectedConnectionId) return ''
+      const key = `recent_topic_${this.selectedConnectionId}`
+      const topic = localStorage.getItem(key)
+      return topic || ''
+    },
+    onTopicChange(topic: string) {
+      this.selectedTopic = topic
+      if (this.selectedConnectionId && topic) {
+        const key = `recent_topic_${this.selectedConnectionId}`
+        localStorage.setItem(key, topic)
+      }
+      if (topic) {
+        this.loadMessages()
+      } else {
+        this.resetMessagesData()
+      }
+    },
+    resetMessagesData(): void {
+      this.messagesData = {
+        list: [],
+        total: 0,
+        publishedTotal: 0,
+        receivedTotal: 0,
+        limit: 20,
+        page: 1,
+      }
+    },
+    async loadMessages(append = false, msgType?: MessageType): Promise<void> {
+      if (!this.selectedConnectionId || !this.selectedTopic) {
+        return
+      }
+      const page = append ? this.messagesData.page + 1 : 1
+      const typeToUse = msgType || this.currentMessageType || 'all'
+
+      try {
+        const { messageService } = useServices()
+        const result = await messageService.get(this.selectedConnectionId, {
+          page,
+          limit: this.messagesData.limit,
+          msgType: typeToUse,
+          topic: this.selectedTopic,
+          preserveOrder: true,
+          // The inspector view never shows totals; skip the per-page aggregate.
+          includeCounts: false,
+        })
+
+        // Freeze message records so Vue skips recursive observation across historical payloads.
+        const frozenItems = result.list.map((msg) => Object.freeze(msg))
+        const nextList = append
+          ? (Object.freeze([...this.messagesData.list, ...frozenItems]) as MessageModel[])
+          : (Object.freeze(frozenItems) as MessageModel[])
+
+        if (append) {
+          this.messagesData.list = nextList
+          this.messagesData.page = page
+        } else {
+          this.messagesData = {
+            ...result,
+            list: nextList,
+            page: page,
+            total: result.total,
+            publishedTotal: result.publishedTotal,
+            receivedTotal: result.receivedTotal,
+          }
+        }
+        this.hasMoreMessages = result.list.length >= this.messagesData.limit && nextList.length < MAX_LOADED_MESSAGES
+      } catch (error) {
+        this.$log.error(`Failed to load messages: ${error}`)
+        this.$message.error(this.$t('viewer.failedToLoadMessages') as string)
+      }
+    },
+    onMessageTypeChange(type: MessageType) {
+      this.currentMessageType = type
+      this.loadMessages(false, type)
+    },
   },
 })
-export default class PayloadInspector extends Vue {
-  @Getter('activeConnection') private activeConnection!: ActiveConnection
-
-  private static readonly MAX_LOADED_MESSAGES = 2000
-
-  private selectedConnectionId = ''
-  private selectedTopic = ''
-  private hasMoreMessages = true
-  private messagesData: MessagePaginationModel = {
-    list: [],
-    total: 0,
-    publishedTotal: 0,
-    receivedTotal: 0,
-    limit: 20,
-    page: 1,
-  }
-
-  private currentMessageType: MessageType = 'all'
-  private activeViewMode: 'diff' | 'tree' = 'diff'
-
-  get componentKey(): string {
-    return `${this.selectedConnectionId}-${this.selectedTopic}-${this.currentMessageType}-${this.activeViewMode}`
-  }
-
-  private async onConnectionChange(connectionId: string) {
-    this.selectedConnectionId = connectionId
-    this.selectedTopic = this.getRecentTopic()
-    this.resetMessagesData()
-  }
-
-  private getRecentTopic(): string {
-    if (!this.selectedConnectionId) return ''
-    const key = `recent_topic_${this.selectedConnectionId}`
-    const topic = localStorage.getItem(key)
-    return topic || ''
-  }
-
-  private onTopicChange(topic: string) {
-    this.selectedTopic = topic
-    if (this.selectedConnectionId && topic) {
-      const key = `recent_topic_${this.selectedConnectionId}`
-      localStorage.setItem(key, topic)
-    }
-    if (topic) {
-      this.loadMessages()
-    } else {
-      this.resetMessagesData()
-    }
-  }
-
-  private resetMessagesData(): void {
-    this.messagesData = {
-      list: [],
-      total: 0,
-      publishedTotal: 0,
-      receivedTotal: 0,
-      limit: 20,
-      page: 1,
-    }
-  }
-
-  private async loadMessages(append = false, msgType?: MessageType): Promise<void> {
-    if (!this.selectedConnectionId || !this.selectedTopic) {
-      return
-    }
-    const page = append ? this.messagesData.page + 1 : 1
-    const typeToUse = msgType || this.currentMessageType || 'all'
-
-    try {
-      const { messageService } = useServices()
-      const result = await messageService.get(this.selectedConnectionId, {
-        page,
-        limit: this.messagesData.limit,
-        msgType: typeToUse,
-        topic: this.selectedTopic,
-        preserveOrder: true,
-        // The inspector view never shows totals; skip the per-page aggregate.
-        includeCounts: false,
-      })
-
-      // Freeze message records so Vue 2 skips recursive observation across historical payloads.
-      const frozenItems = result.list.map((msg) => Object.freeze(msg))
-      const nextList = append
-        ? (Object.freeze([...this.messagesData.list, ...frozenItems]) as MessageModel[])
-        : (Object.freeze(frozenItems) as MessageModel[])
-
-      if (append) {
-        this.messagesData.list = nextList
-        this.messagesData.page = page
-      } else {
-        this.messagesData = {
-          ...result,
-          list: nextList,
-          page: page,
-          total: result.total,
-          publishedTotal: result.publishedTotal,
-          receivedTotal: result.receivedTotal,
-        }
-      }
-      this.hasMoreMessages =
-        result.list.length >= this.messagesData.limit && nextList.length < PayloadInspector.MAX_LOADED_MESSAGES
-    } catch (error) {
-      this.$log.error(`Failed to load messages: ${error}`)
-      this.$message.error(this.$t('viewer.failedToLoadMessages') as string)
-    }
-  }
-
-  private get hasMore(): boolean {
-    return this.hasMoreMessages
-  }
-
-  private onMessageTypeChange(type: MessageType) {
-    this.currentMessageType = type
-    this.loadMessages(false, type)
-  }
-}
 </script>
 
 <style lang="scss" scoped>
@@ -255,7 +249,8 @@ export default class PayloadInspector extends Vue {
         transition: color 0.2s ease;
         white-space: nowrap;
 
-        i {
+        i,
+        .el-icon {
           font-size: 14px;
         }
 

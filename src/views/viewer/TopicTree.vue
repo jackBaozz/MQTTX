@@ -16,12 +16,12 @@
         <div v-else class="empty-text">{{ $t('viewer.selectedTopicInfo') }}</div>
       </el-card>
     </div>
-    <sync-topic-tree-dialog :visible.sync="syncConnectionDialogVisible" @success="handleSyncConnectionSuccess" />
+    <sync-topic-tree-dialog v-model:visible="syncConnectionDialogVisible" @success="handleSyncConnectionSuccess" />
   </div>
 </template>
 
 <script lang="ts">
-import { Component, Vue } from 'vue-property-decorator'
+import { defineComponent } from 'vue'
 import { globalEventBus } from '@/utils/globalEventBus'
 import { AGENT_DATA_CHANGED, AgentDataChangedPayload } from '@/utils/ai/agent/agentEvents'
 import TreeView from '@/widgets/TreeView.vue'
@@ -49,188 +49,30 @@ function clampRatio(ratio: number): number {
   return Math.min(Math.max(ratio, MIN_INFO_PANE_RATIO), MAX_INFO_PANE_RATIO)
 }
 
-@Component({
+export default defineComponent({
+  name: 'TopicTree',
   components: {
     TreeView,
     TreeNodeInfo,
     SyncTopicTreeDialog,
   },
-})
-export default class TopicTree extends Vue {
-  private data: TopicTreeNode[] = []
-
-  private selectedNode: TopicTreeNode | null = null
-  private subscription: Subscription | null = null
-  private messageQueue: MessageQueue<TopicTreeNode[]> | null = null
-  private pendingTopicNodes: TopicTreeNode[] = []
-  private isSavingTopicNodes = false
-
-  private syncConnectionDialogVisible = false
-
-  private infoPaneRatio = 1 / 3
-  private isResizing = false
-  private stopResizing: (() => void) | null = null
-  private pendingSyncParentIds = new Set<string>()
-  private needsFullTreeSync = false
-
-  private handleNodeClick(data: TopicTreeNode) {
-    this.selectedNode = data
-  }
-
-  private handleResizeStart(event: MouseEvent) {
-    event.preventDefault()
-    const panes = this.$refs.panes as HTMLElement | undefined
-    if (!panes) return
-    const { right, width } = panes.getBoundingClientRect()
-    const startX = event.clientX
-    this.isResizing = true
-    this.stopResizing = trackDrag(
-      event,
-      (dx) => (this.infoPaneRatio = clampRatio((right - startX - dx) / width)),
-      () => {
-        this.isResizing = false
-        localStorage.setItem(INFO_PANE_RATIO_STORAGE_KEY, this.infoPaneRatio.toString())
-      },
-    )
-  }
-
-  private handlePacketReceive(packet: Packet, connectionInfo: ConnectionModel) {
-    if (packet.cmd !== 'publish') return
-    const prevHostCount = this.data.length
-    const { updatedNodes, newNodeParentId } = updateTopicTreeNode(this.data, {
-      packet,
-      connectionInfo,
-    })
-    // Only the node that gained a child needs an el-tree sync; defer DOM sync while hidden.
-    if (typeof document !== 'undefined' && document.hidden) {
-      if (this.data.length !== prevHostCount) {
-        this.needsFullTreeSync = true
-        this.pendingSyncParentIds.clear()
-      } else if (newNodeParentId && !this.needsFullTreeSync) {
-        this.pendingSyncParentIds.add(newNodeParentId)
-        if (this.pendingSyncParentIds.size > 50) {
-          this.needsFullTreeSync = true
-          this.pendingSyncParentIds.clear()
-        }
-      }
-    } else if (newNodeParentId) {
-      const treeView = this.$refs.treeView as TreeView | undefined
-      treeView?.syncChildren(newNodeParentId)
+  data() {
+    return {
+      data: [] as TopicTreeNode[],
+      selectedNode: null as TopicTreeNode | null,
+      subscription: null as Subscription | null,
+      messageQueue: null as MessageQueue<TopicTreeNode[]> | null,
+      pendingTopicNodes: [] as TopicTreeNode[],
+      isSavingTopicNodes: false,
+      syncConnectionDialogVisible: false,
+      infoPaneRatio: 1 / 3,
+      isResizing: false,
+      stopResizing: null as (() => void) | null,
+      pendingSyncParentIds: new Set<string>(),
+      needsFullTreeSync: false,
     }
-    // Guarded: building the payload string on every packet would otherwise run
-    // at the default `info` level even though the line is only emitted on debug.
-    if (this.$log.isDebugEnabled()) {
-      this.$log.debug(
-        `Topic Tree: Updated tree data for connection ${connectionInfo.name}@${connectionInfo.host}. Topic: ${
-          packet.topic
-        }, QoS: ${packet.qos}${packet.payload ? `, Payload: ${summarizePayload(packet.payload.toString())}` : ''}`,
-      )
-    }
-    if (ignoreQoS0Message(packet.qos)) return
-    this.messageQueue?.queueMessage(updatedNodes)
-  }
-
-  private async loadTopicTree() {
-    const { topicNodeService } = useServices()
-    try {
-      const res = await topicNodeService.getTree()
-      // Persisted counts may be stale; recompute before incremental updates.
-      res.forEach((root) => updateSubTopicCounts(root))
-      this.pendingSyncParentIds.clear()
-      this.needsFullTreeSync = false
-      this.data = res
-    } catch (error) {
-      this.$message.error(`Failed to get topic tree: ${(error as Error).toString()}`)
-      this.$log.error(`Topic Tree: Failed to get topic tree: ${(error as Error).toString()}`)
-    }
-  }
-
-  private async flushTopicNodes() {
-    if (this.isSavingTopicNodes) return
-    this.isSavingTopicNodes = true
-    const { topicNodeService } = useServices()
-    try {
-      while (this.pendingTopicNodes.length > 0) {
-        const topicNodes = this.pendingTopicNodes
-        this.pendingTopicNodes = []
-        try {
-          const { savedEntitiesCount, savedMessagesCount } = await topicNodeService.saveTopicNodesWithMessages(
-            topicNodes,
-            // The main pipeline persists the messages; the tree only owns nodes.
-            { skipMessages: true },
-          )
-          if (this.$log.isDebugEnabled()) {
-            this.$log.debug(
-              `Topic Tree: Successfully saved ${savedEntitiesCount} topic nodes and ${savedMessagesCount} messages`,
-            )
-          }
-        } catch (error) {
-          this.$log.error(`Topic Tree: Failed to save topic nodes or messages: ${(error as Error).toString()}`)
-        }
-      }
-    } finally {
-      this.isSavingTopicNodes = false
-    }
-  }
-
-  private async subscribeMessageQueue() {
-    this.subscription = this.messageQueue?.getMessageObservable().subscribe((updatedNodes) => {
-      this.pendingTopicNodes.push(...updatedNodes.flat())
-      this.flushTopicNodes()
-    }) as Subscription | null
-  }
-
-  public async handleClearTree() {
-    this.$confirm(
-      `${this.$tc('viewer.clearTopicTreeConfirm')}\n${this.$tc('viewer.clearTopicTreeNotEffectConnList')}`,
-      this.$tc('common.warning'),
-      {
-        confirmButtonText: this.$tc('common.confirm'),
-        cancelButtonText: this.$tc('common.cancel'),
-        type: 'warning',
-      },
-    ).then(async () => {
-      const { topicNodeService } = useServices()
-      try {
-        await topicNodeService.clearTree()
-        this.loadTopicTree()
-        this.selectedNode = null
-        this.$message.success(this.$tc('viewer.clearTopicTreeSuccess'))
-        this.$log.info('Topic Tree: Successfully clear all topic tree')
-      } catch (error) {
-        this.$log.error(`Topic Tree: Failed to clear topic tree: ${(error as Error).toString()}`)
-      }
-    })
-  }
-
-  private handleSyncConnectionSuccess(syncedTopicTree: TopicTreeNode) {
-    // Replace the array so el-tree rebuilds instead of keeping the old host data.
-    const data = [...this.data]
-    const findIndex = data.findIndex((topicTreeNode) => topicTreeNode.id === syncedTopicTree.id)
-    if (findIndex !== -1) {
-      data[findIndex] = syncedTopicTree
-    } else {
-      data.push(syncedTopicTree)
-    }
-    this.data = data
-  }
-
-  private handleVisibilityChange() {
-    if (document.hidden) return
-    if (this.needsFullTreeSync) {
-      this.needsFullTreeSync = false
-      this.pendingSyncParentIds.clear()
-      this.data = [...this.data]
-      return
-    }
-    if (this.pendingSyncParentIds.size === 0) return
-    const ids = Array.from(this.pendingSyncParentIds)
-    this.pendingSyncParentIds.clear()
-    const treeView = this.$refs.treeView as TreeView | undefined
-    treeView?.syncManyChildren(ids)
-  }
-
-  private async created() {
+  },
+  async created() {
     const storedRatio = parseFloat(localStorage.getItem(INFO_PANE_RATIO_STORAGE_KEY) ?? '')
     if (Number.isFinite(storedRatio)) {
       this.infoPaneRatio = clampRatio(storedRatio)
@@ -245,14 +87,8 @@ export default class TopicTree extends Vue {
     if (!this.subscription) {
       this.subscribeMessageQueue()
     }
-  }
-
-  /** The agent synced or cleared the tree: reload it */
-  private onAgentDataChanged({ domain }: AgentDataChangedPayload) {
-    if (domain === 'topic-tree') this.loadTopicTree()
-  }
-
-  private beforeDestroy() {
+  },
+  beforeUnmount() {
     globalEventBus.off('packetReceive', this.handlePacketReceive)
     globalEventBus.off(AGENT_DATA_CHANGED, this.onAgentDataChanged)
     if (typeof document !== 'undefined') {
@@ -265,8 +101,162 @@ export default class TopicTree extends Vue {
       this.subscription = null
     }
     this.stopResizing?.()
-  }
-}
+  },
+  methods: {
+    handleNodeClick(data: TopicTreeNode) {
+      this.selectedNode = data
+    },
+    handleResizeStart(event: MouseEvent) {
+      event.preventDefault()
+      const panes = this.$refs.panes as HTMLElement | undefined
+      if (!panes) return
+      const { right, width } = panes.getBoundingClientRect()
+      const startX = event.clientX
+      this.isResizing = true
+      this.stopResizing = trackDrag(
+        event,
+        (dx) => (this.infoPaneRatio = clampRatio((right - startX - dx) / width)),
+        () => {
+          this.isResizing = false
+          localStorage.setItem(INFO_PANE_RATIO_STORAGE_KEY, this.infoPaneRatio.toString())
+        },
+      )
+    },
+    handlePacketReceive(packet: Packet, connectionInfo: ConnectionModel) {
+      if (packet.cmd !== 'publish') return
+      const prevHostCount = this.data.length
+      const { updatedNodes, newNodeParentId } = updateTopicTreeNode(this.data, {
+        packet,
+        connectionInfo,
+      })
+      // Only the node that gained a child needs an el-tree sync; defer DOM sync while hidden.
+      if (typeof document !== 'undefined' && document.hidden) {
+        if (this.data.length !== prevHostCount) {
+          this.needsFullTreeSync = true
+          this.pendingSyncParentIds.clear()
+        } else if (newNodeParentId && !this.needsFullTreeSync) {
+          this.pendingSyncParentIds.add(newNodeParentId)
+          if (this.pendingSyncParentIds.size > 50) {
+            this.needsFullTreeSync = true
+            this.pendingSyncParentIds.clear()
+          }
+        }
+      } else if (newNodeParentId) {
+        const treeView = this.$refs.treeView as InstanceType<typeof TreeView> | undefined
+        treeView?.syncChildren(newNodeParentId)
+      }
+      // Guarded: building the payload string on every packet would otherwise run
+      // at the default `info` level even though the line is only emitted on debug.
+      if (this.$log.isDebugEnabled()) {
+        this.$log.debug(
+          `Topic Tree: Updated tree data for connection ${connectionInfo.name}@${connectionInfo.host}. Topic: ${
+            packet.topic
+          }, QoS: ${packet.qos}${packet.payload ? `, Payload: ${summarizePayload(packet.payload.toString())}` : ''}`,
+        )
+      }
+      if (ignoreQoS0Message(packet.qos)) return
+      this.messageQueue?.queueMessage(updatedNodes)
+    },
+    async loadTopicTree() {
+      const { topicNodeService } = useServices()
+      try {
+        const res = await topicNodeService.getTree()
+        // Persisted counts may be stale; recompute before incremental updates.
+        res.forEach((root) => updateSubTopicCounts(root))
+        this.pendingSyncParentIds.clear()
+        this.needsFullTreeSync = false
+        this.data = res
+      } catch (error) {
+        this.$message.error(`Failed to get topic tree: ${(error as Error).toString()}`)
+        this.$log.error(`Topic Tree: Failed to get topic tree: ${(error as Error).toString()}`)
+      }
+    },
+    async flushTopicNodes() {
+      if (this.isSavingTopicNodes) return
+      this.isSavingTopicNodes = true
+      const { topicNodeService } = useServices()
+      try {
+        while (this.pendingTopicNodes.length > 0) {
+          const topicNodes = this.pendingTopicNodes
+          this.pendingTopicNodes = []
+          try {
+            const { savedEntitiesCount, savedMessagesCount } = await topicNodeService.saveTopicNodesWithMessages(
+              topicNodes,
+              // The main pipeline persists the messages; the tree only owns nodes.
+              { skipMessages: true },
+            )
+            if (this.$log.isDebugEnabled()) {
+              this.$log.debug(
+                `Topic Tree: Successfully saved ${savedEntitiesCount} topic nodes and ${savedMessagesCount} messages`,
+              )
+            }
+          } catch (error) {
+            this.$log.error(`Topic Tree: Failed to save topic nodes or messages: ${(error as Error).toString()}`)
+          }
+        }
+      } finally {
+        this.isSavingTopicNodes = false
+      }
+    },
+    async subscribeMessageQueue() {
+      this.subscription = this.messageQueue?.getMessageObservable().subscribe((updatedNodes) => {
+        this.pendingTopicNodes.push(...updatedNodes.flat())
+        this.flushTopicNodes()
+      }) as Subscription | null
+    },
+    async handleClearTree() {
+      this.$confirm(
+        `${this.$tc('viewer.clearTopicTreeConfirm')}\n${this.$tc('viewer.clearTopicTreeNotEffectConnList')}`,
+        this.$tc('common.warning'),
+        {
+          confirmButtonText: this.$tc('common.confirm'),
+          cancelButtonText: this.$tc('common.cancel'),
+          type: 'warning',
+        },
+      ).then(async () => {
+        const { topicNodeService } = useServices()
+        try {
+          await topicNodeService.clearTree()
+          this.loadTopicTree()
+          this.selectedNode = null
+          this.$message.success(this.$tc('viewer.clearTopicTreeSuccess'))
+          this.$log.info('Topic Tree: Successfully clear all topic tree')
+        } catch (error) {
+          this.$log.error(`Topic Tree: Failed to clear topic tree: ${(error as Error).toString()}`)
+        }
+      })
+    },
+    handleSyncConnectionSuccess(syncedTopicTree: TopicTreeNode) {
+      // Replace the array so el-tree rebuilds instead of keeping the old host data.
+      const data = [...this.data]
+      const findIndex = data.findIndex((topicTreeNode) => topicTreeNode.id === syncedTopicTree.id)
+      if (findIndex !== -1) {
+        data[findIndex] = syncedTopicTree
+      } else {
+        data.push(syncedTopicTree)
+      }
+      this.data = data
+    },
+    handleVisibilityChange() {
+      if (document.hidden) return
+      if (this.needsFullTreeSync) {
+        this.needsFullTreeSync = false
+        this.pendingSyncParentIds.clear()
+        this.data = [...this.data]
+        return
+      }
+      if (this.pendingSyncParentIds.size === 0) return
+      const ids = Array.from(this.pendingSyncParentIds)
+      this.pendingSyncParentIds.clear()
+      const treeView = this.$refs.treeView as InstanceType<typeof TreeView> | undefined
+      treeView?.syncManyChildren(ids)
+    },
+    /** The agent synced or cleared the tree: reload it */
+    onAgentDataChanged({ domain }: AgentDataChangedPayload) {
+      if (domain === 'topic-tree') this.loadTopicTree()
+    },
+  },
+})
 </script>
 
 <style lang="scss">

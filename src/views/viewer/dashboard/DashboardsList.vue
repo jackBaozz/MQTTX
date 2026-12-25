@@ -3,12 +3,12 @@
     <div class="dashboard-topbar">
       <h1 class="dashboard-titlebar">{{ $t('viewer.dashboards') }}</h1>
       <div class="dashboard-tailbar">
-        <el-tooltip placement="bottom" :open-delay="500" :content="$t('viewer.createDashboard')">
+        <el-tooltip placement="bottom" :show-after="500" :content="$t('viewer.createDashboard')">
           <a href="javascript:;" class="new-button" @click="createDashboard">
             <i class="iconfont icon-create-new"></i>
           </a>
         </el-tooltip>
-        <el-tooltip placement="bottom" :open-delay="500" :content="$t('viewer.hideDashboards')">
+        <el-tooltip placement="bottom" :show-after="500" :content="$t('viewer.hideDashboards')">
           <a href="javascript:;" class="new-button" @click="$emit('toggle-list', false)">
             <i class="iconfont icon-hide-connections"></i>
           </a>
@@ -17,19 +17,19 @@
     </div>
     <div class="dashboards-list">
       <el-tree
+        ref="tree"
         :indent="4"
         draggable
-        ref="tree"
         :data="dashboards"
         :current-node-key="selectedId"
         node-key="id"
         highlight-current
-        @node-drop="handleDrop"
-        @node-click="handleNodeClick"
         :allow-drop="allowDrop"
         :allow-drag="allowDrag"
+        @node-drop="handleDrop"
+        @node-click="handleNodeClick"
       >
-        <template #default="{ node, data }">
+        <template #default="{ data }">
           <span class="custom-tree-node">
             <div
               class="dashboard-item"
@@ -53,7 +53,7 @@
           </span>
         </template>
       </el-tree>
-      <contextmenu :visible.sync="menuVisible" v-bind="menuConfig" :anchor="menuAnchor">
+      <contextmenu v-model:visible="menuVisible" v-bind="menuConfig" :anchor="menuAnchor">
         <a href="javascript:;" class="context-menu__item" @click="handleEdit">
           <i class="iconfont icon-edit"></i>{{ $t('common.edit') }}
         </a>
@@ -66,7 +66,7 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
+import { defineComponent, PropType } from 'vue'
 import Contextmenu from '@/components/Contextmenu.vue'
 import getContextmenuPosition from '@/utils/getContextmenuPosition'
 import '@/assets/font/iconfont'
@@ -75,162 +75,166 @@ import '@/assets/font/iconfont'
 const MENU_WIDTH = 140
 const MENU_HEIGHT = 90
 
-@Component({
+export default defineComponent({
+  name: 'DashboardsList',
   components: { Contextmenu },
-})
-export default class DashboardsList extends Vue {
-  @Prop({ type: Array, default: () => [] }) readonly dashboards!: DashboardModel[]
-  @Prop({ type: String, default: null }) readonly selectedId!: string | null
-
-  // === ROW MENU ===
-  private menuVisible = false
-  private menuConfig: ContextmenuModel = { top: 0, left: 0 }
-  // The row the open menu acts on; cleared when the menu closes.
-  private menuTargetId: string | null = null
-  private menuAnchor: DOMRect | null = null
-
-  /**
-   * True while a press that started on the ⋯ button is still held, so the tree
-   * does not turn that press into a row drag (see `allowDrag`).
-   */
-  private operPointerActive = false
-
-  @Watch('menuVisible')
-  private onMenuVisibleChanged(visible: boolean) {
-    if (!visible) {
-      this.menuTargetId = null
-      this.menuAnchor = null
+  props: {
+    dashboards: {
+      type: Array as PropType<DashboardModel[]>,
+      default: () => [],
+    },
+    selectedId: {
+      type: String as PropType<string | null>,
+      default: null,
+    },
+  },
+  emits: ['toggle-list', 'create-dashboard', 'edit-dashboard', 'delete-dashboard', 'dashboard-selected', 'reordered'],
+  data() {
+    return {
+      // === ROW MENU ===
+      menuVisible: false,
+      menuConfig: { top: 0, left: 0 } as ContextmenuModel,
+      // The row the open menu acts on; cleared when the menu closes.
+      menuTargetId: null as string | null,
+      menuAnchor: null as DOMRect | null,
+      /**
+       * True while a press that started on the ⋯ button is still held, so the tree
+       * does not turn that press into a row drag (see `allowDrag`).
+       */
+      operPointerActive: false,
     }
-  }
-
-  private createDashboard() {
-    this.$emit('create-dashboard')
-  }
-
-  /** Right-click on a row: open at the pointer, or close if already open. */
-  private openMenuAt(row: DashboardModel, event: MouseEvent): void {
-    if (this.closeMenuIfOpen()) return
-
-    const { x, y } = getContextmenuPosition(event, MENU_WIDTH, MENU_HEIGHT)
-    this.menuConfig.left = x
-    this.menuConfig.top = y
-    this.menuAnchor = null
-    this.menuTargetId = row.id || null
-    this.menuVisible = true
-  }
-
-  private openMenuFromButton(row: DashboardModel, event: MouseEvent): void {
-    if (this.closeMenuIfOpen()) return
-
-    this.menuAnchor = (event.currentTarget as HTMLElement).getBoundingClientRect()
-    this.menuTargetId = row.id || null
-    this.menuVisible = true
-  }
-
-  /** A second right-click / ⋯ click closes the open menu. */
-  private closeMenuIfOpen(): boolean {
-    if (!this.menuVisible) return false
-    this.menuVisible = false
-    return true
-  }
-
-  private get menuTarget(): DashboardModel | null {
-    return this.dashboards.find((dashboard) => dashboard.id === this.menuTargetId) || null
-  }
-
-  /** Closes the menu first, then emits the row event with the same payload as before. */
-  private handleEdit(): void {
-    const target = this.menuTarget
-    this.menuVisible = false
-    if (target) this.$emit('edit-dashboard', target)
-  }
-
-  private handleDelete(): void {
-    const target = this.menuTarget
-    this.menuVisible = false
-    if (target) this.$emit('delete-dashboard', target)
-  }
-
-  private onOperPointerDown(): void {
-    this.operPointerActive = true
-  }
-
-  private onDocumentMouseUp(): void {
-    this.operPointerActive = false
-  }
-
-  private mounted() {
-    document.addEventListener('mouseup', this.onDocumentMouseUp)
-  }
-
-  private beforeDestroy() {
-    document.removeEventListener('mouseup', this.onDocumentMouseUp)
-  }
-
-  /**
-   * Native tooltip for a row: the description is only shown on hover, so the
-   * row itself stays a single line.
-   */
-  private rowTitle(dashboard: DashboardModel): string {
-    const description = (dashboard.description || '').trim()
-    return description ? `${dashboard.name}\n${description}` : dashboard.name
-  }
-
-  private handleNodeClick(data: DashboardModel) {
-    if (this.selectedId === data.id) return
-    this.$emit('dashboard-selected', data)
-  }
-
-  private allowDrop(draggingNode: any, dropNode: any, type: 'prev' | 'inner' | 'next') {
-    return type !== 'inner'
-  }
-
-  /**
-   * Element starts a row drag from the node content. A press that began on the
-   * ⋯ button must only open the menu, so it is excluded here.
-   */
-  private allowDrag() {
-    return !this.operPointerActive
-  }
-
-  private handleDrop(draggingNode: any, dropNode: any, position: 'before' | 'after' | 'inner') {
-    if (!draggingNode || !dropNode) return
-    if (position === 'inner') return
-    const sourceId = draggingNode.data.id
-    const targetId = dropNode.data.id
-    if (!sourceId || !targetId || sourceId === targetId) return
-    const list = [...this.dashboards]
-    const from = list.findIndex((d) => d.id === sourceId)
-    const to = list.findIndex((d) => d.id === targetId)
-    if (from === -1 || to === -1) return
-    const [moved] = list.splice(from, 1)
-    let insertIndex = to
-    if (position === 'after') insertIndex = to + (from < to ? 0 : 1)
-    if (position === 'before') insertIndex = to + (from < to ? -1 : 0)
-    insertIndex = Math.max(0, Math.min(insertIndex, list.length))
-    list.splice(insertIndex, 0, moved)
-    this.$emit(
-      'reordered',
-      list.map((d) => d.id),
-    )
-  }
-
-  @Watch('selectedId', { immediate: true })
-  @Watch('dashboards')
-  private syncCurrentKey() {
-    this.$nextTick(() => {
-      const tree: any = this.$refs.tree
-      if (tree && this.selectedId) {
-        tree.setCurrentKey(this.selectedId)
+  },
+  computed: {
+    menuTarget(): DashboardModel | null {
+      return this.dashboards.find((dashboard) => dashboard.id === this.menuTargetId) || null
+    },
+  },
+  watch: {
+    menuVisible(visible: boolean) {
+      if (!visible) {
+        this.menuTargetId = null
+        this.menuAnchor = null
       }
-    })
-  }
-}
+    },
+    selectedId: {
+      immediate: true,
+      handler() {
+        this.syncCurrentKey()
+      },
+    },
+    dashboards() {
+      this.syncCurrentKey()
+    },
+  },
+  mounted() {
+    document.addEventListener('mouseup', this.onDocumentMouseUp)
+  },
+  beforeUnmount() {
+    document.removeEventListener('mouseup', this.onDocumentMouseUp)
+  },
+  methods: {
+    createDashboard() {
+      this.$emit('create-dashboard')
+    },
+    /** Right-click on a row: open at the pointer, or close if already open. */
+    openMenuAt(row: DashboardModel, event: MouseEvent): void {
+      if (this.closeMenuIfOpen()) return
+
+      const { x, y } = getContextmenuPosition(event, MENU_WIDTH, MENU_HEIGHT)
+      this.menuConfig.left = x
+      this.menuConfig.top = y
+      this.menuAnchor = null
+      this.menuTargetId = row.id || null
+      this.menuVisible = true
+    },
+    openMenuFromButton(row: DashboardModel, event: MouseEvent): void {
+      if (this.closeMenuIfOpen()) return
+
+      this.menuAnchor = (event.currentTarget as HTMLElement).getBoundingClientRect()
+      this.menuTargetId = row.id || null
+      this.menuVisible = true
+    },
+    /** A second right-click / ⋯ click closes the open menu. */
+    closeMenuIfOpen(): boolean {
+      if (!this.menuVisible) return false
+      this.menuVisible = false
+      return true
+    },
+    /** Closes the menu first, then emits the row event with the same payload as before. */
+    handleEdit(): void {
+      const target = this.menuTarget
+      this.menuVisible = false
+      if (target) this.$emit('edit-dashboard', target)
+    },
+    handleDelete(): void {
+      const target = this.menuTarget
+      this.menuVisible = false
+      if (target) this.$emit('delete-dashboard', target)
+    },
+    onOperPointerDown(): void {
+      this.operPointerActive = true
+    },
+    onDocumentMouseUp(): void {
+      this.operPointerActive = false
+    },
+    /**
+     * Native tooltip for a row: the description is only shown on hover, so the
+     * row itself stays a single line.
+     */
+    rowTitle(dashboard: DashboardModel): string {
+      const description = (dashboard.description || '').trim()
+      return description ? `${dashboard.name}\n${description}` : dashboard.name
+    },
+    handleNodeClick(data: DashboardModel) {
+      if (this.selectedId === data.id) return
+      this.$emit('dashboard-selected', data)
+    },
+    allowDrop(draggingNode: any, dropNode: any, type: 'prev' | 'inner' | 'next') {
+      return type !== 'inner'
+    },
+    /**
+     * Element starts a row drag from the node content. A press that began on the
+     * ⋯ button must only open the menu, so it is excluded here.
+     */
+    allowDrag() {
+      return !this.operPointerActive
+    },
+    handleDrop(draggingNode: any, dropNode: any, position: 'before' | 'after' | 'inner') {
+      if (!draggingNode || !dropNode) return
+      if (position === 'inner') return
+      const sourceId = draggingNode.data.id
+      const targetId = dropNode.data.id
+      if (!sourceId || !targetId || sourceId === targetId) return
+      const list = [...this.dashboards]
+      const from = list.findIndex((d) => d.id === sourceId)
+      const to = list.findIndex((d) => d.id === targetId)
+      if (from === -1 || to === -1) return
+      const [moved] = list.splice(from, 1)
+      let insertIndex = to
+      if (position === 'after') insertIndex = to + (from < to ? 0 : 1)
+      if (position === 'before') insertIndex = to + (from < to ? -1 : 0)
+      insertIndex = Math.max(0, Math.min(insertIndex, list.length))
+      list.splice(insertIndex, 0, moved)
+      this.$emit(
+        'reordered',
+        list.map((d) => d.id),
+      )
+    },
+    syncCurrentKey() {
+      this.$nextTick(() => {
+        const tree: any = this.$refs.tree
+        if (tree && this.selectedId) {
+          tree.setCurrentKey(this.selectedId)
+        }
+      })
+    },
+  },
+})
 </script>
 
 <style lang="scss" scoped>
-@import '~@/assets/scss/variable.scss';
-@import '~@/assets/scss/mixins.scss';
+@import '@/assets/scss/variable.scss';
+@import '@/assets/scss/mixins.scss';
 
 .dashboard-container {
   height: 100%;
@@ -297,8 +301,8 @@ export default class DashboardsList extends Vue {
 
     // Element renders the tree (and its rows / drop indicator) itself, so the
     // scope attribute stays on .dashboards-list above and everything below the
-    // tree root goes through ::v-deep.
-    ::v-deep .el-tree {
+    // tree root goes through :deep().
+    :deep(.el-tree) {
       height: 100%;
       // Same 8px around the rows as their side margin, so the selected row
       // does not touch the header divider.

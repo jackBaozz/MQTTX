@@ -3,11 +3,11 @@
     <el-tooltip
       :effect="theme !== 'light' ? 'light' : 'dark'"
       placement="bottom"
-      :open-delay="openDelay"
+      :show-after="openDelay"
       :content="$t('viewer.olderMessage')"
     >
       <i class="nav-icon nav-left" :class="{ 'is-disabled': previousDisabled }" @click="$emit('previous')">
-        <i class="el-icon-arrow-left"></i>
+        <el-icon class="el-icon-arrow-left"><el-icon-arrow-left /></el-icon>
       </i>
     </el-tooltip>
     <slot></slot>
@@ -15,21 +15,21 @@
       <el-tooltip
         :effect="theme !== 'light' ? 'light' : 'dark'"
         placement="bottom"
-        :open-delay="openDelay"
+        :show-after="openDelay"
         :content="$t('viewer.newerMessage')"
       >
         <i class="nav-icon" :class="{ 'is-disabled': nextDisabled }" @click="$emit('next')">
-          <i class="el-icon-arrow-right"></i>
+          <el-icon class="el-icon-arrow-right"><el-icon-arrow-right /></el-icon>
         </i>
       </el-tooltip>
       <el-tooltip
         :effect="theme !== 'light' ? 'light' : 'dark'"
         placement="bottom"
-        :open-delay="openDelay"
+        :show-after="openDelay"
         :content="$t('viewer.goToLatestMessage')"
       >
         <i class="nav-icon" :class="{ 'is-disabled': latestDisabled }" @click="$emit('latest')">
-          <i class="el-icon-d-arrow-right"></i>
+          <el-icon class="el-icon-d-arrow-right"><el-icon-d-arrow-right /></el-icon>
         </i>
       </el-tooltip>
     </div>
@@ -37,18 +37,37 @@
 </template>
 
 <script lang="ts">
-import { Component, Prop, Vue } from 'vue-property-decorator'
-import { Getter } from 'vuex-class'
+import { defineComponent } from 'vue'
+import { mapGetters } from 'vuex'
 
-@Component
-export default class MessageViewerHeader extends Vue {
-  @Prop({ type: Boolean, default: false }) private previousDisabled!: boolean
-  @Prop({ type: Boolean, default: false }) private nextDisabled!: boolean
-  @Prop({ type: Boolean, default: false }) private latestDisabled!: boolean
-  @Getter('currentTheme') private theme!: Theme
-
-  private openDelay = 500
-}
+export default defineComponent({
+  name: 'MessageViewerHeader',
+  props: {
+    previousDisabled: {
+      type: Boolean,
+      default: false,
+    },
+    nextDisabled: {
+      type: Boolean,
+      default: false,
+    },
+    latestDisabled: {
+      type: Boolean,
+      default: false,
+    },
+  },
+  emits: ['previous', 'next', 'latest'],
+  data() {
+    return {
+      openDelay: 500,
+    }
+  },
+  computed: {
+    ...mapGetters({
+      theme: 'currentTheme',
+    }),
+  },
+})
 </script>
 
 <style lang="scss" scoped>

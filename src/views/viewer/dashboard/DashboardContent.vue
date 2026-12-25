@@ -14,7 +14,7 @@
       </template>
       <template v-else>
         <div v-if="isEmpty" class="dashboard-empty">
-          <i class="el-icon-s-grid"></i>
+          <el-icon class="el-icon-s-grid"><el-icon-s-grid /></el-icon>
           <h2>{{ $t('viewer.noDashboards') }}</h2>
           <p>{{ $t('viewer.createDashboardToGetStarted') }}</p>
           <el-button type="primary" icon="el-icon-plus" @click="$emit('create-dashboard')">
@@ -37,7 +37,7 @@
             />
           </template>
           <div v-else class="dashboard-empty">
-            <i class="el-icon-s-data"></i>
+            <el-icon class="el-icon-s-data"><el-icon-s-data /></el-icon>
             <h2>{{ $t('viewer.noWidgetsTitle') }}</h2>
             <p>{{ $t('viewer.noWidgetsHint') }}</p>
             <el-button type="primary" icon="el-icon-plus" @click="$emit('add-visualization')">
@@ -51,56 +51,104 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop } from 'vue-property-decorator'
+import { defineComponent, PropType } from 'vue'
 import DashboardView from './DashboardView.vue'
 import WidgetConfig from './WidgetConfig.vue'
 import useServices from '@/database/useServices'
 
-@Component({
+export default defineComponent({
+  name: 'DashboardContent',
   components: {
     DashboardView,
     WidgetConfig,
   },
+  props: {
+    loadingState: {
+      type: Object as PropType<{ initializing: boolean; widgets: boolean }>,
+      required: true,
+    },
+    showDashboardsList: {
+      type: Boolean,
+      required: true,
+    },
+    listOffset: {
+      type: Number,
+      required: true,
+    },
+    selectedDashboardId: {
+      type: String as PropType<string | null>,
+      default: null,
+    },
+    dashboardWidgets: {
+      type: Array as PropType<WidgetModel[]>,
+      required: true,
+    },
+    timeRange: {
+      type: Array as unknown as PropType<[string, string]>,
+      required: true,
+    },
+    timeRangeType: {
+      type: String as PropType<'live' | 'static'>,
+      required: true,
+    },
+    duration: {
+      type: Number,
+      required: true,
+    },
+    isEmpty: {
+      type: Boolean,
+      required: true,
+    },
+    selectedDashboardHasWidgets: {
+      type: Boolean,
+      required: true,
+    },
+    isAddingWidget: {
+      type: Boolean,
+      default: false,
+    },
+    editingWidget: {
+      type: Object as PropType<WidgetModel | null>,
+      default: null,
+    },
+  },
+  emits: [
+    'create-dashboard',
+    'add-visualization',
+    'layout-changed',
+    'edit-widget',
+    'remove-widget',
+    'refresh-widgets',
+    'create-widget',
+    'cancel-add',
+  ],
+  computed: {
+    detailLeftValue(): string {
+      return this.showDashboardsList ? `${this.listOffset}px` : '0px'
+    },
+  },
+  methods: {
+    cancelAddWidget(): void {
+      this.$emit('cancel-add')
+    },
+    async handleSaveWidgetConfig(payload: Partial<WidgetModel>): Promise<void> {
+      if (this.editingWidget?.id) {
+        const { widgetService } = useServices()
+        await widgetService.update(this.editingWidget.id, payload)
+        this.$message.success(String(this.$t('common.saveSuccess') || 'Saved'))
+        this.$emit('refresh-widgets')
+      } else {
+        this.$emit('create-widget', payload)
+      }
+      this.$emit('cancel-add')
+    },
+  },
 })
-export default class DashboardContent extends Vue {
-  @Prop({ required: true }) loadingState!: { initializing: boolean; widgets: boolean }
-  @Prop({ required: true }) showDashboardsList!: boolean
-  @Prop({ required: true }) listOffset!: number
-  @Prop({ required: true }) selectedDashboardId!: string | null
-  @Prop({ required: true }) dashboardWidgets!: WidgetModel[]
-  @Prop({ required: true }) timeRange!: [string, string]
-  @Prop({ required: true }) timeRangeType!: 'live' | 'static'
-  @Prop({ required: true }) duration!: number
-  @Prop({ required: true }) isEmpty!: boolean
-  @Prop({ required: true }) selectedDashboardHasWidgets!: boolean
-  @Prop({ default: false }) isAddingWidget!: boolean
-  @Prop({ default: null }) editingWidget!: WidgetModel | null
-
-  get detailLeftValue(): string {
-    return this.showDashboardsList ? `${this.listOffset}px` : '0px'
-  }
-
-  private cancelAddWidget(): void {
-    this.$emit('cancel-add')
-  }
-
-  private async handleSaveWidgetConfig(payload: Partial<WidgetModel>): Promise<void> {
-    if (this.editingWidget?.id) {
-      const { widgetService } = useServices()
-      await widgetService.update(this.editingWidget.id, payload)
-      this.$message.success(String(this.$t('common.saveSuccess') || 'Saved'))
-      this.$emit('refresh-widgets')
-    } else {
-      this.$emit('create-widget', payload)
-    }
-    this.$emit('cancel-add')
-  }
-}
 </script>
 
 <style lang="scss">
-@import '~@/assets/scss/variable.scss';
-@import '~@/assets/scss/mixins.scss';
+@import '@/assets/scss/variable.scss';
+@import '@/assets/scss/mixins.scss';
 
 .dashboards-view {
   height: calc(100% - 48px);
@@ -129,6 +177,7 @@ export default class DashboardContent extends Vue {
   text-align: center;
   color: var(--color-text-default);
 
+  > .el-icon,
   > i {
     font-size: 32px;
     color: var(--color-text-light);

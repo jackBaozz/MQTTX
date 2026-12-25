@@ -1,7 +1,6 @@
 import { expect } from 'chai'
-import Vue from 'vue'
-import Vuex from 'vuex'
-import { createLocalVue, shallowMount, Wrapper } from '@vue/test-utils'
+import { createStore } from 'vuex'
+import { shallowMount, VueWrapper } from '@vue/test-utils'
 import * as echarts from 'echarts/core'
 import { SVGRenderer } from 'echarts/renderers'
 import TreeVisual from '@/components/charts/TreeVisual.vue'
@@ -12,10 +11,10 @@ const originalClientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototyp
 const originalClientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight')
 
 describe('Topic Tree chart', () => {
-  let wrapper: Wrapper<Vue> | undefined
+  let wrapper: VueWrapper<any> | undefined
 
   afterEach(() => {
-    wrapper?.destroy()
+    wrapper?.unmount()
     wrapper = undefined
     HTMLCanvasElement.prototype.getContext = originalGetContext
     ;(window as any).__ECHARTS__DEFAULT__RENDERER__ = originalRenderer
@@ -31,23 +30,22 @@ describe('Topic Tree chart', () => {
     }
   })
 
-  it('resizes the tree chart with the window and stops after destroy', () => {
+  it('resizes the tree chart with the window and stops after unmount', () => {
     echarts.use(SVGRenderer)
     ;(window as any).__ECHARTS__DEFAULT__RENDERER__ = 'svg'
     HTMLCanvasElement.prototype.getContext = (() => null) as any
     Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, value: 400 })
     Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, value: 300 })
 
-    const localVue = createLocalVue()
-    localVue.use(Vuex)
     wrapper = shallowMount(TreeVisual, {
-      localVue,
-      attachToDocument: true,
-      propsData: {
+      attachTo: document.body,
+      props: {
         id: 'tree-visual-resize',
-        data: { id: 'root', name: 'root', label: 'root', children: [] },
+        data: { id: 'root', name: 'root', label: 'root', messageCount: 0, subTopicCount: 0, children: [] },
       },
-      store: new Vuex.Store({ getters: { currentTheme: () => 'light' } }),
+      global: {
+        plugins: [createStore({ getters: { currentTheme: () => 'light', lowGraphicsMode: () => false } })],
+      },
     })
 
     const chart = (wrapper.vm as any).chart
@@ -60,9 +58,9 @@ describe('Topic Tree chart', () => {
     window.dispatchEvent(new Event('resize'))
     expect(resizeCalls, 'resize calls while mounted').to.equal(1)
 
-    wrapper.destroy()
+    wrapper.unmount()
     wrapper = undefined
     window.dispatchEvent(new Event('resize'))
-    expect(resizeCalls, 'resize calls after destroy').to.equal(1)
+    expect(resizeCalls, 'resize calls after unmount').to.equal(1)
   })
 })

@@ -1,10 +1,10 @@
 <template>
   <div class="tree-node-info">
     <!-- Base node -->
-    <div class="tree-node-info-title" v-if="isBaseNode">
-      <template v-for="(item, index) in connectionInfoItems">
-        <div :key="`label-${index}`">{{ item.label }}</div>
-        <div :key="`value-${index}`" class="node-info-item">{{ item.value }}</div>
+    <div v-if="isBaseNode" class="tree-node-info-title">
+      <template v-for="(item, index) in connectionInfoItems" :key="index">
+        <div>{{ item.label }}</div>
+        <div class="node-info-item">{{ item.value }}</div>
       </template>
     </div>
     <!-- Full Topic (shown for all nodes except the base node) -->
@@ -15,7 +15,7 @@
         :disabled="fullTopicPath.length < 25"
         placement="top"
         :content="fullTopicPath"
-        :open-delay="500"
+        :show-after="500"
       >
         <div ref="topicPath" class="node-info-item ellipsis">{{ fullTopicPath }}</div>
       </el-tooltip>
@@ -37,8 +37,8 @@
       <div class="mt-2">
         <el-tag
           v-for="child in visibleSubTopics"
-          type="info"
           :key="child.id"
+          type="info"
           size="small"
           class="mr-2 mb-2"
           disable-transitions
@@ -57,7 +57,7 @@
       <div class="flex justify-between">
         <span
           >Payload
-          <el-tag v-if="node.message.retain" type="info" size="mini">{{ $t('connections.retained') }}</el-tag></span
+          <el-tag v-if="node.message.retain" type="info" size="small">{{ $t('connections.retained') }}</el-tag></span
         >
         <span>QoS: {{ node.message.qos }}</span>
       </div>
@@ -74,137 +74,134 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop } from 'vue-property-decorator'
-import { Getter } from 'vuex-class'
+import { defineComponent, PropType } from 'vue'
+import { mapGetters } from 'vuex'
 import { findFullTopicPath, isPayloadEmpty } from '@/utils/topicTree'
-import Prism from 'prismjs'
+import Prism from '@/utils/prism'
 import { jsonStringify, jsonParse } from '@/utils/jsonUtils'
 import { isXML, escapeXmlForHtml } from '@/utils/xmlUtils'
 import { escapeHtml } from '@/utils/highlightSearch'
 import MqttProperties from '@/components/MqttProperties.vue'
 
 const MAX_SUB_TOPICS = 100
+// Above this size the Prism pass and json-bigint round-trip cost more than
+// they are worth for an info pane; plain escaped text renders instantly.
+const HIGHLIGHT_MAX_LENGTH = 16 * 1024
 
-@Component({
+export default defineComponent({
+  name: 'TreeNodeInfo',
   components: {
     MqttProperties,
   },
-})
-export default class TreeNodeInfo extends Vue {
-  @Prop() private node!: TopicTreeNode
-  @Prop() private treeData!: TopicTreeNode[]
-
-  @Getter('currentTheme') private currentTheme!: Theme
-
-  get isBaseNode() {
-    return this.node.connectionInfo !== undefined
-  }
-
-  // Above this size the Prism pass and json-bigint round-trip cost more than
-  // they are worth for an info pane; plain escaped text renders instantly.
-  private static readonly HIGHLIGHT_MAX_LENGTH = 16 * 1024
-
-  get latestMessage(): string {
-    const payload = this.node.message?.payload || ''
-    if (payload.length > TreeNodeInfo.HIGHLIGHT_MAX_LENGTH) {
-      return escapeHtml(payload.toString())
-    }
-    if (this.payloadFormat === 'json') {
-      return escapeHtml(jsonStringify(jsonParse(payload.toString()), null, 2))
-    }
-    if (this.payloadFormat === 'xml') {
-      // Escape HTML entities for XML content
-      return escapeXmlForHtml(payload.toString())
-    }
-    return escapeHtml(payload.toString())
-  }
-
-  get payloadFormat(): string {
-    try {
-      const message = this.node.message?.payload || ''
-      const messageStr = message.toString()
-
-      JSON.parse(messageStr)
-      return 'json'
-    } catch (e) {
-      const message = this.node.message?.payload || ''
-      const messageStr = message.toString()
-      if (isXML(messageStr)) {
-        return 'xml'
+  props: {
+    node: {
+      type: Object as PropType<TopicTreeNode>,
+      required: true,
+    },
+    treeData: {
+      type: Array as PropType<TopicTreeNode[]>,
+      required: true,
+    },
+  },
+  computed: {
+    ...mapGetters(['currentTheme']),
+    isBaseNode(): boolean {
+      return this.node.connectionInfo !== undefined
+    },
+    latestMessage(): string {
+      const payload = this.node.message?.payload || ''
+      if (payload.length > HIGHLIGHT_MAX_LENGTH) {
+        return escapeHtml(payload.toString())
       }
-      return 'plaintext'
-    }
-  }
+      if (this.payloadFormat === 'json') {
+        return escapeHtml(jsonStringify(jsonParse(payload.toString()), null, 2))
+      }
+      if (this.payloadFormat === 'xml') {
+        // Escape HTML entities for XML content
+        return escapeXmlForHtml(payload.toString())
+      }
+      return escapeHtml(payload.toString())
+    },
+    payloadFormat(): string {
+      try {
+        const message = this.node.message?.payload || ''
+        const messageStr = message.toString()
 
-  get fullTopicPath(): string {
-    return findFullTopicPath(this.treeData, this.node.id) || this.node.label
-  }
-
-  get subTopics(): TopicTreeNode[] {
-    return this.node.children ?? []
-  }
-
-  get visibleSubTopics(): TopicTreeNode[] {
-    return this.subTopics.slice(0, MAX_SUB_TOPICS)
-  }
-
-  get hiddenSubTopicsCount(): number {
-    return Math.max(this.subTopics.length - MAX_SUB_TOPICS, 0)
-  }
-
-  get subTopicLevels(): number {
-    let levels = 0
-    const walk = (nodes: TopicTreeNode[], depth: number) => {
-      for (const child of nodes) {
-        if (depth > levels) levels = depth
-        if (child.children && child.children.length > 0) {
-          walk(child.children, depth + 1)
+        JSON.parse(messageStr)
+        return 'json'
+      } catch (e) {
+        const message = this.node.message?.payload || ''
+        const messageStr = message.toString()
+        if (isXML(messageStr)) {
+          return 'xml'
+        }
+        return 'plaintext'
+      }
+    },
+    fullTopicPath(): string {
+      return findFullTopicPath(this.treeData, this.node.id) || this.node.label
+    },
+    subTopics(): TopicTreeNode[] {
+      return this.node.children ?? []
+    },
+    visibleSubTopics(): TopicTreeNode[] {
+      return this.subTopics.slice(0, MAX_SUB_TOPICS)
+    },
+    hiddenSubTopicsCount(): number {
+      return Math.max(this.subTopics.length - MAX_SUB_TOPICS, 0)
+    },
+    subTopicLevels(): number {
+      let levels = 0
+      const walk = (nodes: TopicTreeNode[], depth: number) => {
+        for (const child of nodes) {
+          if (depth > levels) levels = depth
+          if (child.children && child.children.length > 0) {
+            walk(child.children, depth + 1)
+          }
         }
       }
-    }
-    walk(this.subTopics, 1)
-    return levels
-  }
-
-  get connectionInfoItems() {
-    if (!this.node.connectionInfo) return []
-    const { name, clientId } = this.node.connectionInfo
-    return [
-      { label: this.$t('connections.name'), value: name },
-      { label: this.$t('connections.brokerIP'), value: this.getFullHost(this.node.connectionInfo) },
-      { label: 'Client ID', value: clientId },
-    ]
-  }
-
-  private getFullHost(connectionInfo: ConnectionModel) {
-    const { protocol, host, port, path } = connectionInfo
-    let fullHost = `${protocol}://${host}:${port}`
-    if (protocol && ['ws', 'wss'].includes(protocol) && path) {
-      fullHost += `${path}`
-    }
-    return fullHost
-  }
-
-  private checkPayloadEmpty(payload: string | Buffer | null | undefined): boolean {
-    return isPayloadEmpty(payload)
-  }
-
-  private mounted() {
-    if ((this.node.message?.payload || '').length <= TreeNodeInfo.HIGHLIGHT_MAX_LENGTH) {
-      this.$nextTick(() => {
-        Prism.highlightAllUnder(this.$el)
-      })
-    }
-  }
-
-  private updated() {
-    if ((this.node.message?.payload || '').length <= TreeNodeInfo.HIGHLIGHT_MAX_LENGTH) {
-      this.$nextTick(() => {
-        Prism.highlightAllUnder(this.$el)
-      })
-    }
-  }
-}
+      walk(this.subTopics, 1)
+      return levels
+    },
+    connectionInfoItems() {
+      if (!this.node.connectionInfo) return []
+      const { name, clientId } = this.node.connectionInfo
+      return [
+        { label: this.$t('connections.name'), value: name },
+        { label: this.$t('connections.brokerIP'), value: this.getFullHost(this.node.connectionInfo) },
+        { label: 'Client ID', value: clientId },
+      ]
+    },
+  },
+  mounted() {
+    this.highlightPayload()
+  },
+  updated() {
+    this.highlightPayload()
+  },
+  methods: {
+    highlightPayload() {
+      if ((this.node.message?.payload || '').length <= HIGHLIGHT_MAX_LENGTH) {
+        this.$nextTick(() => {
+          if (this.$el instanceof HTMLElement) {
+            Prism.highlightAllUnder(this.$el)
+          }
+        })
+      }
+    },
+    getFullHost(connectionInfo: ConnectionModel) {
+      const { protocol, host, port, path } = connectionInfo
+      let fullHost = `${protocol}://${host}:${port}`
+      if (protocol && ['ws', 'wss'].includes(protocol) && path) {
+        fullHost += `${path}`
+      }
+      return fullHost
+    },
+    checkPayloadEmpty(payload: string | Buffer | null | undefined): boolean {
+      return isPayloadEmpty(payload)
+    },
+  },
+})
 </script>
 
 <style lang="scss">

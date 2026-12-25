@@ -1,7 +1,6 @@
 import '../mocks/browserStorage'
 import { expect } from 'chai'
-import Vue from 'vue'
-import { shallowMount, Wrapper } from '@vue/test-utils'
+import { shallowMount, VueWrapper } from '@vue/test-utils'
 import { Container } from 'typedi'
 import DashboardView from '@/views/viewer/dashboard/DashboardView.vue'
 import MessageService from '@/database/services/MessageService'
@@ -48,12 +47,15 @@ describe('Dashboard live values with the default settings', () => {
     const originalGet = Container.get
     Container.get = ((type: unknown) =>
       type === MessageService ? { getMessagesByTopicPattern: async () => [] } : {}) as typeof Container.get
-    let wrapper: Wrapper<Vue> | undefined
+    let wrapper: VueWrapper<any> | undefined
     try {
       wrapper = shallowMount(DashboardView, {
-        propsData: { widgets },
-        stubs: ['el-tooltip'],
-        mocks: { $t: (key: string) => key },
+        props: { widgets },
+        global: {
+          stubs: ['el-tooltip', 'el-icon', 'el-icon-warning'],
+          renderStubDefaultSlot: true,
+          mocks: { $t: (key: string) => key },
+        },
       })
       await new Promise((resolve) => setTimeout(resolve, 0))
 
@@ -82,13 +84,13 @@ describe('Dashboard live values with the default settings', () => {
 
       const data = new Map<string, any>(
         wrapper
-          .findAll({ name: 'WidgetRenderer' })
-          .wrappers.map((renderer) => [renderer.props('widget').id as string, renderer.props('data')]),
+          .findAllComponents({ name: 'WidgetRenderer' })
+          .map((renderer) => [renderer.props('widget').id as string, renderer.props('data')]),
       )
       expect(data.get('line').chartData.seriesData[0].data).to.deep.equal([21, 22, 23, 24, 25])
       expect(data.get('gauge').value).to.equal(55)
     } finally {
-      wrapper?.destroy()
+      wrapper?.unmount()
       Container.get = originalGet
     }
   })
@@ -108,12 +110,15 @@ describe('Dashboard live values with the default settings', () => {
             },
           }
         : {}) as typeof Container.get
-    let wrapper: Wrapper<Vue> | undefined
+    let wrapper: VueWrapper<any> | undefined
     try {
       wrapper = shallowMount(DashboardView, {
-        propsData: { widgets },
-        stubs: ['el-tooltip'],
-        mocks: { $t: (key: string) => key },
+        props: { widgets },
+        global: {
+          stubs: ['el-tooltip', 'el-icon', 'el-icon-warning'],
+          renderStubDefaultSlot: true,
+          mocks: { $t: (key: string) => key },
+        },
       })
       await new Promise((resolve) => setTimeout(resolve, 0))
       const initialCalls = historyCalls
@@ -153,7 +158,7 @@ describe('Dashboard live values with the default settings', () => {
       expect((wrapper.vm as any).reloadOnVisible).to.equal(false)
       expect(historyCalls).to.be.greaterThan(initialCalls)
     } finally {
-      wrapper?.destroy()
+      wrapper?.unmount()
       Container.get = originalGet
       if (originalHidden) Object.defineProperty(document, 'hidden', originalHidden)
       else Reflect.deleteProperty(document, 'hidden')

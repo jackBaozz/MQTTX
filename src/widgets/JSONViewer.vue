@@ -19,21 +19,21 @@
             size="small"
             prefix-icon="el-icon-search"
             clearable
-            @input="onSearchInput"
             class="search-input"
+            @input="onSearchInput"
           />
           <el-tooltip
             :effect="theme !== 'light' ? 'light' : 'dark'"
             placement="bottom"
-            :open-delay="500"
+            :show-after="500"
             :content="$t('viewer.visualizeJsonTree')"
           >
-            <i class="tool-icon el-icon-pie-chart" @click="openVisualTreeModal"></i>
+            <el-icon class="tool-icon el-icon-pie-chart" @click="openVisualTreeModal"><el-icon-pie-chart /></el-icon>
           </el-tooltip>
           <el-tooltip
             placement="bottom"
             :effect="theme !== 'light' ? 'light' : 'dark'"
-            :open-delay="500"
+            :show-after="500"
             :content="$t('common.copy')"
           >
             <i
@@ -46,9 +46,9 @@
       </div>
     </MessageViewerHeader>
 
-    <div class="json-content-wrapper" v-if="messages.length > 0">
-      <div class="json-container" ref="jsonContainer">
-        <tree-view :data="parseJson(currentMessage.payload)" :options="treeOptions" />
+    <div v-if="messages.length > 0" class="json-content-wrapper">
+      <div ref="jsonContainer" class="json-container">
+        <json-tree-view :data="parseJson(currentMessage.payload)" :options="treeOptions" />
       </div>
     </div>
 
@@ -57,9 +57,9 @@
     </div>
 
     <my-dialog
+      v-model:visible="showVisualTreeModal"
       top="30px"
       :fullscreen="true"
-      :visible.sync="showVisualTreeModal"
       :title="$t('viewer.visualizeJsonTree')"
       width="96%"
       class="visualize-tree-dialog"
@@ -68,9 +68,9 @@
       @open="handleVisualizeTreeDialogOpen"
     >
       <el-input-number
+        v-model="defaultExpandLevel"
         controls-position="right"
         class="my-3 ml-3"
-        v-model="defaultExpandLevel"
         :min="0"
         size="small"
         @change="handleExpandLevelChange"
@@ -88,7 +88,7 @@
         v-if="treeData"
         id="json-tree-view"
         :data="treeData"
-        :defaultExpandLevel="defaultExpandLevel"
+        :default-expand-level="defaultExpandLevel"
         :is-json-mode="true"
         :enable-zoom="true"
         :enable-toolbox="true"
@@ -100,10 +100,9 @@
 </template>
 
 <script lang="ts">
-import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
-import { Getter } from 'vuex-class'
-import TreeView from 'vue-json-tree-view/src/TreeView.vue'
-import type { TreeViewOptions } from 'vue-json-tree-view/src/TreeView.vue'
+import { defineComponent, PropType } from 'vue'
+import { mapGetters } from 'vuex'
+import JsonTreeView, { TreeViewOptions } from '@/widgets/JsonTreeView.vue'
 import TreeVisual from '@/components/charts/TreeVisual.vue'
 import MyDialog from '@/components/MyDialog.vue'
 import MessageHeaderMeta from '@/widgets/MessageHeaderMeta.vue'
@@ -112,242 +111,216 @@ import { JsonTreeConverter } from '@/utils/jsonTreeConverter'
 import { highlightInPrismCode, escapeHtml } from '@/utils/highlightSearch'
 import { jsonParse, toPlainObject } from '@/utils/jsonUtils'
 
-// Escape string leaves before vue-json-tree-view renders them with v-html.
-const SafeTreeView = Vue.extend({
-  extends: TreeView,
-  methods: {
-    transformValue(valueToTransform: unknown, keyForValue: string | number) {
-      return {
-        key: keyForValue,
-        type: 'value',
-        value: typeof valueToTransform === 'string' ? escapeHtml(valueToTransform) : valueToTransform,
-      }
-    },
-  },
-})
-
-@Component({
+export default defineComponent({
+  name: 'JsonViewer',
   components: {
-    TreeView: SafeTreeView,
+    JsonTreeView,
     TreeVisual,
     MyDialog,
     MessageHeaderMeta,
     MessageViewerHeader,
   },
-})
-export default class JsonViewer extends Vue {
-  @Prop({ type: Array, default: () => [] })
-  private messages!: MessageModel[]
-
-  @Prop({ type: Boolean, default: false })
-  private hasMore!: boolean
-
-  @Getter('currentTheme')
-  private theme!: string
-
-  private searchQuery = ''
-  private currentIndex = 0
-  private searchTimeout: ReturnType<typeof setTimeout> | null = null
-  private showVisualTreeModal = false
-  private defaultExpandLevel = 1
-
-  get currentTheme(): string {
-    return this.theme || 'light'
-  }
-
-  get treeOptions(): TreeViewOptions {
+  props: {
+    messages: {
+      type: Array as PropType<MessageModel[]>,
+      default: () => [],
+    },
+    hasMore: {
+      type: Boolean,
+      default: false,
+    },
+  },
+  emits: ['request-older'],
+  data() {
     return {
-      maxDepth: 4,
-      rootObjectKey: 'message',
-      modifiable: false,
-      link: false,
-      limitRenderDepth: false,
+      searchQuery: '',
+      currentIndex: 0,
+      searchTimeout: null as ReturnType<typeof setTimeout> | null,
+      showVisualTreeModal: false,
+      defaultExpandLevel: 1,
     }
-  }
-
-  get currentMessage(): MessageModel {
-    return this.messages[this.currentIndex] || ({} as MessageModel)
-  }
-
-  get canGoToPrevious(): boolean {
-    return this.currentIndex < this.messages.length - 1
-  }
-
-  get canGoToNext(): boolean {
-    return this.currentIndex > 0
-  }
-
-  get treeData() {
-    try {
-      const parsed = this.parseJson(this.currentMessage.payload)
-      return JsonTreeConverter.convertJsonToTreeData(parsed)
-    } catch {
-      return null
-    }
-  }
-
-  private customTooltipFormatter(params: any): string {
-    const data = params.data
-
-    const lines: string[] = []
-    lines.push(
-      `<div style="font-weight: bold; color: #2563eb; margin-bottom: 4px;">${escapeHtml(String(data.id))}</div>`,
-    )
-    lines.push(`<div style="color: #6b7280; font-size: 11px;">Type: ${escapeHtml(String(data.vtype))}</div>`)
-    const childCount = data.children ? data.children.length : 0
-    lines.push(`<div style="color: #059669; margin-top: 2px;">Children: ${childCount}</div>`)
-
-    return `<div style="max-width: 320px; line-height: 1.4;">${lines.join('')}</div>`
-  }
-
-  @Watch('currentIndex')
-  private onCurrentIndexChange(): void {
-    this.$nextTick(() => {
-      if (this.searchQuery.trim()) {
-        this.applySearchHighlight()
+  },
+  computed: {
+    ...mapGetters({
+      theme: 'currentTheme',
+    }),
+    currentTheme(): string {
+      return this.theme || 'light'
+    },
+    treeOptions(): TreeViewOptions {
+      return {
+        maxDepth: 4,
+        rootObjectKey: 'message',
+        modifiable: false,
+        link: false,
+        limitRenderDepth: false,
       }
-    })
-  }
-
-  openVisualTreeModal(): void {
-    this.showVisualTreeModal = true
-  }
-
-  handleVisualizeTreeDialogClose(): void {
-    this.showVisualTreeModal = false
-  }
-
-  handleVisualizeTreeDialogOpen(): void {
-    // Load saved expand level from localStorage
-    const expandLevel = localStorage.getItem('json-tree-expand-level')
-    this.defaultExpandLevel = expandLevel ? parseInt(expandLevel) : 1
-  }
-
-  goToPrevious(): void {
-    if (this.canGoToPrevious) {
-      this.currentIndex++
-    } else if (this.hasMore) {
-      this.$emit('request-older')
-    }
-  }
-
-  goToNext(): void {
-    if (this.canGoToNext) {
-      this.currentIndex--
-    }
-  }
-
-  goToLatest(): void {
-    this.currentIndex = 0
-  }
-
-  private parseJson(payload: string): any {
-    try {
-      const parsed = jsonParse(payload)
-      return toPlainObject(parsed)
-    } catch {
-      return payload
-    }
-  }
-
-  private getContainerEl(): HTMLElement | null {
-    const el = this.$refs.jsonContainer as HTMLElement | undefined
-    return el || null
-  }
-
-  private copyPayload(payload: string): void {
-    if (!payload) return
-    this.$copyText(payload)
-      .then(() => {
-        this.$message.success(this.$tc('common.copySuccess'))
-      })
-      .catch(() => {
-        this.$message.error(this.$tc('common.copyFail'))
-      })
-  }
-
-  private onSearchInput(): void {
-    if (this.searchTimeout !== null) {
-      clearTimeout(this.searchTimeout)
-    }
-    this.searchTimeout = setTimeout(() => {
-      this.applySearchHighlight()
-    }, 300)
-  }
-
-  private clearSearchHighlights(): void {
-    const container = this.getContainerEl()
-    if (!container) return
-
-    const highlighted = container.querySelectorAll('span.search-highlight')
-    highlighted.forEach((el) => {
-      const parent = el.parentNode as Node
-      if (parent) {
-        const text = el.textContent || ''
-        const textNode = document.createTextNode(text)
-        parent.replaceChild(textNode, el)
-        parent.normalize()
+    },
+    currentMessage(): MessageModel {
+      return this.messages[this.currentIndex] || ({} as MessageModel)
+    },
+    canGoToPrevious(): boolean {
+      return this.currentIndex < this.messages.length - 1
+    },
+    canGoToNext(): boolean {
+      return this.currentIndex > 0
+    },
+    treeData() {
+      try {
+        const parsed = this.parseJson(this.currentMessage.payload)
+        return JsonTreeConverter.convertJsonToTreeData(parsed)
+      } catch {
+        return null
       }
-    })
-  }
-
-  private applySearchHighlight(): void {
-    const container = this.getContainerEl()
-    if (!container) return
-
-    this.clearSearchHighlights()
-    this.$nextTick(() => {
-      if (!this.searchQuery.trim()) return
-      highlightInPrismCode(container, this.searchQuery)
-      this.$nextTick(() => this.scrollToFirstHighlight())
-    })
-  }
-
-  private scrollToFirstHighlight(): void {
-    const container = this.getContainerEl()
-    if (!container) return
-
-    const first = container.querySelector('.search-highlight') as HTMLElement | null
-    if (first) {
-      first.scrollIntoView({
-        behavior: 'smooth',
-        block: 'center',
-        inline: 'nearest',
+    },
+  },
+  watch: {
+    currentIndex(): void {
+      this.$nextTick(() => {
+        if (this.searchQuery.trim()) {
+          this.applySearchHighlight()
+        }
       })
-    }
-  }
-
-  private handleExpandLevelChange(value: number): void {
-    this.defaultExpandLevel = value
-    localStorage.setItem('json-tree-expand-level', value.toString())
-  }
-
-  private handleKeydown = (e: KeyboardEvent) => {
-    const active = document.activeElement as HTMLElement | null
-    const isEditable =
-      !!active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)
-    if (isEditable) return
-    if (e.key === 'ArrowLeft') {
-      e.preventDefault()
-      this.goToPrevious()
-    } else if (e.key === 'ArrowRight') {
-      e.preventDefault()
-      this.goToNext()
-    }
-  }
-
+    },
+  },
   mounted() {
     window.addEventListener('keydown', this.handleKeydown)
-  }
-
-  beforeDestroy() {
+  },
+  beforeUnmount() {
     window.removeEventListener('keydown', this.handleKeydown)
     if (this.searchTimeout !== null) {
       clearTimeout(this.searchTimeout)
       this.searchTimeout = null
     }
-  }
-}
+  },
+  methods: {
+    customTooltipFormatter(params: any): string {
+      const data = params.data
+
+      const lines: string[] = []
+      lines.push(
+        `<div style="font-weight: bold; color: #2563eb; margin-bottom: 4px;">${escapeHtml(String(data.id))}</div>`,
+      )
+      lines.push(`<div style="color: #6b7280; font-size: 11px;">Type: ${escapeHtml(String(data.vtype))}</div>`)
+      const childCount = data.children ? data.children.length : 0
+      lines.push(`<div style="color: #059669; margin-top: 2px;">Children: ${childCount}</div>`)
+
+      return `<div style="max-width: 320px; line-height: 1.4;">${lines.join('')}</div>`
+    },
+    openVisualTreeModal(): void {
+      this.showVisualTreeModal = true
+    },
+    handleVisualizeTreeDialogClose(): void {
+      this.showVisualTreeModal = false
+    },
+    handleVisualizeTreeDialogOpen(): void {
+      // Load saved expand level from localStorage
+      const expandLevel = localStorage.getItem('json-tree-expand-level')
+      this.defaultExpandLevel = expandLevel ? parseInt(expandLevel) : 1
+    },
+    goToPrevious(): void {
+      if (this.canGoToPrevious) {
+        this.currentIndex++
+      } else if (this.hasMore) {
+        this.$emit('request-older')
+      }
+    },
+    goToNext(): void {
+      if (this.canGoToNext) {
+        this.currentIndex--
+      }
+    },
+    goToLatest(): void {
+      this.currentIndex = 0
+    },
+    parseJson(payload: string): any {
+      try {
+        const parsed = jsonParse(payload)
+        return toPlainObject(parsed)
+      } catch {
+        return payload
+      }
+    },
+    getContainerEl(): HTMLElement | null {
+      const el = this.$refs.jsonContainer as HTMLElement | undefined
+      return el || null
+    },
+    copyPayload(payload: string): void {
+      if (!payload) return
+      this.$copyText(payload)
+        .then(() => {
+          this.$message.success(this.$tc('common.copySuccess'))
+        })
+        .catch(() => {
+          this.$message.error(this.$tc('common.copyFail'))
+        })
+    },
+    onSearchInput(): void {
+      if (this.searchTimeout !== null) {
+        clearTimeout(this.searchTimeout)
+      }
+      this.searchTimeout = setTimeout(() => {
+        this.applySearchHighlight()
+      }, 300)
+    },
+    clearSearchHighlights(): void {
+      const container = this.getContainerEl()
+      if (!container) return
+
+      const highlighted = container.querySelectorAll('span.search-highlight')
+      highlighted.forEach((el) => {
+        const parent = el.parentNode as Node
+        if (parent) {
+          const text = el.textContent || ''
+          const textNode = document.createTextNode(text)
+          parent.replaceChild(textNode, el)
+          parent.normalize()
+        }
+      })
+    },
+    applySearchHighlight(): void {
+      const container = this.getContainerEl()
+      if (!container) return
+
+      this.clearSearchHighlights()
+      this.$nextTick(() => {
+        if (!this.searchQuery.trim()) return
+        highlightInPrismCode(container, this.searchQuery)
+        this.$nextTick(() => this.scrollToFirstHighlight())
+      })
+    },
+    scrollToFirstHighlight(): void {
+      const container = this.getContainerEl()
+      if (!container) return
+
+      const first = container.querySelector('.search-highlight') as HTMLElement | null
+      if (first) {
+        first.scrollIntoView({
+          behavior: 'smooth',
+          block: 'center',
+          inline: 'nearest',
+        })
+      }
+    },
+    handleExpandLevelChange(value: number): void {
+      this.defaultExpandLevel = value
+      localStorage.setItem('json-tree-expand-level', value.toString())
+    },
+    handleKeydown(e: KeyboardEvent) {
+      const active = document.activeElement as HTMLElement | null
+      const isEditable =
+        !!active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)
+      if (isEditable) return
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault()
+        this.goToPrevious()
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault()
+        this.goToNext()
+      }
+    },
+  },
+})
 </script>
 
 <style lang="scss" scoped>
@@ -435,10 +408,10 @@ export default class JsonViewer extends Vue {
   }
 }
 
-::v-deep {
+:deep(.search-highlight) {
   @include search-highlight;
 }
-::v-deep .tree-view-item {
+:deep(.tree-view-item) {
   background: var(--color-bg-normal) !important;
   color: var(--color-text-default) !important;
   .tree-view-item-key {

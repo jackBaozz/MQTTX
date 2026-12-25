@@ -3,32 +3,37 @@
     <span class="header-time">{{ formatTime(message.createAt) }}</span>
     <div class="header-badges">
       <span class="badge">QoS {{ message.qos }}</span>
-      <span class="badge retain" v-if="message.retain">{{ $t('connections.retained') }}</span>
+      <span v-if="message.retain" class="badge retain">{{ $t('connections.retained') }}</span>
       <span class="badge">{{ getPayloadSize(message.payload) }}</span>
     </div>
   </div>
 </template>
 
 <script lang="ts">
-import { Component, Prop, Vue } from 'vue-property-decorator'
+import { defineComponent, PropType } from 'vue'
 import { calculateTextSize } from '@/utils/data'
 
-@Component
-export default class MessageHeaderMeta extends Vue {
-  @Prop({ type: Object, required: true }) private message!: MessageModel
-
-  private formatTime(timeString: string): string {
-    try {
-      return new Date(timeString).toLocaleString()
-    } catch {
-      return timeString
-    }
-  }
-
-  private getPayloadSize(payload: string): string {
-    return calculateTextSize(payload)
-  }
-}
+export default defineComponent({
+  name: 'MessageHeaderMeta',
+  props: {
+    message: {
+      type: Object as PropType<MessageModel>,
+      required: true,
+    },
+  },
+  methods: {
+    formatTime(timeString: string): string {
+      try {
+        return new Date(timeString).toLocaleString()
+      } catch {
+        return timeString
+      }
+    },
+    getPayloadSize(payload: string): string {
+      return calculateTextSize(payload)
+    },
+  },
+})
 </script>
 
 <style lang="scss" scoped>

@@ -1,14 +1,10 @@
 import { expect } from 'chai'
-import { createLocalVue, mount } from '@vue/test-utils'
-import Vuex from 'vuex'
-import ElementUI from 'element-ui'
+import { mount } from '@vue/test-utils'
+import { createStore } from 'vuex'
+import ElementPlus from 'element-plus'
 import JSONViewer from '@/widgets/JSONViewer.vue'
 
 const XSS = '<img src=x onerror=window.__x2180v=1>'
-
-const localVue = createLocalVue()
-localVue.use(Vuex)
-localVue.use(ElementUI)
 
 const message = (payload: string): MessageModel => ({
   createAt: '2024-01-01 00:00:00',
@@ -21,28 +17,27 @@ const message = (payload: string): MessageModel => ({
 
 const render = (payload: string, extraMocks: Record<string, any> = {}) =>
   mount(JSONViewer, {
-    localVue,
-    sync: false,
-    propsData: { messages: [message(payload)] },
-    store: new Vuex.Store({ getters: { currentTheme: () => 'light' } }),
-    stubs: {
-      MessageViewerHeader: true,
-      MessageHeaderMeta: true,
-      MyDialog: true,
-      TreeVisual: true,
-    },
-    mocks: {
-      $t: (key: string) => key,
-      $tc: (key: string) => key,
-      ...extraMocks,
+    props: { messages: [message(payload)] },
+    global: {
+      plugins: [createStore({ getters: { currentTheme: () => 'light' } }), ElementPlus],
+      stubs: {
+        MessageViewerHeader: true,
+        MessageHeaderMeta: true,
+        MyDialog: true,
+        TreeVisual: true,
+        'el-icon-pie-chart': true,
+      },
+      mocks: {
+        $t: (key: string) => key,
+        $tc: (key: string) => key,
+        ...extraMocks,
+      },
     },
   })
 
-const valueTexts = (wrapper: any): string[] =>
-  wrapper.findAll('.tree-view-item-value').wrappers.map((item: any) => item.text())
+const valueTexts = (wrapper: any): string[] => wrapper.findAll('.tree-view-item-value').map((item: any) => item.text())
 
-const keyTexts = (wrapper: any): string[] =>
-  wrapper.findAll('.tree-view-item-key').wrappers.map((item: any) => item.text())
+const keyTexts = (wrapper: any): string[] => wrapper.findAll('.tree-view-item-key').map((item: any) => item.text())
 
 const tree = (wrapper: any) => wrapper.find('.tree-view-wrapper')
 
@@ -65,7 +60,7 @@ describe('JSON viewer text tree string security', () => {
     expect(valueTexts(wrapper)).to.include('"<iframe src="javascript:window.__frame=1"></iframe>"')
     expect(wrapper.text()).to.contain(XSS)
     expect(keyTexts(wrapper)).to.include('"<img src=x onerror=window.__key=1>":')
-    wrapper.destroy()
+    wrapper.unmount()
   })
 
   it('keeps special characters and entity-looking strings as text after one DOM decode', () => {
@@ -74,7 +69,7 @@ describe('JSON viewer text tree string security', () => {
 
     expect(tree(wrapper).find('script').exists()).to.equal(false)
     expect(valueTexts(wrapper)).to.include(`"${value}"`)
-    wrapper.destroy()
+    wrapper.unmount()
   })
 
   it('escapes a top-level JSON string and a plain-text fallback payload', () => {
@@ -82,13 +77,13 @@ describe('JSON viewer text tree string security', () => {
 
     expect(tree(topLevel).find('img').exists()).to.equal(false)
     expect(valueTexts(topLevel)).to.include(`"${XSS}"`)
-    topLevel.destroy()
+    topLevel.unmount()
 
     const plainText = render(`${XSS} is not json`)
 
     expect(tree(plainText).find('img').exists()).to.equal(false)
     expect(valueTexts(plainText)).to.include(`"${XSS} is not json"`)
-    plainText.destroy()
+    plainText.unmount()
   })
 
   it('keeps scalar values, malformed HTML keys, the original message, copy payload and chart data unchanged', async () => {
@@ -116,6 +111,6 @@ describe('JSON viewer text tree string security', () => {
     ;(wrapper.vm as any).copyPayload(payload)
     await Promise.resolve()
     expect(copied).to.equal(payload)
-    wrapper.destroy()
+    wrapper.unmount()
   })
 })

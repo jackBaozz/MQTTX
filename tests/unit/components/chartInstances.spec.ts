@@ -1,7 +1,7 @@
 import { expect } from 'chai'
-import Vue from 'vue'
-import Vuex from 'vuex'
-import { createLocalVue, shallowMount, Wrapper } from '@vue/test-utils'
+import { isProxy, isReactive, reactive } from 'vue'
+import { createStore } from 'vuex'
+import { shallowMount, VueWrapper } from '@vue/test-utils'
 import * as echarts from 'echarts/core'
 import { SVGRenderer } from 'echarts/renderers'
 import LineChart from '@/components/charts/LineChart.vue'
@@ -13,14 +13,12 @@ import TreeVisual from '@/components/charts/TreeVisual.vue'
 echarts.use(SVGRenderer)
 
 describe('ECharts instances', () => {
-  const localVue = createLocalVue()
-  localVue.use(Vuex)
   const rendererWindow = window as Window & { __ECHARTS__DEFAULT__RENDERER__?: string }
   const originalRenderer = rendererWindow.__ECHARTS__DEFAULT__RENDERER__
   const originalGetContext = HTMLCanvasElement.prototype.getContext
   const originalWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth')
   const originalHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight')
-  let wrapper: Wrapper<Vue> | undefined
+  let wrapper: VueWrapper<any> | undefined
 
   beforeEach(() => {
     // Exercise the real init/update/dispose methods without a canvas implementation in jsdom.
@@ -31,7 +29,7 @@ describe('ECharts instances', () => {
   })
 
   afterEach(() => {
-    wrapper?.destroy()
+    wrapper?.unmount()
     wrapper = undefined
     if (originalRenderer === undefined) delete rendererWindow.__ECHARTS__DEFAULT__RENDERER__
     else rendererWindow.__ECHARTS__DEFAULT__RENDERER__ = originalRenderer
@@ -45,12 +43,17 @@ describe('ECharts instances', () => {
   it('renders a line chart label as text and keeps the tooltip layout', async () => {
     const id = 'chart-tooltip'
     const seriesName = 'Temperature <b>A & B</b>'
-    const chartData = { xData: ['2026-01-01T00:00:00Z'], seriesData: [{ name: 'value', data: [12345] }] }
-    wrapper = shallowMount<Vue>(LineChart, {
-      localVue,
-      store: new Vuex.Store({ getters: { currentTheme: () => 'light' } }),
-      attachToDocument: true,
-      propsData: { id, seriesName, data: { chartData } },
+    const chartData = {
+      xData: ['2026-01-01T00:00:00Z'],
+      seriesData: [{ name: 'value', data: [12345] }] as [{ name: string; data: number[] }],
+    }
+    wrapper = shallowMount(LineChart, {
+      attachTo: document.body,
+      props: { id, seriesName, data: { chartData } },
+      global: {
+        plugins: [createStore({ getters: { currentTheme: () => 'light' } })],
+        stubs: { 'el-icon': true, 'el-icon-data-line': true },
+      },
     })
     await wrapper.vm.$nextTick()
 
@@ -74,11 +77,12 @@ describe('ECharts instances', () => {
       xData: [time],
       seriesData: [{ name, data: [42], areaStyle: { colorFrom: '#00B572', colorTo: '#ffffff' } }],
     }
-    wrapper = shallowMount<Vue>(LineChartExtent, {
-      localVue,
-      store: new Vuex.Store({ getters: { currentTheme: () => 'light' } }),
-      attachToDocument: true,
-      propsData: { id, chartData, formatter },
+    wrapper = shallowMount(LineChartExtent, {
+      attachTo: document.body,
+      props: { id, chartData, formatter },
+      global: {
+        plugins: [createStore({ getters: { currentTheme: () => 'light', lowGraphicsMode: () => false } })],
+      },
     })
 
     const container = document.getElementById(id)!
@@ -101,25 +105,26 @@ describe('ECharts instances', () => {
   ]
 
   for (const { name, component, field, prop } of cases) {
-    it(`${name} keeps ${field} unobserved while updating data and disposing on destroy`, async () => {
+    it(`${name} keeps ${field} unobserved while updating data and disposing on unmount`, async () => {
       const series = {
         xData: ['2026-01-01T00:00:00Z'],
         seriesData: [{ name: 'value', data: [21], areaStyle: { colorFrom: '#00B572', colorTo: '#ffffff' } }],
       }
-      const data = Vue.observable(
+      const data = reactive<any>(
         name === 'TreeVisual'
           ? { id: 'root', name: 'root', label: 'root', messageCount: 0, subTopicCount: 0, children: [] }
           : name === 'LineChartExtent'
           ? series
           : { value: 21, chartData: series },
       )
-      wrapper = shallowMount<Vue>(component, {
-        localVue,
-        sync: false,
-        store: new Vuex.Store({ getters: { currentTheme: () => 'light' } }),
-        attachToDocument: true,
-        propsData: { id: `chart-instance-${name}`, [prop]: data },
-        mocks: { $t: (key: string) => key },
+      wrapper = shallowMount(component as any, {
+        attachTo: document.body,
+        props: { id: `chart-instance-${name}`, [prop]: data },
+        global: {
+          plugins: [createStore({ getters: { currentTheme: () => 'light', lowGraphicsMode: () => false } })],
+          mocks: { $t: (key: string) => key },
+          stubs: { 'el-icon': true, 'el-icon-data-line': true },
+        },
       })
       await wrapper.vm.$nextTick()
       // LineChart debounces its initial draw and data watcher by 100 ms.
@@ -128,9 +133,10 @@ describe('ECharts instances', () => {
       const vm = wrapper.vm as any
       const chart = vm[field]
       expect(chart).to.equal(echarts.getInstanceByDom(document.getElementById(vm.id)!))
-      expect(chart).not.to.have.own.property('__ob__')
+      expect(isProxy(chart)).to.equal(false)
+      expect(isReactive(chart)).to.equal(false)
       expect(vm.$data).not.to.have.own.property(field)
-      expect(vm[prop]).to.have.own.property('__ob__')
+      expect(isProxy(vm[prop])).to.equal(true)
 
       let disposals = 0
       const dispose = chart.dispose.bind(chart)
@@ -140,10 +146,10 @@ describe('ECharts instances', () => {
       }
 
       // Mutate nested data to exercise the existing watchers, rather than calling updateChart directly.
-      if (name === 'TreeVisual') vm.data.name = 'updated root'
-      else if (name === 'Gauge') vm.data.value = 42
-      else if (name === 'LineChartExtent') vm.chartData.seriesData[0].data.splice(0, 1, 42)
-      else vm.data.chartData.seriesData[0].data.splice(0, 1, 42)
+      if (name === 'TreeVisual') data.name = 'updated root'
+      else if (name === 'Gauge') data.value = 42
+      else if (name === 'LineChartExtent') data.seriesData[0].data.splice(0, 1, 42)
+      else data.chartData.seriesData[0].data.splice(0, 1, 42)
       await vm.$nextTick()
       await new Promise((resolve) => setTimeout(resolve, 150))
 
@@ -152,9 +158,9 @@ describe('ECharts instances', () => {
       else if (name === 'Gauge') expect(option.series[1].data[0].value).to.equal(42)
       else if (name === 'LineChartExtent') expect(option.series[0].data[0]).to.equal(42)
       else expect(option.series[0].data[0][1]).to.equal(42)
-      expect(chart).not.to.have.own.property('__ob__')
+      expect(isProxy(chart)).to.equal(false)
 
-      wrapper.destroy()
+      wrapper.unmount()
       wrapper = undefined
       expect(disposals).to.equal(1)
       expect(chart.isDisposed()).to.equal(true)

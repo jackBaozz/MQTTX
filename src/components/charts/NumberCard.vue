@@ -2,21 +2,35 @@
   <el-card class="number-card" shadow="never">
     <div class="value">
       {{ value }}
-      <i v-if="icon" :class="['ml-2', icon]"></i>
+      <el-icon v-if="icon && icon.startsWith('el-icon-')" :class="['ml-2', icon]">
+        <component :is="icon" />
+      </el-icon>
+      <i v-else-if="icon" :class="['ml-2', icon]"></i>
     </div>
     <div class="label">{{ label }}</div>
   </el-card>
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop } from 'vue-property-decorator'
+import { defineComponent, PropType } from 'vue'
 
-@Component
-export default class NumberCard extends Vue {
-  @Prop({ required: true }) public value!: number | string
-  @Prop({ required: true }) public label!: string
-  @Prop({ default: '' }) public icon!: string
-}
+export default defineComponent({
+  name: 'NumberCard',
+  props: {
+    value: {
+      type: [Number, String] as PropType<number | string>,
+      required: true,
+    },
+    label: {
+      type: String,
+      required: true,
+    },
+    icon: {
+      type: String,
+      default: '',
+    },
+  },
+})
 </script>
 
 <style lang="scss" scoped>
@@ -26,6 +40,8 @@ export default class NumberCard extends Vue {
   border: 0px;
 
   .value {
+    display: inline-flex;
+    align-items: center;
     font-size: 24px;
     font-weight: bold;
     color: #fff;

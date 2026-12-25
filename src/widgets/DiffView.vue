@@ -20,12 +20,12 @@
       </div>
     </MessageViewerHeader>
 
-    <div class="diff-content-wrapper" v-if="messages.length >= 2 && originalMessage && modifiedMessage">
+    <div v-if="messages.length >= 2 && originalMessage && modifiedMessage" class="diff-content-wrapper">
       <div class="diff-content">
         <Editor
           id="message-diff"
           lang="json"
-          :value="modifiedMessage"
+          :model-value="modifiedMessage"
           :previous-value="originalMessage"
           :font-size="12"
           line-numbers="on"
@@ -36,116 +36,118 @@
       </div>
     </div>
 
-    <div class="no-messages" v-else>
+    <div v-else class="no-messages">
       <p>{{ $t('viewer.selectTopicWithMessages') }}</p>
     </div>
   </div>
 </template>
 
 <script lang="ts">
-import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
+import { defineComponent, PropType } from 'vue'
 import Editor from '@/components/Editor.vue'
 import MessageHeaderMeta from '@/widgets/MessageHeaderMeta.vue'
 import MessageViewerHeader from '@/widgets/MessageViewerHeader.vue'
 import { jsonParse, jsonStringify } from '@/utils/jsonUtils'
 
-@Component({
+export default defineComponent({
+  name: 'DiffView',
   components: {
     Editor,
     MessageHeaderMeta,
     MessageViewerHeader,
   },
-})
-export default class DiffView extends Vue {
-  @Prop({ type: Array, default: () => [] }) private messages!: MessageModel[]
-  @Prop({ type: Boolean, default: false }) private hasMore!: boolean
-
-  private currentIndex = 0
-
-  get currentMessage(): MessageModel | null {
-    return this.messages[this.currentIndex] || null
-  }
-
-  get previousMessage(): MessageModel | null {
-    return this.messages[this.currentIndex + 1] || null
-  }
-
-  get canGoToPrevious(): boolean {
-    return this.currentIndex < this.messages.length - 2
-  }
-
-  get canGoToNext(): boolean {
-    return this.currentIndex > 0
-  }
-
-  private goToPrevious(): void {
-    if (this.canGoToPrevious) {
-      this.currentIndex++
-    } else if (this.hasMore) {
-      this.$emit('request-older')
+  props: {
+    messages: {
+      type: Array as PropType<MessageModel[]>,
+      default: () => [],
+    },
+    hasMore: {
+      type: Boolean,
+      default: false,
+    },
+  },
+  emits: ['request-older'],
+  data() {
+    return {
+      currentIndex: 0,
     }
-  }
-
-  private goToNext(): void {
-    if (this.canGoToNext) {
-      this.currentIndex--
-    }
-  }
-
-  private goToLatest(): void {
-    this.currentIndex = 0
-  }
-
-  private get originalMessage(): string {
-    const prev = this.previousMessage
-    if (!prev || !prev.payload) return ''
-    try {
-      return jsonStringify(this.parsePayload(prev.payload), null, 2)
-    } catch {
-      return prev.payload || ''
-    }
-  }
-
-  private get modifiedMessage(): string {
-    const curr = this.currentMessage
-    if (!curr || !curr.payload) return ''
-    try {
-      return jsonStringify(this.parsePayload(curr.payload), null, 2)
-    } catch {
-      return curr.payload || ''
-    }
-  }
-
-  private parsePayload(payload: string): any {
-    try {
-      return jsonParse(payload)
-    } catch {
-      return payload
-    }
-  }
-
-  private handleKeydown = (e: KeyboardEvent) => {
-    const active = document.activeElement as HTMLElement | null
-    const isEditable =
-      !!active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)
-    if (isEditable) return
-    if (e.key === 'ArrowLeft') {
-      e.preventDefault()
-      this.goToPrevious()
-    } else if (e.key === 'ArrowRight') {
-      e.preventDefault()
-      this.goToNext()
-    }
-  }
-
+  },
+  computed: {
+    currentMessage(): MessageModel | null {
+      return this.messages[this.currentIndex] || null
+    },
+    previousMessage(): MessageModel | null {
+      return this.messages[this.currentIndex + 1] || null
+    },
+    canGoToPrevious(): boolean {
+      return this.currentIndex < this.messages.length - 2
+    },
+    canGoToNext(): boolean {
+      return this.currentIndex > 0
+    },
+    originalMessage(): string {
+      const prev = this.previousMessage
+      if (!prev || !prev.payload) return ''
+      try {
+        return jsonStringify(this.parsePayload(prev.payload), null, 2)
+      } catch {
+        return prev.payload || ''
+      }
+    },
+    modifiedMessage(): string {
+      const curr = this.currentMessage
+      if (!curr || !curr.payload) return ''
+      try {
+        return jsonStringify(this.parsePayload(curr.payload), null, 2)
+      } catch {
+        return curr.payload || ''
+      }
+    },
+  },
   mounted() {
     window.addEventListener('keydown', this.handleKeydown)
-  }
-
-  beforeDestroy() {
+  },
+  beforeUnmount() {
     window.removeEventListener('keydown', this.handleKeydown)
-  }
-}
+  },
+  methods: {
+    goToPrevious(): void {
+      if (this.canGoToPrevious) {
+        this.currentIndex++
+      } else if (this.hasMore) {
+        this.$emit('request-older')
+      }
+    },
+    goToNext(): void {
+      if (this.canGoToNext) {
+        this.currentIndex--
+      }
+    },
+    goToLatest(): void {
+      this.currentIndex = 0
+    },
+    parsePayload(payload: string): any {
+      try {
+        return jsonParse(payload)
+      } catch {
+        return payload
+      }
+    },
+    handleKeydown(e: KeyboardEvent) {
+      const active = document.activeElement as HTMLElement | null
+      const isEditable =
+        !!active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)
+      if (isEditable) return
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault()
+        this.goToPrevious()
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault()
+        this.goToNext()
+      }
+    },
+  },
+})
 </script>
 
 <style lang="scss" scoped>
