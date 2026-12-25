@@ -1,7 +1,6 @@
 import { expect } from 'chai'
 import { ipcRenderer } from 'electron'
-import { createLocalVue, mount, Wrapper } from '@vue/test-utils'
-import Vue from 'vue'
+import { mount, VueWrapper } from '@vue/test-utils'
 import AgentPanel from '@/components/agent/AgentPanel.vue'
 import { getDefaultRecord } from '@/utils/mqttUtils'
 import { MQTTXAgent } from '@/utils/ai/agent/MQTTXAgent'
@@ -9,12 +8,12 @@ import type { AgentToolDeps, CredentialRequest } from '@/utils/ai/agent/tools/ty
 import { toHistoryMessages } from '@/utils/ai/agent/messageParts'
 import type { AgentMessage } from '@/types/agent'
 
-const panel = (AgentPanel as any).options
+const panel = AgentPanel as any
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 describe('Agent credential approval flow', () => {
   const invoke = ipcRenderer.invoke
-  let wrapper: Wrapper<Vue>
+  let wrapper: VueWrapper<any>
   let vm: any
   let connection: ConnectionModel
   let saved: ConnectionModel[]
@@ -25,7 +24,7 @@ describe('Agent credential approval flow', () => {
     // Keep the real panel, queue and inline form. Isolate startup and persistence.
     const options = {
       ...panel,
-      created: [],
+      created: undefined,
       watch: {},
       computed: {
         ...panel.computed,
@@ -38,22 +37,22 @@ describe('Agent credential approval flow', () => {
       methods: { ...panel.methods, emitStatus: () => {} },
     }
     wrapper = mount(options, {
-      localVue: createLocalVue(),
-      sync: false,
-      attachToDocument: true,
-      stubs: {
-        AgentHeader: true,
-        AgentMessages: true,
-        AgentComposer: {
-          template: '<div class="normal-composer"/>',
-          methods: {
-            addFiles: () => {
-              throw Error('Unexpected chat attachment')
+      attachTo: document.body,
+      global: {
+        stubs: {
+          AgentHeader: true,
+          AgentMessages: true,
+          AgentComposer: {
+            template: '<div class="normal-composer"/>',
+            methods: {
+              addFiles: () => {
+                throw Error('Unexpected chat attachment')
+              },
             },
           },
         },
+        mocks: { $t: (key: string) => key, $tc: (key: string) => key },
       },
-      mocks: { $t: (key: string) => key, $tc: (key: string) => key },
     })
     vm = wrapper.vm
     vm.floatOpen = true
@@ -83,13 +82,13 @@ describe('Agent credential approval flow', () => {
   })
 
   afterEach(() => {
-    wrapper.destroy()
+    wrapper.unmount()
     ipcRenderer.invoke = invoke
   })
 
   const cancelPrompt = () => {
-    const cancel = wrapper.findAll('form button').wrappers.find((button) => button.text() === 'common.cancel')
-    cancel!.trigger('click')
+    const cancel = wrapper.findAll('form button').find((button) => button.text() === 'common.cancel')
+    return cancel!.trigger('click')
   }
 
   const agent = () =>
@@ -140,8 +139,8 @@ describe('Agent credential approval flow', () => {
     await vm.regenerate()
     await vm.sendMessage('another request')
     expect(vm.messages).to.have.length(2)
-    wrapper.find('#agent-password').setValue('local-only')
-    wrapper.find('form').trigger('submit')
+    await wrapper.find('#agent-password').setValue('local-only')
+    await wrapper.find('form').trigger('submit')
     await tick()
     expect(wrapper.find('.normal-composer').isVisible()).to.equal(true)
     expect(saved).to.have.length(1)
@@ -171,13 +170,13 @@ describe('Agent credential approval flow', () => {
     await tick()
     expect(wrapper.findAll('form')).to.have.length(1)
     expect(wrapper.text()).to.contain('other.example')
-    wrapper.find('#agent-password').setValue('discarded')
-    wrapper.find('#agent-password').trigger('keydown.esc')
+    await wrapper.find('#agent-password').setValue('discarded')
+    await wrapper.find('#agent-password').trigger('keydown.esc')
     expect(await first).to.include({ denied: true })
     await vm.$nextTick()
     expect((wrapper.find('#agent-password').element as HTMLInputElement).value).to.equal('')
-    wrapper.find('#agent-password').setValue('replacement')
-    wrapper.find('form').trigger('submit')
+    await wrapper.find('#agent-password').setValue('replacement')
+    await wrapper.find('form').trigger('submit')
     await second
     expect(saved.map((record) => record.password)).to.deep.equal(['old-password', 'replacement'])
   })
@@ -197,7 +196,7 @@ describe('Agent credential approval flow', () => {
     const move = update('move', { host: 'other.example' })
     await tick()
     expect(wrapper.text()).to.contain('mqtts://other.example:8883')
-    cancelPrompt()
+    await cancelPrompt()
     expect(await move).to.include({ denied: true })
     expect(saved).to.be.empty
     expect(connection).to.include({ password: 'old-password', key: 'old-key' })
@@ -207,7 +206,7 @@ describe('Agent credential approval flow', () => {
     expect(wrapper.text()).to.contain('agent.credentials.changedBroker')
     expect(wrapper.text()).to.contain('agent.credentials.noTls')
     expect(saved).to.be.empty
-    wrapper.find('form').trigger('submit')
+    await wrapper.find('form').trigger('submit')
     await downgrade
     expect(saved).to.have.length(1)
     expect(saved[0]).to.include({ protocol: 'mqtt', ssl: false, username: '', password: '', ca: '', cert: '', key: '' })
@@ -226,7 +225,7 @@ describe('Agent credential approval flow', () => {
     await tick()
     expect(wrapper.text()).to.contain('Test → Office')
     expect(wrapper.text()).to.contain('Keep Alive 90s')
-    cancelPrompt()
+    await cancelPrompt()
     expect(await pending).to.include({ denied: true })
     expect(reads).to.deep.equal([{ remember: false }])
     expect(saved).to.be.empty
@@ -237,8 +236,8 @@ describe('Agent credential approval flow', () => {
     const pending = update('edit', { requestCredentials: true })
     await tick()
     connection = { ...connection, updateAt: 'changed' }
-    wrapper.find('#agent-password').setValue('replacement')
-    wrapper.find('form').trigger('submit')
+    await wrapper.find('#agent-password').setValue('replacement')
+    await wrapper.find('form').trigger('submit')
     const result = await pending.catch((error: Error) => error)
     expect(result.message).to.include('changed while waiting')
     expect(saved).to.be.empty
@@ -256,12 +255,12 @@ describe('Agent credential approval flow', () => {
     vm.onDragEnter(event)
     expect(vm.fileDropActive).to.equal(false)
     vm.onDrop(event)
-    wrapper.find('#agent-password').setValue('discarded')
+    await wrapper.find('#agent-password').setValue('discarded')
     await wrapper.setData({ floatOpen: false })
     expect(wrapper.find('form').exists()).to.equal(false)
     await wrapper.setData({ floatOpen: true })
     expect((wrapper.find('#agent-password').element as HTMLInputElement).value).to.equal('')
-    cancelPrompt()
+    await cancelPrompt()
     expect(await pending).to.include({ denied: true })
     expect(saved).to.be.empty
   })
@@ -280,7 +279,7 @@ describe('Agent credential approval flow', () => {
     const next = vm.requestCredentials(vm.gate, getDefaultRecord(), false, { toolCallId: 'new', focus: 'default' })
     await vm.finishWithMessage({ conversationId: 'old', content: '' }, gate, 'complete')
     expect(wrapper.find('form').exists()).to.equal(true)
-    cancelPrompt()
+    await cancelPrompt()
     expect(await next).to.equal(false)
     expect(saved).to.be.empty
   })

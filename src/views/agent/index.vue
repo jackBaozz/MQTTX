@@ -3,14 +3,15 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue } from 'vue-property-decorator'
+import { defineComponent } from 'vue'
 
 /**
  * Thin view for the `/agent/:conversationId?` route. The full screen panel is the singleton
  * AgentPanel rendered by Home.vue and covers this view; the route only marks the full screen mode.
  */
-@Component
-export default class AgentPage extends Vue {}
+export default defineComponent({
+  name: 'AgentPage',
+})
 </script>
 
 <style lang="scss" scoped>

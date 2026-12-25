@@ -1,12 +1,12 @@
 import { expect } from 'chai'
 import fs from 'fs'
 import path from 'path'
-import { compile, parseComponent } from 'vue-template-compiler'
+import { parse } from '@vue/compiler-sfc'
 import AgentComposer from '@/components/agent/AgentComposer.vue'
 import { ConnectionMention } from '@/utils/ai/agent/mentions'
 
-const methods = (AgentComposer as any).options.methods
-const computed = (AgentComposer as any).options.computed
+const methods = (AgentComposer as any).methods
+const computed = (AgentComposer as any).computed
 
 const keyEvent = (key: string): KeyboardEvent =>
   ({ key, preventDefault: () => undefined, stopPropagation: () => undefined } as unknown as KeyboardEvent)
@@ -52,7 +52,7 @@ const context = (overrides: Record<string, unknown> = {}): any => ({
   warn: () => undefined,
   $emit: () => undefined,
   get filteredConnections() {
-    return computed.filteredConnections.get.call(this) as ConnectionMention[]
+    return computed.filteredConnections.call(this) as ConnectionMention[]
   },
   ...overrides,
 })
@@ -210,24 +210,29 @@ describe('Agent mention menu', () => {
 
   it('should render the menu from the shared Skill menu shell', () => {
     const source = fs.readFileSync(path.resolve(process.cwd(), 'src/components/agent/AgentComposer.vue'), 'utf8')
-    const { ast } = compile(parseComponent(source).template!.content)
+    const ast = parse(source).descriptor.template!.ast!
     const attr = (node: any, name: string) =>
-      (node?.attrs ?? []).find((entry: any) => entry.name === name)?.value as string | undefined
+      (node?.props ?? []).find((entry: any) => entry.type === 6 && entry.name === name)?.value?.content as
+        | string
+        | undefined
+    const eventExp = (node: any, name: string) =>
+      (node?.props ?? []).find((entry: any) => entry.type === 7 && entry.name === 'on' && entry.arg?.content === name)
+        ?.exp?.content as string | undefined
     const findAll = (node: any, test: (node: any) => boolean, found: any[] = []): any[] => {
-      if (test(node)) found.push(node)
+      if (node?.type === 1 && test(node)) found.push(node)
       for (const child of node?.children ?? []) findAll(child, test, found)
       return found
     }
 
-    const menu = findAll(ast, (node) => attr(node, 'data-test') === '"mention-menu"')[0]
+    const menu = findAll(ast, (node) => attr(node, 'data-test') === 'mention-menu')[0]
     expect(menu, 'mention menu').to.not.equal(undefined)
-    expect(menu.staticClass).to.include('skill-menu')
+    expect(attr(menu, 'class')).to.include('skill-menu')
 
     const rows = findAll(menu, (node) => node.tag === 'button')
     expect(rows).to.have.length(1)
-    expect(rows[0].events?.click?.value).to.include('applyConnection')
+    expect(eventExp(rows[0], 'click')).to.include('applyConnection')
 
-    const empty = findAll(menu, (node) => attr(node, 'data-test') === '"mention-empty"')
+    const empty = findAll(menu, (node) => attr(node, 'data-test') === 'mention-empty')
     expect(empty).to.have.length(1)
   })
 })

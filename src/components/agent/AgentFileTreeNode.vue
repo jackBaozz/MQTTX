@@ -8,8 +8,12 @@
       :aria-expanded="String(isExpanded)"
       @click="$emit('toggle-folder', node.path)"
     >
-      <i class="ft-chev" :class="isExpanded ? 'el-icon-arrow-down' : 'el-icon-arrow-right'" aria-hidden="true"></i>
-      <i class="ft-ico" :class="isExpanded ? 'el-icon-folder-opened' : 'el-icon-folder'" aria-hidden="true"></i>
+      <el-icon class="ft-chev" :class="isExpanded ? 'el-icon-arrow-down' : 'el-icon-arrow-right'" aria-hidden="true">
+        <component :is="isExpanded ? 'el-icon-arrow-down' : 'el-icon-arrow-right'" />
+      </el-icon>
+      <el-icon class="ft-ico" :class="isExpanded ? 'el-icon-folder-opened' : 'el-icon-folder'" aria-hidden="true">
+        <component :is="isExpanded ? 'el-icon-folder-opened' : 'el-icon-folder'" />
+      </el-icon>
       <span class="ft-name" :title="node.path">{{ node.name }}</span>
     </button>
     <button
@@ -20,7 +24,7 @@
       :style="{ paddingLeft: `${depth * 14 + 22}px` }"
       @click="$emit('select-file', node.path)"
     >
-      <i class="ft-ico el-icon-document" aria-hidden="true"></i>
+      <el-icon class="ft-ico el-icon-document" aria-hidden="true"><el-icon-document /></el-icon>
       <span class="ft-name" :title="node.path">{{ node.name }}</span>
       <span v-if="typeof node.size === 'number'" class="ft-size">{{ formatSize(node.size) }}</span>
     </button>
@@ -40,23 +44,40 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop } from 'vue-property-decorator'
+import { defineComponent, type PropType } from 'vue'
 import type { FileTreeNode } from '@/utils/ai/agent/fileTree'
 import { formatBytes } from '@/utils/formatter'
 
-@Component({ name: 'AgentFileTreeNode' })
-export default class AgentFileTreeNode extends Vue {
-  @Prop({ required: true, type: Object }) readonly node!: FileTreeNode
-  @Prop({ default: 0 }) readonly depth!: number
-  @Prop({ required: true }) readonly expandedFolders!: Record<string, boolean>
-  @Prop({ default: null }) readonly selectedPath!: string | null
-
-  get isExpanded(): boolean {
-    return Boolean(this.expandedFolders[this.node.path])
-  }
-
-  private formatSize(size: number): string {
-    return formatBytes(size)
-  }
-}
+export default defineComponent({
+  name: 'AgentFileTreeNode',
+  props: {
+    node: {
+      type: Object as PropType<FileTreeNode>,
+      required: true,
+    },
+    depth: {
+      type: Number,
+      default: 0,
+    },
+    expandedFolders: {
+      type: Object as PropType<Record<string, boolean>>,
+      required: true,
+    },
+    selectedPath: {
+      type: String as PropType<string | null>,
+      default: null,
+    },
+  },
+  emits: ['toggle-folder', 'select-file'],
+  computed: {
+    isExpanded(): boolean {
+      return Boolean(this.expandedFolders[this.node.path])
+    },
+  },
+  methods: {
+    formatSize(size: number): string {
+      return formatBytes(size)
+    },
+  },
+})
 </script>

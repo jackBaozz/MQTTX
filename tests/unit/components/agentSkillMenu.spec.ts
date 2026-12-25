@@ -2,7 +2,7 @@ import { expect } from 'chai'
 import AgentComposer from '@/components/agent/AgentComposer.vue'
 import { AGENT_SKILLS } from '@/utils/ai/agent/skills'
 
-const methods = (AgentComposer as any).options.methods
+const methods = (AgentComposer as any).methods
 
 const keyEvent = (key: string): KeyboardEvent =>
   ({ key, preventDefault: () => undefined, stopPropagation: () => undefined } as unknown as KeyboardEvent)

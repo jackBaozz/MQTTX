@@ -45,7 +45,7 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop } from 'vue-property-decorator'
+import { defineComponent, type PropType } from 'vue'
 import { AgentMessagePart } from '@/types/agent'
 import { ApprovalDecision } from '@/utils/ai/agent/approval'
 import { MASKED } from '@/utils/ai/agent/tools/helpers'
@@ -68,115 +68,120 @@ const maskSecrets = (value: unknown): unknown => {
   }, {})
 }
 
-@Component
-export default class AgentApprovalCard extends Vue {
-  @Prop({ required: true }) readonly part!: Extract<AgentMessagePart, { type: 'tool' }>
-  @Prop({ default: () => ({}) }) readonly connectionNames!: Record<string, string>
-  @Prop({ default: 1 }) readonly pendingCount!: number
-
+export default defineComponent({
+  name: 'AgentApprovalCard',
+  props: {
+    part: {
+      type: Object as PropType<Extract<AgentMessagePart, { type: 'tool' }>>,
+      required: true,
+    },
+    connectionNames: {
+      type: Object as PropType<Record<string, string>>,
+      default: () => ({}),
+    },
+    pendingCount: {
+      type: Number,
+      default: 1,
+    },
+  },
+  emits: ['decide'],
+  computed: {
+    input(): Record<string, any> {
+      return (this.part.input ?? {}) as Record<string, any>
+    },
+    connectionName(): string {
+      const id = this.input.connectionId as string | undefined
+      if (!id) return ''
+      return this.connectionNames[id] || id.slice(0, 8)
+    },
+    action(): string {
+      const key = `agent.approvalAction.${this.part.toolName}`
+      const translated = this.$t(key) as string
+      return translated === key ? (this.$t('agent.approvalAction.generic') as string) : translated
+    },
+    /** Tools that must never run unattended cannot be remembered, so they hide "always allow" */
+    isAlwaysAsk(): boolean {
+      return AGENT_ALWAYS_ASK_TOOLS.has(this.part.toolName)
+    },
+    headline(): string {
+      const mcpName = parseMCPToolName(this.part.toolName)
+      const params = {
+        topic: escapeHtml(this.input.topic ?? ''),
+        connection: escapeHtml(this.connectionName),
+        name: escapeHtml(this.input.name ?? ''),
+        server: escapeHtml(mcpName?.server ?? ''),
+        tool: escapeHtml(mcpName?.tool ?? this.part.toolName),
+      }
+      if (mcpName) {
+        return this.$t('agent.approval.mcp', params) as string
+      }
+      const key = `agent.approval.${this.part.toolName}`
+      const translated = this.$t(key, params) as string
+      return translated === key
+        ? (this.$t('agent.approval.generic', { tool: escapeHtml(this.part.toolName) }) as string)
+        : translated
+    },
+    meta(): { label: string; value: string }[] {
+      if (this.part.toolName !== 'publish') return []
+      const items = [
+        { label: this.$t('agent.approvalQos') as string, value: String(this.input.qos ?? 0) },
+        { label: this.$t('agent.approvalRetain') as string, value: String(this.input.retain ?? false) },
+        { label: this.$t('agent.approvalFormat') as string, value: String(this.input.payloadType ?? 'Plaintext') },
+      ]
+      // A publish with an interval repeats until it is stopped, which the user must see before allowing it
+      if (this.input.intervalSeconds !== undefined) {
+        items.push({ label: this.$t('agent.approvalInterval') as string, value: `${this.input.intervalSeconds}s` })
+      }
+      return items
+    },
+    previewLanguage(): string {
+      if (
+        (this.part.toolName === 'test_script' || this.part.toolName === 'save_script') &&
+        typeof this.input.script === 'string'
+      ) {
+        return 'javascript'
+      }
+      if (this.part.toolName === 'publish') {
+        const payloadType = String(this.input.payloadType ?? '').toLowerCase()
+        return payloadType === 'json' ? 'json' : ''
+      }
+      return 'json'
+    },
+    payloadPreview(): string {
+      if (this.part.toolName === 'publish') {
+        const payload = this.input.payload
+        return typeof payload === 'string' ? payload.slice(0, 200) : ''
+      }
+      // The user must see the whole script before it runs, so it is never truncated.
+      // A script tool called by id has no script to show and falls through to the generic preview.
+      if (
+        (this.part.toolName === 'test_script' || this.part.toolName === 'save_script') &&
+        typeof this.input.script === 'string'
+      ) {
+        return this.input.script
+      }
+      // Other tools show the input the headline leaves out, with secrets masked
+      const visible = Object.entries(this.input).reduce<Record<string, unknown>>((acc, [key, value]) => {
+        if (!HEADLINE_FIELDS.has(key) && value !== undefined) acc[key] = value
+        return acc
+      }, {})
+      const detail = maskSecrets(visible) as Record<string, unknown>
+      if (!Object.keys(detail).length) return ''
+      const text = JSON.stringify(detail, null, 2)
+      return text.length > PREVIEW_LIMIT ? `${text.slice(0, PREVIEW_LIMIT)}…` : text
+    },
+    highlightedPreview(): string {
+      return highlightCode(this.payloadPreview, this.previewLanguage)
+    },
+  },
   mounted() {
     if (document.activeElement?.closest('.credential-prompt')) return
     ;(this.$refs.card as HTMLElement)?.focus()
-  }
-
-  get input(): Record<string, any> {
-    return (this.part.input ?? {}) as Record<string, any>
-  }
-
-  get connectionName(): string {
-    const id = this.input.connectionId as string | undefined
-    if (!id) return ''
-    return this.connectionNames[id] || id.slice(0, 8)
-  }
-
-  get action(): string {
-    const key = `agent.approvalAction.${this.part.toolName}`
-    const translated = this.$t(key) as string
-    return translated === key ? (this.$t('agent.approvalAction.generic') as string) : translated
-  }
-
-  /** Tools that must never run unattended cannot be remembered, so they hide "always allow" */
-  get isAlwaysAsk(): boolean {
-    return AGENT_ALWAYS_ASK_TOOLS.has(this.part.toolName)
-  }
-
-  get headline(): string {
-    const mcpName = parseMCPToolName(this.part.toolName)
-    const params = {
-      topic: escapeHtml(this.input.topic ?? ''),
-      connection: escapeHtml(this.connectionName),
-      name: escapeHtml(this.input.name ?? ''),
-      server: escapeHtml(mcpName?.server ?? ''),
-      tool: escapeHtml(mcpName?.tool ?? this.part.toolName),
-    }
-    if (mcpName) {
-      return this.$t('agent.approval.mcp', params) as string
-    }
-    const key = `agent.approval.${this.part.toolName}`
-    const translated = this.$t(key, params) as string
-    return translated === key
-      ? (this.$t('agent.approval.generic', { tool: escapeHtml(this.part.toolName) }) as string)
-      : translated
-  }
-
-  get meta(): { label: string; value: string }[] {
-    if (this.part.toolName !== 'publish') return []
-    const items = [
-      { label: this.$t('agent.approvalQos') as string, value: String(this.input.qos ?? 0) },
-      { label: this.$t('agent.approvalRetain') as string, value: String(this.input.retain ?? false) },
-      { label: this.$t('agent.approvalFormat') as string, value: String(this.input.payloadType ?? 'Plaintext') },
-    ]
-    // A publish with an interval repeats until it is stopped, which the user must see before allowing it
-    if (this.input.intervalSeconds !== undefined) {
-      items.push({ label: this.$t('agent.approvalInterval') as string, value: `${this.input.intervalSeconds}s` })
-    }
-    return items
-  }
-
-  get previewLanguage(): string {
-    if (
-      (this.part.toolName === 'test_script' || this.part.toolName === 'save_script') &&
-      typeof this.input.script === 'string'
-    ) {
-      return 'javascript'
-    }
-    if (this.part.toolName === 'publish') {
-      const payloadType = String(this.input.payloadType ?? '').toLowerCase()
-      return payloadType === 'json' ? 'json' : ''
-    }
-    return 'json'
-  }
-
-  get payloadPreview(): string {
-    if (this.part.toolName === 'publish') {
-      const payload = this.input.payload
-      return typeof payload === 'string' ? payload.slice(0, 200) : ''
-    }
-    // The user must see the whole script before it runs, so it is never truncated.
-    // A script tool called by id has no script to show and falls through to the generic preview.
-    if (
-      (this.part.toolName === 'test_script' || this.part.toolName === 'save_script') &&
-      typeof this.input.script === 'string'
-    ) {
-      return this.input.script
-    }
-    // Other tools show the input the headline leaves out, with secrets masked
-    const visible = Object.entries(this.input).reduce<Record<string, unknown>>((acc, [key, value]) => {
-      if (!HEADLINE_FIELDS.has(key) && value !== undefined) acc[key] = value
-      return acc
-    }, {})
-    const detail = maskSecrets(visible) as Record<string, unknown>
-    if (!Object.keys(detail).length) return ''
-    const text = JSON.stringify(detail, null, 2)
-    return text.length > PREVIEW_LIMIT ? `${text.slice(0, PREVIEW_LIMIT)}…` : text
-  }
-
-  get highlightedPreview(): string {
-    return highlightCode(this.payloadPreview, this.previewLanguage)
-  }
-
-  private decide(decision: ApprovalDecision) {
-    this.$emit('decide', decision)
-  }
-}
+  },
+  methods: {
+    decide(decision: ApprovalDecision) {
+      this.$emit('decide', decision)
+    },
+  },
+})
 </script>

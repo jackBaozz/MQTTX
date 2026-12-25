@@ -22,19 +22,33 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop } from 'vue-property-decorator'
+import { defineComponent } from 'vue'
 
-@Component
-export default class AgentIcon extends Vue {
-  @Prop({ default: 14 }) readonly size!: number
-  // Brand gradient; otherwise the icon follows currentColor like the other UI icons
-  @Prop({ default: false }) readonly colored!: boolean
+let nextIconUid = 0
 
-  // Gradient ids must be unique per instance: a url(#id) pointing into a hidden svg renders nothing
-  private uid = `agent-icon-${(this as any)._uid}`
-
-  private paint(part: 'upper' | 'lower' | 'dot'): string {
-    return this.colored ? `url(#${this.uid}-${part})` : 'currentColor'
-  }
-}
+export default defineComponent({
+  name: 'AgentIcon',
+  props: {
+    size: {
+      type: Number,
+      default: 14,
+    },
+    // Brand gradient; otherwise the icon follows currentColor like the other UI icons
+    colored: {
+      type: Boolean,
+      default: false,
+    },
+  },
+  data() {
+    return {
+      // Gradient ids must be unique per instance: a url(#id) pointing into a hidden svg renders nothing
+      uid: `agent-icon-${nextIconUid++}`,
+    }
+  },
+  methods: {
+    paint(part: 'upper' | 'lower' | 'dot'): string {
+      return this.colored ? `url(#${this.uid}-${part})` : 'currentColor'
+    },
+  },
+})
 </script>
