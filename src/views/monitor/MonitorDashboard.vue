@@ -70,9 +70,9 @@
           </div>
           <el-divider direction="vertical" />
           <el-popover
-            v-model="decryptPopoverVisible"
+            v-model:visible="decryptPopoverVisible"
             placement="bottom-end"
-            width="300"
+            :width="300"
             trigger="click"
             popper-class="monitor-popover"
           >
@@ -95,7 +95,7 @@
               <div class="decrypt-hint">{{ $t('monitor.decryptKeyHint') }}</div>
               <el-button
                 type="primary"
-                size="mini"
+                size="small"
                 class="save-decrypt-btn"
                 :disabled="Boolean(decryptKeyError)"
                 @click="saveDecryptConfig"
@@ -103,22 +103,25 @@
                 {{ $t('common.save') }}
               </el-button>
             </div>
-            <el-button
-              slot="reference"
-              size="small"
-              :type="config.decryptEnabled ? 'warning' : 'default'"
-              :plain="Boolean(config.decryptEnabled)"
-              :icon="config.decryptEnabled ? 'el-icon-unlock' : 'el-icon-lock'"
-            >
-              {{ $t('monitor.decryptSettings') }}
-            </el-button>
+            <template #reference>
+              <el-button
+                size="small"
+                :type="config.decryptEnabled ? 'warning' : 'default'"
+                :plain="Boolean(config.decryptEnabled)"
+                :icon="config.decryptEnabled ? 'el-icon-unlock' : 'el-icon-lock'"
+              >
+                {{ $t('monitor.decryptSettings') }}
+              </el-button>
+            </template>
           </el-popover>
           <el-dropdown trigger="click" @command="handleClearCommand">
             <el-button size="small" icon="el-icon-delete" />
-            <el-dropdown-menu slot="dropdown">
-              <el-dropdown-item command="offline">{{ $t('monitor.clearOffline') }}</el-dropdown-item>
-              <el-dropdown-item command="all">{{ $t('monitor.clearAll') }}</el-dropdown-item>
-            </el-dropdown-menu>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="offline">{{ $t('monitor.clearOffline') }}</el-dropdown-item>
+                <el-dropdown-item command="all">{{ $t('monitor.clearAll') }}</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
           </el-dropdown>
         </div>
       </div>
@@ -155,10 +158,13 @@
             <div class="node-card-top">
               <span :class="['status-dot', `is-${node.status}`]"></span>
               <span class="node-name" :title="node.hostname">{{ node.hostname }}</span>
-              <i
+              <el-icon
                 v-if="node.encrypted"
                 :class="[node.decryptState === 'decrypted' ? 'el-icon-unlock' : 'el-icon-lock', 'lock-icon']"
-              ></i>
+              >
+                <el-icon-unlock v-if="node.decryptState === 'decrypted'" />
+                <el-icon-lock v-else />
+              </el-icon>
               <span class="node-platform">{{ platformLabel(node.platform) }}</span>
             </div>
             <div v-if="node.decryptState === 'locked' || node.decryptState === 'failed'" class="node-locked-hint">
@@ -211,13 +217,13 @@
           <div class="node-title-row">
             <span :class="['status-dot', `is-${selectedNode.status}`]"></span>
             <h2 class="node-hostname">{{ selectedNode.hostname }}</h2>
-            <el-tag size="mini" :type="nodeTagType(selectedNode.status)">
+            <el-tag size="small" :type="nodeTagType(selectedNode.status)">
               {{ nodeStatusLabel(selectedNode.status) }}
             </el-tag>
-            <el-tag size="mini" :type="decryptTagType(selectedNode.decryptState)">
+            <el-tag size="small" :type="decryptTagType(selectedNode.decryptState)">
               {{ decryptBadgeLabel(selectedNode.decryptState) }}
             </el-tag>
-            <el-button size="mini" icon="el-icon-document" class="view-msgs-btn" @click="openMessagesDialog">
+            <el-button size="small" icon="el-icon-document" class="view-msgs-btn" @click="openMessagesDialog">
               {{ $t('monitor.viewMessages') }}
             </el-button>
           </div>
@@ -239,7 +245,7 @@
           class="panel-card locked-panel"
         >
           <div class="locked-title">
-            <i class="el-icon-lock"></i>
+            <el-icon class="el-icon-lock"><el-icon-lock /></el-icon>
             <span>{{ $t('monitor.encryptedNodeLockedTitle') }}</span>
           </div>
           <p class="locked-desc">
@@ -252,7 +258,7 @@
           <div v-if="selectedNode.decryptError" class="locked-error">{{ selectedNode.decryptError }}</div>
           <div class="raw-wire-header">
             <span>{{ $t('monitor.rawWirePayload') }}</span>
-            <el-button size="mini" type="text" @click="copyText(selectedNode.lastRawPayload || '')">
+            <el-button size="small" link @click="copyText(selectedNode.lastRawPayload || '')">
               {{ $t('monitor.copyPayload') }}
             </el-button>
           </div>
@@ -387,25 +393,25 @@
 
           <div class="panel-card">
             <div class="panel-title">{{ $t('monitor.disks') }}</div>
-            <el-table :data="selectedDisks" size="mini" border>
+            <el-table :data="selectedDisks" size="small" border>
               <el-table-column prop="mount" :label="$t('monitor.colMount')" min-width="140" show-overflow-tooltip />
               <el-table-column prop="fsType" :label="$t('monitor.colFsType')" width="84">
-                <template slot-scope="{ row }">{{ row.fsType || '—' }}</template>
+                <template #default="{ row }">{{ row.fsType || '—' }}</template>
               </el-table-column>
               <el-table-column :label="$t('monitor.colTotal')" width="96">
-                <template slot-scope="{ row }">{{ formatBytesSafe(row.totalBytes) }}</template>
+                <template #default="{ row }">{{ formatBytesSafe(row.totalBytes) }}</template>
               </el-table-column>
               <el-table-column :label="$t('monitor.colUsed')" width="96">
-                <template slot-scope="{ row }">{{ formatBytesSafe(row.usedBytes) }}</template>
+                <template #default="{ row }">{{ formatBytesSafe(row.usedBytes) }}</template>
               </el-table-column>
               <el-table-column :label="$t('monitor.colFree')" width="96">
-                <template slot-scope="{ row }">{{ formatBytesSafe(row.freeBytes) }}</template>
+                <template #default="{ row }">{{ formatBytesSafe(row.freeBytes) }}</template>
               </el-table-column>
               <el-table-column v-if="hasDiskInodes" :label="$t('monitor.colInodes')" width="110">
-                <template slot-scope="{ row }">{{ formatInodes(row) }}</template>
+                <template #default="{ row }">{{ formatInodes(row) }}</template>
               </el-table-column>
               <el-table-column :label="$t('monitor.colUsage')" min-width="150">
-                <template slot-scope="{ row }">
+                <template #default="{ row }">
                   <el-progress
                     :percentage="row.usagePercent"
                     :stroke-width="10"
@@ -418,50 +424,50 @@
 
           <div v-if="selectedDiskIo.length > 0" class="panel-card">
             <div class="panel-title">{{ $t('monitor.diskIo') }}</div>
-            <el-table :data="selectedDiskIo" size="mini" border>
+            <el-table :data="selectedDiskIo" size="small" border>
               <el-table-column prop="device" :label="$t('monitor.colDevice')" min-width="130" show-overflow-tooltip />
               <el-table-column :label="$t('monitor.colReadRate')" width="110">
-                <template slot-scope="{ row }">{{ formatOptionalRate(row.readBytesPerSec) }}</template>
+                <template #default="{ row }">{{ formatOptionalRate(row.readBytesPerSec) }}</template>
               </el-table-column>
               <el-table-column :label="$t('monitor.colWriteRate')" width="110">
-                <template slot-scope="{ row }">{{ formatOptionalRate(row.writeBytesPerSec) }}</template>
+                <template #default="{ row }">{{ formatOptionalRate(row.writeBytesPerSec) }}</template>
               </el-table-column>
               <el-table-column :label="$t('monitor.colThroughput')" width="115">
-                <template slot-scope="{ row }">{{ formatOptionalRate(row.totalBytesPerSec) }}</template>
+                <template #default="{ row }">{{ formatOptionalRate(row.totalBytesPerSec) }}</template>
               </el-table-column>
               <el-table-column :label="$t('monitor.colIops')" width="100">
-                <template slot-scope="{ row }">{{ formatOptionalNumber(row.iops) }}</template>
+                <template #default="{ row }">{{ formatOptionalNumber(row.iops) }}</template>
               </el-table-column>
             </el-table>
           </div>
 
           <div class="panel-card">
             <div class="panel-title">{{ $t('monitor.networkInterfaces') }}</div>
-            <el-table :data="selectedNetworks" size="mini" border>
+            <el-table :data="selectedNetworks" size="small" border>
               <el-table-column prop="name" :label="$t('monitor.colInterface')" min-width="115" show-overflow-tooltip />
               <el-table-column prop="ip" label="IP" width="125">
-                <template slot-scope="{ row }">{{ row.ip || '—' }}</template>
+                <template #default="{ row }">{{ row.ip || '—' }}</template>
               </el-table-column>
               <el-table-column :label="$t('monitor.colMac')" width="135" show-overflow-tooltip>
-                <template slot-scope="{ row }">{{ row.mac || '—' }}</template>
+                <template #default="{ row }">{{ row.mac || '—' }}</template>
               </el-table-column>
               <el-table-column label="Rx / s" width="98">
-                <template slot-scope="{ row }">{{ formatRate(row.rxBytesPerSec) }}</template>
+                <template #default="{ row }">{{ formatRate(row.rxBytesPerSec) }}</template>
               </el-table-column>
               <el-table-column label="Tx / s" width="98">
-                <template slot-scope="{ row }">{{ formatRate(row.txBytesPerSec) }}</template>
+                <template #default="{ row }">{{ formatRate(row.txBytesPerSec) }}</template>
               </el-table-column>
               <el-table-column v-if="hasNetPackets" :label="$t('monitor.colPackets')" width="125">
-                <template slot-scope="{ row }">{{ formatPackets(row) }}</template>
+                <template #default="{ row }">{{ formatPackets(row) }}</template>
               </el-table-column>
               <el-table-column v-if="hasNetErrors" :label="$t('monitor.colErrors')" width="105">
-                <template slot-scope="{ row }">{{ formatErrors(row) }}</template>
+                <template #default="{ row }">{{ formatErrors(row) }}</template>
               </el-table-column>
               <el-table-column :label="$t('monitor.colTotalRx')" width="98">
-                <template slot-scope="{ row }">{{ formatBytesSafe(row.rxTotalBytes) }}</template>
+                <template #default="{ row }">{{ formatBytesSafe(row.rxTotalBytes) }}</template>
               </el-table-column>
               <el-table-column :label="$t('monitor.colTotalTx')" width="98">
-                <template slot-scope="{ row }">{{ formatBytesSafe(row.txTotalBytes) }}</template>
+                <template #default="{ row }">{{ formatBytesSafe(row.txTotalBytes) }}</template>
               </el-table-column>
             </el-table>
           </div>
@@ -471,9 +477,9 @@
 
     <el-dialog
       :title="$t('monitor.rawMessagesTitle')"
-      :visible.sync="messagesDialogVisible"
+      v-model="messagesDialogVisible"
       width="760px"
-      custom-class="monitor-dialog"
+      class="monitor-dialog"
       append-to-body
     >
       <div class="msg-dialog-toolbar">
@@ -488,11 +494,11 @@
         <div v-for="(msg, idx) in nodeMessages" :key="`${msg.ts}-${idx}`" class="msg-item">
           <div class="msg-item-header">
             <span class="msg-topic">{{ msg.topic }}</span>
-            <el-tag size="mini" :type="decryptTagType(msg.decryptState)">
+            <el-tag size="small" :type="decryptTagType(msg.decryptState)">
               {{ decryptBadgeLabel(msg.decryptState) }}
             </el-tag>
             <span class="msg-time">{{ formatClock(msg.ts) }}</span>
-            <el-button type="text" size="mini" @click="copyText(formatMessageBody(msg))">
+            <el-button link size="small" @click="copyText(formatMessageBody(msg))">
               {{ $t('monitor.copyPayload') }}
             </el-button>
           </div>
@@ -505,7 +511,7 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue } from 'vue-property-decorator'
+import { defineComponent } from 'vue'
 import { ipcRenderer } from 'electron'
 import { formatBytes } from '@/utils/formatter'
 import { validateMonitorPassphrase } from '@/utils/monitorCrypto'
@@ -528,501 +534,447 @@ import {
 import MonitorConnectionSelect from './MonitorConnectionSelect.vue'
 import MonitorTrendChart, { MonitorTrendSeries } from './MonitorTrendChart.vue'
 
-@Component({
+export default defineComponent({
+  name: 'MonitorDashboard',
   components: {
     MonitorConnectionSelect,
     MonitorTrendChart,
   },
-})
-export default class MonitorDashboard extends Vue {
-  private config: ConsumerConfig = getDefaultConsumerConfig()
-  private runtime: ConsumerRuntimeState = {
-    status: 'stopped',
-    receivedCount: 0,
-    ignoredCount: 0,
-    lastMessageAt: null,
-    lastError: null,
-    subscribedTopics: [],
-  }
-  private nodes: NodeSnapshot[] = []
-  private selectedNodeId = ''
-  private history: NodeHistoryPoint[] = []
-  private actionLoading = false
-  private decryptPopoverVisible = false
-  private messagesDialogVisible = false
-  private inspectDecrypted = false
-  private nodeMessages: NodeRawMessage[] = []
-
-  private get decryptKeyError(): string {
-    if (!this.config.decryptEnabled) return ''
-    return validateMonitorPassphrase(this.config.decryptKey) ? (this.$t('monitor.decryptKeyRequired') as string) : ''
-  }
-
-  private get isActive(): boolean {
-    return this.runtime.status === 'running' || this.runtime.status === 'connecting'
-  }
-
-  private get runTagType(): string {
-    if (this.runtime.status === 'running') return 'success'
-    if (this.runtime.status === 'connecting') return 'warning'
-    if (this.runtime.status === 'error') return 'danger'
-    return 'info'
-  }
-
-  private get runStatusLabel(): string {
-    switch (this.runtime.status) {
-      case 'running':
-        return this.$t('monitor.runRunning') as string
-      case 'connecting':
-        return this.$t('monitor.runConnecting') as string
-      case 'error':
-        return this.$t('monitor.runError') as string
-      default:
-        return this.$t('monitor.runStopped') as string
+  data() {
+    return {
+      config: getDefaultConsumerConfig() as ConsumerConfig,
+      runtime: {
+        status: 'stopped',
+        receivedCount: 0,
+        ignoredCount: 0,
+        lastMessageAt: null,
+        lastError: null,
+        subscribedTopics: [],
+      } as ConsumerRuntimeState,
+      nodes: [] as NodeSnapshot[],
+      selectedNodeId: '',
+      history: [] as NodeHistoryPoint[],
+      actionLoading: false,
+      decryptPopoverVisible: false,
+      messagesDialogVisible: false,
+      inspectDecrypted: false,
+      nodeMessages: [] as NodeRawMessage[],
     }
-  }
-
-  private get selectedNode(): NodeSnapshot | null {
-    if (!this.nodes.length) return null
-    return this.nodes.find((n) => n.nodeId === this.selectedNodeId) ?? this.nodes[0]
-  }
-
-  private get selectedKernelVersion(): string {
-    return this.selectedNode?.latestMetrics?.kernelVersion ?? ''
-  }
-
-  private get selectedCpuModel(): string {
-    return this.selectedNode?.latestMetrics?.cpu?.model ?? ''
-  }
-
-  private get selectedCpuCores(): number {
-    return this.selectedNode?.latestMetrics?.cpu?.cores ?? 0
-  }
-
-  private get cpuSubText(): string {
-    const cpu = this.selectedNode?.latestMetrics?.cpu
-    const parts = [this.$t('monitor.cores', { count: this.selectedCpuCores }) as string]
-    if (cpu?.userPercent !== undefined && cpu?.systemPercent !== undefined) {
-      parts.push(`user ${cpu.userPercent.toFixed(1)}% · sys ${cpu.systemPercent.toFixed(1)}%`)
-    }
-    return parts.join(' · ')
-  }
-
-  private get swapSubText(): string {
-    const mem = this.selectedNode?.latestMetrics?.memory
-    if (!mem?.swapTotalBytes) return ''
-    return `Swap ${(mem.swapUsagePercent ?? 0).toFixed(1)}%`
-  }
-
-  private get selectedDisks(): MonitorDiskMetric[] {
-    return this.selectedNode?.latestMetrics?.disks ?? []
-  }
-
-  private get selectedDiskIo(): MonitorDiskIoMetric[] {
-    return this.selectedNode?.latestMetrics?.diskIo ?? []
-  }
-
-  private get hasDiskInodes(): boolean {
-    return this.selectedDisks.some((d) => d.inodesTotal !== undefined && d.inodesTotal > 0)
-  }
-
-  private get diskSubText(): string {
-    const base = `${this.selectedDisks.length} ${this.$t('monitor.metricDisks')}`
-    if (!this.selectedDiskIo.length) return base
-    const totalIo = this.selectedDiskIo.reduce((sum, item) => sum + (item.totalBytesPerSec ?? 0), 0)
-    return `${base} · I/O ${this.formatRate(totalIo)}`
-  }
-
-  private get selectedNetworks(): MonitorNetworkMetric[] {
-    return this.selectedNode?.latestMetrics?.network ?? []
-  }
-
-  private get hasNetPackets(): boolean {
-    return this.selectedNetworks.some((n) => n.rxPacketsPerSec !== undefined || n.txPacketsPerSec !== undefined)
-  }
-
-  private get hasNetErrors(): boolean {
-    return this.selectedNetworks.some((n) => n.rxErrorsTotal !== undefined || n.txErrorsTotal !== undefined)
-  }
-
-  private get networkSubText(): string {
-    const base = `${this.selectedNetworks.length} ${this.$t('monitor.metricNetwork')}`
-    const sockets = this.selectedNode?.latestMetrics?.sockets
-    if (!sockets) return base
-    return `${base} · TCP Est ${sockets.tcpEstablished}`
-  }
-
-  private get perCoreUsage(): number[] {
-    return this.selectedNode?.latestMetrics?.cpu?.perCoreUsagePercent ?? []
-  }
-
-  private get selectedLoadLabel(): string {
-    const load = this.selectedNode?.latestMetrics?.load
-    if (!load) return ''
-    return load.processorQueueLength !== undefined && load.load1 === 0 && load.load5 === 0 && load.load15 === 0
-      ? (this.$t('monitor.processorQueue') as string)
-      : (this.$t('monitor.loadAvg') as string)
-  }
-
-  private get selectedLoadText(): string {
-    const load = this.selectedNode?.latestMetrics?.load
-    if (!load) return ''
-    if (load.processorQueueLength !== undefined && load.load1 === 0 && load.load5 === 0 && load.load15 === 0) {
-      return String(load.processorQueueLength)
-    }
-    return `${load.load1} / ${load.load5} / ${load.load15}`
-  }
-
-  private get selectedSwapText(): string {
-    const mem = this.selectedNode?.latestMetrics?.memory
-    if (!mem?.swapTotalBytes) return ''
-    return `${formatBytes(mem.swapUsedBytes ?? 0)} / ${formatBytes(mem.swapTotalBytes)} (${(
-      mem.swapUsagePercent ?? 0
-    ).toFixed(1)}%)`
-  }
-
-  private get selectedProcessText(): string {
-    const procs = this.selectedNode?.latestMetrics?.processes
-    if (!procs) return ''
-    const parts = [String(procs.total)]
-    if (procs.running !== undefined) parts.push(`R:${procs.running}`)
-    if (procs.blocked !== undefined) parts.push(`B:${procs.blocked}`)
-    if (procs.threads !== undefined) parts.push(`${this.$t('monitor.threads')}:${procs.threads}`)
-    return parts.join(' · ')
-  }
-
-  private get selectedFdText(): string {
-    const fd = this.selectedNode?.latestMetrics?.fileDescriptors
-    if (!fd) return ''
-    return `${fd.allocated} / ${fd.maximum} (${fd.usagePercent.toFixed(1)}%)`
-  }
-
-  private get selectedSocketText(): string {
-    const s = this.selectedNode?.latestMetrics?.sockets
-    if (!s) return ''
-    return `EST:${s.tcpEstablished} · LSN:${s.tcpListen} · TW:${s.tcpTimeWait} · CW:${s.tcpCloseWait}`
-  }
-
-  private get hasSystemOverview(): boolean {
-    return Boolean(
-      this.selectedLoadText ||
-        this.selectedSwapText ||
-        this.selectedProcessText ||
-        this.selectedFdText ||
-        this.selectedSocketText,
-    )
-  }
-
-  private get historyTimestamps(): number[] {
-    return this.history.map((point) => point.ts)
-  }
-
-  private get cpuMemSeries(): MonitorTrendSeries[] {
-    return [
-      {
-        name: this.$t('monitor.cpuSeries') as string,
-        color: '#34c388',
-        data: this.history.map((point) => point.cpuPercent),
-      },
-      {
-        name: this.$t('monitor.memSeries') as string,
-        color: '#4d77ff',
-        data: this.history.map((point) => point.memPercent),
-      },
-    ]
-  }
-
-  private get networkSeries(): MonitorTrendSeries[] {
-    return [
-      {
-        name: this.$t('monitor.rxSeries') as string,
-        color: '#01bfec',
-        data: this.history.map((point) => point.rxBytesPerSec),
-      },
-      {
-        name: this.$t('monitor.txSeries') as string,
-        color: '#f59e0b',
-        data: this.history.map((point) => point.txBytesPerSec),
-      },
-    ]
-  }
-
-  private thresholdColor(value: number | null, warn: number, danger: number): string {
-    if (value === null || !Number.isFinite(value)) return 'var(--color-text-default)'
-    if (value >= danger) return 'var(--color-minor-red)'
-    if (value >= warn) return 'var(--monitor-warn, #e6a23c)'
-    return 'var(--color-main-green)'
-  }
-
-  private formatPercent(value: number | null): string {
-    return value === null || !Number.isFinite(value) ? '—' : `${value.toFixed(1)}%`
-  }
-
-  private formatBytesSafe(bytes: number | null): string {
-    return bytes === null || !Number.isFinite(bytes) ? '—' : formatBytes(bytes)
-  }
-
-  private formatRate(bytesPerSec: number): string {
-    return `${formatBytes(bytesPerSec)}/s`
-  }
-
-  private formatOptionalRate(bytesPerSec?: number): string {
-    return bytesPerSec === undefined || !Number.isFinite(bytesPerSec) ? '—' : `${formatBytes(bytesPerSec)}/s`
-  }
-
-  private formatOptionalNumber(value?: number): string {
-    return value === undefined || !Number.isFinite(value) ? '—' : String(value)
-  }
-
-  private formatInodes(row: MonitorDiskMetric): string {
-    if (row.inodesUsagePercent !== undefined) return `${row.inodesUsagePercent.toFixed(1)}%`
-    return '—'
-  }
-
-  private formatPackets(row: MonitorNetworkMetric): string {
-    const rx = row.rxPacketsPerSec !== undefined ? row.rxPacketsPerSec : '—'
-    const tx = row.txPacketsPerSec !== undefined ? row.txPacketsPerSec : '—'
-    return `${rx} / ${tx}`
-  }
-
-  private formatErrors(row: MonitorNetworkMetric): string {
-    const rx = row.rxErrorsTotal !== undefined ? row.rxErrorsTotal : 0
-    const tx = row.txErrorsTotal !== undefined ? row.txErrorsTotal : 0
-    return `${rx} / ${tx}`
-  }
-
-  private formatClock(ts: number): string {
-    if (!ts) return '—'
-    const d = new Date(ts)
-    const pad = (n: number) => (n < 10 ? `0${n}` : String(n))
-    return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
-  }
-
-  private formatUptime(sec: number): string {
-    if (!Number.isFinite(sec) || sec <= 0) return '—'
-    const days = Math.floor(sec / 86400)
-    const hours = Math.floor((sec % 86400) / 3600)
-    const minutes = Math.floor((sec % 3600) / 60)
-    if (days > 0) return `${days}d ${hours}h ${minutes}m`
-    if (hours > 0) return `${hours}h ${minutes}m`
-    return `${minutes}m`
-  }
-
-  private platformLabel(platform: MonitorPlatform): string {
-    if (platform === 'darwin') return 'macOS'
-    if (platform === 'win32') return 'Win'
-    if (platform === 'linux') return 'Linux'
-    return 'OS'
-  }
-
-  private nodeStatusLabel(status: NodeOnlineState): string {
-    if (status === 'online') return this.$t('monitor.statusOnline') as string
-    if (status === 'stale') return this.$t('monitor.statusStale') as string
-    return this.$t('monitor.statusOffline') as string
-  }
-
-  private nodeTagType(status: NodeOnlineState): string {
-    if (status === 'online') return 'success'
-    if (status === 'stale') return 'warning'
-    return 'info'
-  }
-
-  private decryptTagType(state?: NodeDecryptState): string {
-    if (state === 'decrypted') return 'success'
-    if (state === 'locked') return 'warning'
-    if (state === 'failed') return 'danger'
-    return 'info'
-  }
-
-  private decryptBadgeLabel(state?: NodeDecryptState): string {
-    if (state === 'decrypted') return this.$t('monitor.decryptedBadge') as string
-    if (state === 'locked') return this.$t('monitor.lockedBadge') as string
-    if (state === 'failed') return this.$t('monitor.decryptFailedBadge') as string
-    return this.$t('monitor.plaintextBadge') as string
-  }
-
-  private formatMessageBody(msg: NodeRawMessage): string {
-    if (this.inspectDecrypted && msg.decryptedPayload) {
+  },
+  computed: {
+    decryptKeyError(): string {
+      if (!this.config.decryptEnabled) return ''
+      return validateMonitorPassphrase(this.config.decryptKey) ? (this.$t('monitor.decryptKeyRequired') as string) : ''
+    },
+    isActive(): boolean {
+      return this.runtime.status === 'running' || this.runtime.status === 'connecting'
+    },
+    runTagType(): string {
+      if (this.runtime.status === 'running') return 'success'
+      if (this.runtime.status === 'connecting') return 'warning'
+      if (this.runtime.status === 'error') return 'danger'
+      return 'info'
+    },
+    runStatusLabel(): string {
+      switch (this.runtime.status) {
+        case 'running':
+          return this.$t('monitor.runRunning') as string
+        case 'connecting':
+          return this.$t('monitor.runConnecting') as string
+        case 'error':
+          return this.$t('monitor.runError') as string
+        default:
+          return this.$t('monitor.runStopped') as string
+      }
+    },
+    selectedNode(): NodeSnapshot | null {
+      if (!this.nodes.length) return null
+      return this.nodes.find((n) => n.nodeId === this.selectedNodeId) ?? this.nodes[0]
+    },
+    selectedKernelVersion(): string {
+      return this.selectedNode?.latestMetrics?.kernelVersion ?? ''
+    },
+    selectedCpuModel(): string {
+      return this.selectedNode?.latestMetrics?.cpu?.model ?? ''
+    },
+    selectedCpuCores(): number {
+      return this.selectedNode?.latestMetrics?.cpu?.cores ?? 0
+    },
+    cpuSubText(): string {
+      const cpu = this.selectedNode?.latestMetrics?.cpu
+      const parts = [this.$t('monitor.cores', { count: this.selectedCpuCores }) as string]
+      if (cpu?.userPercent !== undefined && cpu?.systemPercent !== undefined) {
+        parts.push(`user ${cpu.userPercent.toFixed(1)}% · sys ${cpu.systemPercent.toFixed(1)}%`)
+      }
+      return parts.join(' · ')
+    },
+    swapSubText(): string {
+      const mem = this.selectedNode?.latestMetrics?.memory
+      if (!mem?.swapTotalBytes) return ''
+      return `Swap ${(mem.swapUsagePercent ?? 0).toFixed(1)}%`
+    },
+    selectedDisks(): MonitorDiskMetric[] {
+      return this.selectedNode?.latestMetrics?.disks ?? []
+    },
+    selectedDiskIo(): MonitorDiskIoMetric[] {
+      return this.selectedNode?.latestMetrics?.diskIo ?? []
+    },
+    hasDiskInodes(): boolean {
+      return this.selectedDisks.some((d) => d.inodesTotal !== undefined && d.inodesTotal > 0)
+    },
+    diskSubText(): string {
+      const base = `${this.selectedDisks.length} ${this.$t('monitor.metricDisks')}`
+      if (!this.selectedDiskIo.length) return base
+      const totalIo = this.selectedDiskIo.reduce((sum, item) => sum + (item.totalBytesPerSec ?? 0), 0)
+      return `${base} · I/O ${this.formatRate(totalIo)}`
+    },
+    selectedNetworks(): MonitorNetworkMetric[] {
+      return this.selectedNode?.latestMetrics?.network ?? []
+    },
+    hasNetPackets(): boolean {
+      return this.selectedNetworks.some((n) => n.rxPacketsPerSec !== undefined || n.txPacketsPerSec !== undefined)
+    },
+    hasNetErrors(): boolean {
+      return this.selectedNetworks.some((n) => n.rxErrorsTotal !== undefined || n.txErrorsTotal !== undefined)
+    },
+    networkSubText(): string {
+      const base = `${this.selectedNetworks.length} ${this.$t('monitor.metricNetwork')}`
+      const sockets = this.selectedNode?.latestMetrics?.sockets
+      if (!sockets) return base
+      return `${base} · TCP Est ${sockets.tcpEstablished}`
+    },
+    perCoreUsage(): number[] {
+      return this.selectedNode?.latestMetrics?.cpu?.perCoreUsagePercent ?? []
+    },
+    selectedLoadLabel(): string {
+      const load = this.selectedNode?.latestMetrics?.load
+      if (!load) return ''
+      return load.processorQueueLength !== undefined && load.load1 === 0 && load.load5 === 0 && load.load15 === 0
+        ? (this.$t('monitor.processorQueue') as string)
+        : (this.$t('monitor.loadAvg') as string)
+    },
+    selectedLoadText(): string {
+      const load = this.selectedNode?.latestMetrics?.load
+      if (!load) return ''
+      if (load.processorQueueLength !== undefined && load.load1 === 0 && load.load5 === 0 && load.load15 === 0) {
+        return String(load.processorQueueLength)
+      }
+      return `${load.load1} / ${load.load5} / ${load.load15}`
+    },
+    selectedSwapText(): string {
+      const mem = this.selectedNode?.latestMetrics?.memory
+      if (!mem?.swapTotalBytes) return ''
+      return `${formatBytes(mem.swapUsedBytes ?? 0)} / ${formatBytes(mem.swapTotalBytes)} (${(
+        mem.swapUsagePercent ?? 0
+      ).toFixed(1)}%)`
+    },
+    selectedProcessText(): string {
+      const procs = this.selectedNode?.latestMetrics?.processes
+      if (!procs) return ''
+      const parts = [String(procs.total)]
+      if (procs.running !== undefined) parts.push(`R:${procs.running}`)
+      if (procs.blocked !== undefined) parts.push(`B:${procs.blocked}`)
+      if (procs.threads !== undefined) parts.push(`${this.$t('monitor.threads')}:${procs.threads}`)
+      return parts.join(' · ')
+    },
+    selectedFdText(): string {
+      const fd = this.selectedNode?.latestMetrics?.fileDescriptors
+      if (!fd) return ''
+      return `${fd.allocated} / ${fd.maximum} (${fd.usagePercent.toFixed(1)}%)`
+    },
+    selectedSocketText(): string {
+      const s = this.selectedNode?.latestMetrics?.sockets
+      if (!s) return ''
+      return `EST:${s.tcpEstablished} · LSN:${s.tcpListen} · TW:${s.tcpTimeWait} · CW:${s.tcpCloseWait}`
+    },
+    hasSystemOverview(): boolean {
+      return Boolean(
+        this.selectedLoadText ||
+          this.selectedSwapText ||
+          this.selectedProcessText ||
+          this.selectedFdText ||
+          this.selectedSocketText,
+      )
+    },
+    historyTimestamps(): number[] {
+      return this.history.map((point) => point.ts)
+    },
+    cpuMemSeries(): MonitorTrendSeries[] {
+      return [
+        {
+          name: this.$t('monitor.cpuSeries') as string,
+          color: '#34c388',
+          data: this.history.map((point) => point.cpuPercent),
+        },
+        {
+          name: this.$t('monitor.memSeries') as string,
+          color: '#4d77ff',
+          data: this.history.map((point) => point.memPercent),
+        },
+      ]
+    },
+    networkSeries(): MonitorTrendSeries[] {
+      return [
+        {
+          name: this.$t('monitor.rxSeries') as string,
+          color: '#01bfec',
+          data: this.history.map((point) => point.rxBytesPerSec),
+        },
+        {
+          name: this.$t('monitor.txSeries') as string,
+          color: '#f59e0b',
+          data: this.history.map((point) => point.txBytesPerSec),
+        },
+      ]
+    },
+  },
+  mounted() {
+    this.loadState()
+    ipcRenderer.on('monitor:update', this.onMonitorUpdate)
+    document.addEventListener('visibilitychange', this.onVisibilityChange)
+  },
+  beforeUnmount() {
+    ipcRenderer.removeListener('monitor:update', this.onMonitorUpdate)
+    document.removeEventListener('visibilitychange', this.onVisibilityChange)
+  },
+  methods: {
+    thresholdColor(value: number | null, warn: number, danger: number): string {
+      if (value === null || !Number.isFinite(value)) return 'var(--color-text-default)'
+      if (value >= danger) return 'var(--color-minor-red)'
+      if (value >= warn) return 'var(--monitor-warn, #e6a23c)'
+      return 'var(--color-main-green)'
+    },
+    formatPercent(value: number | null): string {
+      return value === null || !Number.isFinite(value) ? '—' : `${value.toFixed(1)}%`
+    },
+    formatBytesSafe(bytes: number | null): string {
+      return bytes === null || !Number.isFinite(bytes) ? '—' : formatBytes(bytes)
+    },
+    formatRate(bytesPerSec: number): string {
+      return `${formatBytes(bytesPerSec)}/s`
+    },
+    formatOptionalRate(bytesPerSec?: number): string {
+      return bytesPerSec === undefined || !Number.isFinite(bytesPerSec) ? '—' : `${formatBytes(bytesPerSec)}/s`
+    },
+    formatOptionalNumber(value?: number): string {
+      return value === undefined || !Number.isFinite(value) ? '—' : String(value)
+    },
+    formatInodes(row: MonitorDiskMetric): string {
+      if (row.inodesUsagePercent !== undefined) return `${row.inodesUsagePercent.toFixed(1)}%`
+      return '—'
+    },
+    formatPackets(row: MonitorNetworkMetric): string {
+      const rx = row.rxPacketsPerSec !== undefined ? row.rxPacketsPerSec : '—'
+      const tx = row.txPacketsPerSec !== undefined ? row.txPacketsPerSec : '—'
+      return `${rx} / ${tx}`
+    },
+    formatErrors(row: MonitorNetworkMetric): string {
+      const rx = row.rxErrorsTotal !== undefined ? row.rxErrorsTotal : 0
+      const tx = row.txErrorsTotal !== undefined ? row.txErrorsTotal : 0
+      return `${rx} / ${tx}`
+    },
+    formatClock(ts: number): string {
+      if (!ts) return '—'
+      const d = new Date(ts)
+      const pad = (n: number) => (n < 10 ? `0${n}` : String(n))
+      return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+    },
+    formatUptime(sec: number): string {
+      if (!Number.isFinite(sec) || sec <= 0) return '—'
+      const days = Math.floor(sec / 86400)
+      const hours = Math.floor((sec % 86400) / 3600)
+      const minutes = Math.floor((sec % 3600) / 60)
+      if (days > 0) return `${days}d ${hours}h ${minutes}m`
+      if (hours > 0) return `${hours}h ${minutes}m`
+      return `${minutes}m`
+    },
+    platformLabel(platform: MonitorPlatform): string {
+      if (platform === 'darwin') return 'macOS'
+      if (platform === 'win32') return 'Win'
+      if (platform === 'linux') return 'Linux'
+      return 'OS'
+    },
+    nodeStatusLabel(status: NodeOnlineState): string {
+      if (status === 'online') return this.$t('monitor.statusOnline') as string
+      if (status === 'stale') return this.$t('monitor.statusStale') as string
+      return this.$t('monitor.statusOffline') as string
+    },
+    nodeTagType(status: NodeOnlineState): string {
+      if (status === 'online') return 'success'
+      if (status === 'stale') return 'warning'
+      return 'info'
+    },
+    decryptTagType(state?: NodeDecryptState): string {
+      if (state === 'decrypted') return 'success'
+      if (state === 'locked') return 'warning'
+      if (state === 'failed') return 'danger'
+      return 'info'
+    },
+    decryptBadgeLabel(state?: NodeDecryptState): string {
+      if (state === 'decrypted') return this.$t('monitor.decryptedBadge') as string
+      if (state === 'locked') return this.$t('monitor.lockedBadge') as string
+      if (state === 'failed') return this.$t('monitor.decryptFailedBadge') as string
+      return this.$t('monitor.plaintextBadge') as string
+    },
+    formatMessageBody(msg: NodeRawMessage): string {
+      if (this.inspectDecrypted && msg.decryptedPayload) {
+        try {
+          return JSON.stringify(JSON.parse(msg.decryptedPayload), null, 2)
+        } catch {
+          return msg.decryptedPayload
+        }
+      }
+      return msg.rawPayload
+    },
+    async copyText(text: string) {
+      if (!text) return
       try {
-        return JSON.stringify(JSON.parse(msg.decryptedPayload), null, 2)
+        await navigator.clipboard.writeText(text)
+        this.$message.success(this.$t('common.copySuccess') as string)
       } catch {
-        return msg.decryptedPayload
+        this.$message.error(this.$t('common.copyFailed') as string)
       }
-    }
-    return msg.rawPayload
-  }
-
-  private async copyText(text: string) {
-    if (!text) return
-    try {
-      await navigator.clipboard.writeText(text)
-      this.$message.success(this.$t('common.copySuccess') as string)
-    } catch {
-      this.$message.error(this.$t('common.copyFailed') as string)
-    }
-  }
-
-  private async loadState() {
-    try {
-      const state: MonitorStatePayload = await ipcRenderer.invoke('monitor:getState')
-      this.config = {
-        ...getDefaultConsumerConfig(),
-        ...state.consumerConfig,
+    },
+    async loadState() {
+      try {
+        const state: MonitorStatePayload = await ipcRenderer.invoke('monitor:getState')
+        this.config = {
+          ...getDefaultConsumerConfig(),
+          ...state.consumerConfig,
+        }
+        this.runtime = state.consumerRuntime
+        this.nodes = state.nodes
+        if (this.nodes.length > 0 && !this.nodes.some((n) => n.nodeId === this.selectedNodeId)) {
+          this.selectedNodeId = this.nodes[0].nodeId
+        }
+        await this.loadHistory()
+        if (this.messagesDialogVisible) {
+          await this.loadMessages()
+        }
+      } catch (err) {
+        this.$message.error(err instanceof Error ? err.message : String(err))
       }
-      this.runtime = state.consumerRuntime
-      this.nodes = state.nodes
-      if (this.nodes.length > 0 && !this.nodes.some((n) => n.nodeId === this.selectedNodeId)) {
-        this.selectedNodeId = this.nodes[0].nodeId
+    },
+    async loadHistory() {
+      const node = this.selectedNode
+      if (!node || node.decryptState === 'locked' || node.decryptState === 'failed') {
+        this.history = []
+        return
       }
+      try {
+        this.history = await ipcRenderer.invoke('monitor:getNodeHistory', node.nodeId, this.config.windowMinutes)
+      } catch {
+        this.history = []
+      }
+    },
+    async loadMessages() {
+      const node = this.selectedNode
+      if (!node) {
+        this.nodeMessages = []
+        return
+      }
+      try {
+        this.nodeMessages = await ipcRenderer.invoke('monitor:getNodeMessages', node.nodeId)
+      } catch {
+        this.nodeMessages = []
+      }
+    },
+    async openMessagesDialog() {
+      this.inspectDecrypted = Boolean(this.config.decryptEnabled)
+      this.messagesDialogVisible = true
+      await this.loadMessages()
+    },
+    async selectNode(nodeId: string) {
+      this.selectedNodeId = nodeId
       await this.loadHistory()
       if (this.messagesDialogVisible) {
         await this.loadMessages()
       }
-    } catch (err) {
-      this.$message.error(err instanceof Error ? err.message : String(err))
-    }
-  }
-
-  private async loadHistory() {
-    const node = this.selectedNode
-    if (!node || node.decryptState === 'locked' || node.decryptState === 'failed') {
-      this.history = []
-      return
-    }
-    try {
-      this.history = await ipcRenderer.invoke('monitor:getNodeHistory', node.nodeId, this.config.windowMinutes)
-    } catch {
-      this.history = []
-    }
-  }
-
-  private async loadMessages() {
-    const node = this.selectedNode
-    if (!node) {
-      this.nodeMessages = []
-      return
-    }
-    try {
-      this.nodeMessages = await ipcRenderer.invoke('monitor:getNodeMessages', node.nodeId)
-    } catch {
-      this.nodeMessages = []
-    }
-  }
-
-  private async openMessagesDialog() {
-    this.inspectDecrypted = Boolean(this.config.decryptEnabled)
-    this.messagesDialogVisible = true
-    await this.loadMessages()
-  }
-
-  private async selectNode(nodeId: string) {
-    this.selectedNodeId = nodeId
-    await this.loadHistory()
-    if (this.messagesDialogVisible) {
-      await this.loadMessages()
-    }
-  }
-
-  private async saveDecryptConfig() {
-    if (this.config.decryptEnabled && validateMonitorPassphrase(this.config.decryptKey)) {
-      this.$message.warning(this.$t('monitor.decryptKeyRequired') as string)
-      return
-    }
-    try {
-      this.config = await ipcRenderer.invoke('monitor:saveConsumerConfig', {
-        decryptEnabled: this.config.decryptEnabled,
-        decryptKey: this.config.decryptKey,
-      })
-      this.decryptPopoverVisible = false
-      this.$message.success(this.$t('common.saveSuccess') as string)
-      await this.loadState()
-    } catch (err) {
-      this.$message.error(err instanceof Error ? err.message : String(err))
-    }
-  }
-
-  private async handleWindowChange() {
-    try {
-      this.config = await ipcRenderer.invoke('monitor:saveConsumerConfig', {
-        windowMinutes: this.config.windowMinutes,
-      })
-    } catch {
-      // Ignore save failures and still reload history.
-    }
-    await this.loadHistory()
-  }
-
-  private async handleStart() {
-    if (!this.config.connectionId) {
-      this.$message.warning(this.$t('monitor.selectConnectionFirst') as string)
-      return
-    }
-    this.actionLoading = true
-    try {
-      this.runtime = await ipcRenderer.invoke('monitor:startConsumer', this.config)
-    } catch (err) {
-      this.$message.error(err instanceof Error ? err.message : String(err))
-    } finally {
-      this.actionLoading = false
-    }
-  }
-
-  private async handleStop() {
-    this.actionLoading = true
-    try {
-      this.runtime = await ipcRenderer.invoke('monitor:stopConsumer')
-    } catch (err) {
-      this.$message.error(err instanceof Error ? err.message : String(err))
-    } finally {
-      this.actionLoading = false
-    }
-  }
-
-  private async handleClearCommand(command: 'offline' | 'all') {
-    try {
-      this.nodes = await ipcRenderer.invoke('monitor:clearNodes', command === 'offline')
-      if (!this.nodes.some((n) => n.nodeId === this.selectedNodeId)) {
-        this.selectedNodeId = this.nodes[0]?.nodeId ?? ''
+    },
+    async saveDecryptConfig() {
+      if (this.config.decryptEnabled && validateMonitorPassphrase(this.config.decryptKey)) {
+        this.$message.warning(this.$t('monitor.decryptKeyRequired') as string)
+        return
+      }
+      try {
+        this.config = await ipcRenderer.invoke('monitor:saveConsumerConfig', {
+          decryptEnabled: this.config.decryptEnabled,
+          decryptKey: this.config.decryptKey,
+        })
+        this.decryptPopoverVisible = false
+        this.$message.success(this.$t('common.saveSuccess') as string)
+        await this.loadState()
+      } catch (err) {
+        this.$message.error(err instanceof Error ? err.message : String(err))
+      }
+    },
+    async handleWindowChange() {
+      try {
+        this.config = await ipcRenderer.invoke('monitor:saveConsumerConfig', {
+          windowMinutes: this.config.windowMinutes,
+        })
+      } catch {
+        // Ignore save failures and still reload history.
       }
       await this.loadHistory()
-    } catch (err) {
-      this.$message.error(err instanceof Error ? err.message : String(err))
-    }
-  }
-
-  private onMonitorUpdate = (_event: unknown, payload: MonitorUpdateEvent) => {
-    if (payload.consumerRuntime) {
-      this.runtime = payload.consumerRuntime
-    }
-    if (payload.nodes) {
-      this.nodes = payload.nodes
-      if (this.nodes.length > 0 && !this.nodes.some((n) => n.nodeId === this.selectedNodeId)) {
-        this.selectedNodeId = this.nodes[0].nodeId
+    },
+    async handleStart() {
+      if (!this.config.connectionId) {
+        this.$message.warning(this.$t('monitor.selectConnectionFirst') as string)
+        return
       }
-      this.loadHistory()
-      if (this.messagesDialogVisible) {
-        this.loadMessages()
+      this.actionLoading = true
+      try {
+        this.runtime = await ipcRenderer.invoke('monitor:startConsumer', this.config)
+      } catch (err) {
+        this.$message.error(err instanceof Error ? err.message : String(err))
+      } finally {
+        this.actionLoading = false
       }
-    }
-  }
-
-  private onVisibilityChange = () => {
-    if (!document.hidden) {
-      this.loadState()
-    }
-  }
-
-  private mounted() {
-    this.loadState()
-    ipcRenderer.on('monitor:update', this.onMonitorUpdate)
-    document.addEventListener('visibilitychange', this.onVisibilityChange)
-  }
-
-  private beforeDestroy() {
-    ipcRenderer.removeListener('monitor:update', this.onMonitorUpdate)
-    document.removeEventListener('visibilitychange', this.onVisibilityChange)
-  }
-}
+    },
+    async handleStop() {
+      this.actionLoading = true
+      try {
+        this.runtime = await ipcRenderer.invoke('monitor:stopConsumer')
+      } catch (err) {
+        this.$message.error(err instanceof Error ? err.message : String(err))
+      } finally {
+        this.actionLoading = false
+      }
+    },
+    async handleClearCommand(command: 'offline' | 'all') {
+      try {
+        this.nodes = await ipcRenderer.invoke('monitor:clearNodes', command === 'offline')
+        if (!this.nodes.some((n) => n.nodeId === this.selectedNodeId)) {
+          this.selectedNodeId = this.nodes[0]?.nodeId ?? ''
+        }
+        await this.loadHistory()
+      } catch (err) {
+        this.$message.error(err instanceof Error ? err.message : String(err))
+      }
+    },
+    onMonitorUpdate(_event: unknown, payload: MonitorUpdateEvent) {
+      if (payload.consumerRuntime) {
+        this.runtime = payload.consumerRuntime
+      }
+      if (payload.nodes) {
+        this.nodes = payload.nodes
+        if (this.nodes.length > 0 && !this.nodes.some((n) => n.nodeId === this.selectedNodeId)) {
+          this.selectedNodeId = this.nodes[0].nodeId
+        }
+        this.loadHistory()
+        if (this.messagesDialogVisible) {
+          this.loadMessages()
+        }
+      }
+    },
+    onVisibilityChange() {
+      if (!document.hidden) {
+        this.loadState()
+      }
+    },
+  },
+})
 </script>
 
 <style lang="scss" scoped>

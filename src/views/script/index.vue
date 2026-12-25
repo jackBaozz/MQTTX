@@ -11,15 +11,15 @@
     </div>
     <div class="script-view-header">
       <div>
-        <el-select v-if="activeTab == functionTab" class="function-select" :value="currentFunction" size="mini">
+        <el-select v-if="activeTab == functionTab" class="function-select" :model-value="currentFunction" size="small">
           <el-option v-for="item in functionList" :key="item.value" :value="item.value" :label="item.label"></el-option>
         </el-select>
-        <el-select v-else class="schema-select" :value="currentSchema" size="mini" @change="handleSchemaChange">
+        <el-select v-else class="schema-select" :model-value="currentSchema" size="small" @change="handleSchemaChange">
           <el-option v-for="item in schemaList" :key="item.value" :value="item.value" :label="item.label"></el-option>
         </el-select>
         <el-select
-          size="mini"
-          :value="scripts.some((obj) => obj.id === currentScriptId) ? currentScriptId : null"
+          size="small"
+          :model-value="scripts.some((obj) => obj.id === currentScriptId) ? currentScriptId : ''"
           placeholder=""
           @change="handleScriptChange"
         >
@@ -30,8 +30,8 @@
         </a>
       </div>
       <div>
-        <el-button class="upload-btn" size="mini" @click="showImportScript = true">{{ uploadButtonLabel }}</el-button>
-        <el-button class="save-btn" type="primary" size="mini" @click="handleSave">{{ $t('common.save') }}</el-button>
+        <el-button class="upload-btn" size="small" @click="showImportScript = true">{{ uploadButtonLabel }}</el-button>
+        <el-button class="save-btn" type="primary" size="small" @click="handleSave">{{ $t('common.save') }}</el-button>
         <el-tooltip
           placement="top"
           :disabled="!inUseScript"
@@ -44,7 +44,7 @@
               class="delete-btn"
               :disabled="inUseScript"
               type="danger"
-              size="mini"
+              size="small"
               plain
               @click="handleDelete"
             >
@@ -90,12 +90,14 @@
           v-if="activeTab == schemaTab && currentSchema === 'protobuf'"
           :placeholder="$t('script.protoName')"
           v-model.trim="protoName"
-          size="mini"
+          size="small"
           :label="$t('script.protoName')"
         ></el-input>
       </el-col>
       <el-col :span="activeTab == schemaTab && currentSchema === 'protobuf' ? 3 : 6">
-        <el-button class="test-btn" type="outline" size="mini" @click="handleTest">{{ $t('script.test') }}</el-button>
+        <el-button class="test-btn el-button--outline" size="small" @click="handleTest">{{
+          $t('script.test')
+        }}</el-button>
       </el-col>
     </el-row>
     <div class="editor-container script-editor script-test-input">
@@ -122,10 +124,10 @@
     </div>
     <div class="lang-type">
       <el-radio-group :key="1" v-model="functionInputType" v-if="activeTab === functionTab">
-        <el-radio v-for="item in inputTypeList.slice(0, 2)" :key="item" :label="item">{{ item }}</el-radio>
+        <el-radio v-for="item in inputTypeList.slice(0, 2)" :key="item" :value="item">{{ item }}</el-radio>
       </el-radio-group>
       <el-radio-group :key="2" v-model="schemaInputType" v-if="activeTab === schemaTab">
-        <el-radio v-for="item in inputTypeList" :key="item" :label="item">{{ item }}</el-radio>
+        <el-radio v-for="item in inputTypeList" :key="item" :value="item">{{ item }}</el-radio>
       </el-radio-group>
     </div>
     <el-row class="script-test-row script-test-output" :gutter="20">
@@ -137,7 +139,7 @@
 
     <my-dialog
       :title="$t('script.saveScript')"
-      :visible.sync="showSaveDialog"
+      v-model:visible="showSaveDialog"
       class="save-script"
       width="400px"
       @confirm="save"
@@ -150,7 +152,7 @@
               :label="activeTab === functionTab ? $t('script.functionName') : $t('script.schemaName')"
               prop="name"
             >
-              <el-input v-model.trim="record.name" size="mini"></el-input>
+              <el-input v-model.trim="record.name" size="small"></el-input>
             </el-form-item>
           </el-col>
         </el-row>
@@ -161,14 +163,14 @@
       :title="activeTab === functionTab ? $t('script.importFunction') : $t('script.importSchema')"
       :extension="extension"
       :format="activeTab === functionTab ? currentFunction : currentSchema"
-      :visible.sync="showImportScript"
+      v-model:visible="showImportScript"
     />
   </div>
 </template>
 
 <script lang="ts">
-import { Component, Vue, Watch } from 'vue-property-decorator'
-import { Getter } from 'vuex-class'
+import { defineComponent } from 'vue'
+import { mapGetters } from 'vuex'
 import Editor from '@/components/Editor.vue'
 import MyDialog from '@/components/MyDialog.vue'
 import useServers from '@/database/useServices'
@@ -177,79 +179,62 @@ import { scriptTest } from '@/utils/scriptTest'
 import { globalEventBus } from '@/utils/globalEventBus'
 import { AGENT_DATA_CHANGED, AgentDataChangedPayload } from '@/utils/ai/agent/agentEvents'
 
-@Component({
+export default defineComponent({
+  name: 'ScriptPage',
   components: {
     Editor,
     MyDialog,
     ImportScript,
   },
-})
-export default class Script extends Vue {
-  @Getter('currentScript') private scriptOption!: ScriptState | null
-  @Getter('currentTheme') private theme!: Theme
-  // tab change
-  private readonly functionTab: 'functionTab' = 'functionTab'
-  private readonly schemaTab: 'schemaTab' = 'schemaTab'
-  private activeTab: 'functionTab' | 'schemaTab' = this.functionTab
-  private activeTabIndex = 0
-  // script type
-  private schemaList: SchemaList[] = [
-    { label: 'Protobuf', value: 'protobuf' },
-    { label: 'Avro', value: 'avro' },
-  ]
-  private functionList: FunctionList[] = [{ label: 'JavaScript', value: 'javascript' }]
-  private currentSchema: SchemaType = 'protobuf'
-  private currentFunction: FunctionType = 'javascript'
-  private readonly inputTypeList: PayloadType[] = ['JSON', 'Plaintext', 'Base64', 'Hex']
-
-  get uploadButtonLabel(): string {
-    // function tab or schema tab
-    switch (this.activeTab) {
-      case 'functionTab':
-        return this.$tc('script.uploadJs')
-
-      case 'schemaTab':
-        // protobuf or avro
-        switch (this.currentSchema) {
-          case 'protobuf':
-            return this.$tc('script.uploadProto')
-
-          case 'avro':
-            return this.$tc('script.uploadAvsc')
-        }
-    }
-  }
-  // dialog show
-  private showSaveDialog = false
-  private showImportScript = false
-  // page temp cache
-  private functionEditorValue = ''
-  private schemaEditorValue = ''
-  private functionInputValue = ''
-  private schemaInputValue = ''
-  private outputValue = ''
-  private tempOutputValue = ''
-  private currentScriptId = ''
-  private tempScriptId = ''
-  private functionInputType: PayloadType = 'JSON'
-  private schemaInputType: PayloadType = 'JSON'
-  private functionInputLang = 'json'
-  private schemaInputLang = 'json'
-  // record content
-  private protoName = ''
-  private record: ScriptModel = {
-    name: '',
-    script: '',
-    type: undefined,
-  }
-  private scripts: ScriptModel[] = []
-  // default value
-  private readonly defaultFunction = {
-    javascript: {
-      extension: 'js',
-      importFile: this.$t('script.uploadJs'),
-      input: JSON.stringify({ msg: 'hello' }, null, 2),
-      content: `/**
+  data() {
+    const functionTab = 'functionTab' as const
+    const schemaTab = 'schemaTab' as const
+    return {
+      // tab change
+      functionTab,
+      schemaTab,
+      activeTab: functionTab as 'functionTab' | 'schemaTab',
+      activeTabIndex: 0,
+      // script type
+      schemaList: [
+        { label: 'Protobuf', value: 'protobuf' },
+        { label: 'Avro', value: 'avro' },
+      ] as SchemaList[],
+      functionList: [{ label: 'JavaScript', value: 'javascript' }] as FunctionList[],
+      currentSchema: 'protobuf' as SchemaType,
+      currentFunction: 'javascript' as FunctionType,
+      inputTypeList: ['JSON', 'Plaintext', 'Base64', 'Hex'] as PayloadType[],
+      // dialog show
+      showSaveDialog: false,
+      showImportScript: false,
+      // page temp cache
+      functionEditorValue: '',
+      schemaEditorValue: '',
+      functionInputValue: '',
+      schemaInputValue: '',
+      outputValue: '',
+      tempOutputValue: '',
+      currentScriptId: '',
+      tempScriptId: '',
+      functionInputType: 'JSON' as PayloadType,
+      schemaInputType: 'JSON' as PayloadType,
+      functionInputLang: 'json',
+      schemaInputLang: 'json',
+      // record content
+      protoName: '',
+      record: {
+        name: '',
+        script: '',
+        type: undefined,
+      } as ScriptModel,
+      scripts: [] as ScriptModel[],
+      // default value
+      defaultFunction: {
+        javascript: {
+          extension: 'js',
+          importFile: this.$t('script.uploadJs'),
+          input: JSON.stringify({ msg: 'hello' }, null, 2),
+          content: `/**
 * @description: default script
 * @param {any} value - Payload
 * @param {string} msgType - Message type, value is 'received' or 'publish'
@@ -261,25 +246,25 @@ function handlePayload(value, msgType, index) {
 }
 
 execute(handlePayload)`,
-    },
-  }
-  private readonly defaultSchema = {
-    protobuf: {
-      extension: 'proto',
-      importFile: this.$t('script.uploadProto'),
-      input: JSON.stringify({ id: 123, name: 'John Doe' }, null, 2),
-      content: `syntax = "proto3";
+        },
+      },
+      defaultSchema: {
+        protobuf: {
+          extension: 'proto',
+          importFile: this.$t('script.uploadProto'),
+          input: JSON.stringify({ id: 123, name: 'John Doe' }, null, 2),
+          content: `syntax = "proto3";
 
 message Person {
   int32 id = 1;
   string name = 2;
 }`,
-    },
-    avro: {
-      extension: 'avsc',
-      importFile: this.$t('script.uploadProto'),
-      input: JSON.stringify({ id: 123, name: 'John Doe' }, null, 2),
-      content: `{
+        },
+        avro: {
+          extension: 'avsc',
+          importFile: this.$t('script.uploadProto'),
+          input: JSON.stringify({ id: 123, name: 'John Doe' }, null, 2),
+          content: `{
   "type": "record",
   "name": "Person",
   "fields": [
@@ -287,298 +272,318 @@ message Person {
     {"name": "name", "type": "string"}
   ]
 }`,
-    },
-  }
-
-  @Watch('functionInputType')
-  handleFunctionInputTypeChange(val: PayloadType) {
-    this.functionInputLang = val === 'JSON' ? 'json' : 'plaintext'
-  }
-
-  @Watch('schemaInputType')
-  handleSchemaInputTypeChange(val: PayloadType) {
-    this.schemaInputLang = val === 'JSON' ? 'json' : 'plaintext'
-  }
-
-  get inUseScript() {
-    return (
-      this.scriptOption?.function?.id === this.currentScriptId || this.scriptOption?.schema?.id === this.currentScriptId
-    )
-  }
-
-  get scriptEditorLang() {
-    switch (this.activeTab) {
-      case 'functionTab':
-        return 'javascript'
-
-      case 'schemaTab':
-        return (
-          {
-            protobuf: 'plaintext',
-            avro: 'json',
-          }[this.currentSchema] || 'plaintext'
-        )
-
-      default:
-        return 'plaintext'
+        },
+      },
     }
-  }
+  },
+  computed: {
+    ...mapGetters({
+      scriptOption: 'currentScript',
+      theme: 'currentTheme',
+    }),
+    uploadButtonLabel(): string {
+      // function tab or schema tab
+      switch (this.activeTab) {
+        case 'functionTab':
+          return this.$tc('script.uploadJs')
 
-  private created() {
+        case 'schemaTab':
+          // protobuf or avro
+          switch (this.currentSchema) {
+            case 'protobuf':
+              return this.$tc('script.uploadProto')
+
+            case 'avro':
+              return this.$tc('script.uploadAvsc')
+          }
+      }
+      return ''
+    },
+    inUseScript(): boolean {
+      const option = this.scriptOption as ScriptState | null
+      return option?.function?.id === this.currentScriptId || option?.schema?.id === this.currentScriptId
+    },
+    scriptEditorLang(): string {
+      switch (this.activeTab) {
+        case 'functionTab':
+          return 'javascript'
+
+        case 'schemaTab':
+          return (
+            {
+              protobuf: 'plaintext',
+              avro: 'json',
+            }[this.currentSchema] || 'plaintext'
+          )
+
+        default:
+          return 'plaintext'
+      }
+    },
+    extension(): string {
+      return this.activeTab === this.functionTab
+        ? this.defaultFunction[this.currentFunction].extension
+        : this.defaultSchema[this.currentSchema].extension
+    },
+  },
+  watch: {
+    functionInputType(val: PayloadType) {
+      this.handleFunctionInputTypeChange(val)
+    },
+    schemaInputType(val: PayloadType) {
+      this.handleSchemaInputTypeChange(val)
+    },
+  },
+  created() {
     this.functionEditorValue = this.defaultFunction[this.currentFunction].content
     this.schemaEditorValue = this.defaultSchema[this.currentSchema].content
     this.functionInputValue = this.defaultFunction[this.currentFunction].input
     this.schemaInputValue = this.defaultSchema[this.currentSchema].input
     this.loadData()
     globalEventBus.on(AGENT_DATA_CHANGED, this.onAgentDataChanged)
-  }
-
-  /** The agent created, changed or deleted a script: reload the list */
-  private onAgentDataChanged({ domain }: AgentDataChangedPayload) {
-    if (domain === 'scripts') this.loadData()
-  }
-
-  private beforeDestroy() {
+  },
+  beforeUnmount() {
     globalEventBus.off(AGENT_DATA_CHANGED, this.onAgentDataChanged)
-  }
+  },
+  methods: {
+    handleFunctionInputTypeChange(val: PayloadType) {
+      this.functionInputLang = val === 'JSON' ? 'json' : 'plaintext'
+    },
+    handleSchemaInputTypeChange(val: PayloadType) {
+      this.schemaInputLang = val === 'JSON' ? 'json' : 'plaintext'
+    },
+    /** The agent created, changed or deleted a script: reload the list */
+    onAgentDataChanged({ domain }: AgentDataChangedPayload) {
+      if (domain === 'scripts') this.loadData()
+    },
+    handleTabClick(pane: {
+      paneName?: string | number
+      props?: { name?: string | number }
+      name?: string
+      index?: string | number
+    }) {
+      const index = Number(pane.index)
+      const name = (pane.paneName ?? pane.props?.name ?? pane.name) as 'functionTab' | 'schemaTab'
+      if (index !== this.activeTabIndex && name) {
+        // page data exchange
+        ;[this.outputValue, this.tempOutputValue] = [this.tempOutputValue, this.outputValue]
+        ;[this.currentScriptId, this.tempScriptId] = [this.tempScriptId, this.currentScriptId]
 
-  private handleTabClick(e: any) {
-    if (e.index != this.activeTabIndex) {
-      // page data exchange
+        this.activeTab = name
+        this.activeTabIndex = index
+        this.scripts = []
 
-      ;[this.outputValue, this.tempOutputValue] = [this.tempOutputValue, this.outputValue]
-      ;[this.currentScriptId, this.tempScriptId] = [this.tempScriptId, this.currentScriptId]
+        this.loadData()
+      }
+    },
+    handleTest() {
+      try {
+        if (this.activeTab === this.functionTab) {
+          if (this.currentFunction === 'javascript') {
+            this.outputValue = scriptTest(
+              this.functionEditorValue,
+              'javascript',
+              this.functionInputValue,
+              this.functionInputType,
+            )
+          }
+        } else {
+          // Send a warning message if proto name is not defined when testing protobuf
+          if (this.currentSchema === 'protobuf' && this.protoName === '') {
+            this.$message.warning(this.$tc('script.mustProtoName'))
+            return
+          }
 
-      this.activeTab = e.name
-      this.activeTabIndex = e.index
-      this.scripts = []
-
-      this.loadData()
-    }
-  }
-
-  private handleTest() {
-    try {
-      if (this.activeTab === this.functionTab) {
-        if (this.currentFunction === 'javascript') {
+          // set the value in the output textbox
           this.outputValue = scriptTest(
-            this.functionEditorValue,
-            'javascript',
-            this.functionInputValue,
-            this.functionInputType,
+            this.schemaEditorValue,
+            this.currentSchema,
+            this.schemaInputValue,
+            this.schemaInputType,
+            {
+              name: this.protoName,
+            },
           )
         }
-      } else {
-        // Send a warning message if proto name is not defined when testing protobuf
-        if (this.currentSchema === 'protobuf' && this.protoName === '') {
-          this.$message.warning(this.$tc('script.mustProtoName'))
-          return
-        }
-
-        // set the value in the output textbox
-        this.outputValue = scriptTest(
-          this.schemaEditorValue,
-          this.currentSchema,
-          this.schemaInputValue,
-          this.schemaInputType,
-          {
-            name: this.protoName,
-          },
-        )
+      } catch (error) {
+        this.$message.error((error as Error).toString())
       }
-    } catch (error) {
-      this.$message.error((error as Error).toString())
-    }
-  }
+    },
+    async handleSave() {
+      if (!this.currentScriptId) {
+        this.showSaveDialog = true
+      } else {
+        const { scriptService } = useServers()
+        const currentScript = await scriptService.get(this.currentScriptId)
+        if (currentScript) {
+          currentScript.script = this.activeTab === this.functionTab ? this.functionEditorValue : this.schemaEditorValue
+          const data = { ...currentScript }
+          const res = await scriptService.update(this.currentScriptId, data)
+          if (res) {
+            this.$message.success(this.$tc('common.editSuccess'))
+          }
+        }
+      }
+    },
+    checkExtension(name: string): string {
+      let ext: string
+      let expectedExt: string
 
-  private async handleSave() {
-    if (!this.currentScriptId) {
-      this.showSaveDialog = true
-    } else {
+      if (this.activeTab === this.functionTab) {
+        expectedExt = '.' + this.defaultFunction[this.currentFunction].extension
+      } else {
+        expectedExt = '.' + this.defaultSchema[this.currentSchema].extension
+      }
+
+      const lastDotIndex = name.lastIndexOf('.')
+      if (lastDotIndex !== -1) {
+        ext = name.slice(lastDotIndex)
+        if (ext !== expectedExt) {
+          name = name.slice(0, lastDotIndex)
+        } else {
+          return name
+        }
+      }
+      return name + expectedExt
+    },
+    async save() {
+      this.showSaveDialog = false
+      if (!this.record.name) {
+        this.$message.warning(this.$tc('script.scriptRequired'))
+        return
+      }
+      this.record.id = undefined
+      this.record.name = this.checkExtension(this.record.name)
+      this.record.script = this.activeTab === this.functionTab ? this.functionEditorValue : this.schemaEditorValue
+      this.record.type = this.activeTab === this.functionTab ? this.currentFunction : this.currentSchema
+      const data = { ...this.record }
+      const { scriptService } = useServers()
+      const res = await scriptService.create(data)
+      if (res && res.id) {
+        this.$message.success(this.$tc('common.createSuccess'))
+        this.record = {
+          id: '',
+          name: '',
+          script: '',
+          type: undefined,
+        }
+        this.currentScriptId = res.id
+        this.loadData()
+      }
+    },
+    async loadData(): Promise<void> {
+      const { scriptService } = useServers()
+      let scripts: ScriptModel[] | [] = []
+      if (this.activeTab === this.functionTab) {
+        scripts = (await scriptService.getAllFunction()) ?? []
+        // TODO:add filter by extension (if more function type)
+        // but if there's no extension, default is '.js'
+        // scripts = script.filter((item) => item.endsWith('.js'))
+      } else {
+        scripts = (await scriptService.getAllSchema()) ?? []
+        scripts = scripts.filter((item) => item.name.endsWith(`.${this.defaultSchema[this.currentSchema].extension}`))
+      }
+      this.scripts = scripts
+
+      const processScript = (script: ScriptModel, defaultFunction: any, defaultSchema: any) => {
+        const isFunctionTab = this.activeTab === this.functionTab
+        const defaultObj = isFunctionTab ? defaultFunction : defaultSchema
+        const currentObj = script ? script : defaultObj
+        return {
+          editorValue: currentObj.script || currentObj.content,
+          inputValue: defaultObj.input,
+        }
+      }
+      const { editorValue, inputValue } = processScript(
+        this.scripts?.[this.scripts.length - 1],
+        this.defaultFunction[this.currentFunction],
+        this.defaultSchema[this.currentSchema],
+      )
+      this.currentScriptId = this.scripts.length ? (this.scripts[this.scripts.length - 1].id as string) : ''
+      if (this.activeTab === this.functionTab) {
+        this.functionEditorValue = editorValue
+        this.functionInputValue = inputValue
+      } else {
+        this.schemaEditorValue = editorValue
+        this.schemaInputValue = inputValue
+      }
+      if (!this.scripts?.length) {
+        this.outputValue = ''
+      }
+    },
+    async handleDelete() {
       const { scriptService } = useServers()
       const currentScript = await scriptService.get(this.currentScriptId)
       if (currentScript) {
-        currentScript.script = this.activeTab === this.functionTab ? this.functionEditorValue : this.schemaEditorValue
-        const data = { ...currentScript }
-        const res = await scriptService.update(this.currentScriptId, data)
-        if (res) {
-          this.$message.success(this.$tc('common.editSuccess'))
-        }
+        const { name } = currentScript
+        const confirmDelete: string = this.$t('common.confirmDelete', { name }) as string
+        this.$confirm(confirmDelete, this.$tc('common.warning'), {
+          type: 'warning',
+        })
+          .then(async () => {
+            const res: ScriptModel | undefined = await scriptService.delete(this.currentScriptId)
+            if (res) {
+              this.$message.success(this.$tc('common.deleteSuccess'))
+              this.currentScriptId = ''
+              this.loadData()
+            }
+          })
+          .catch((error) => {
+            this.$log.error(error.toString())
+          })
       }
-    }
-  }
-
-  private checkExtension(name: string): string {
-    let ext: string
-    let expectedExt: string
-
-    if (this.activeTab === this.functionTab) {
-      expectedExt = '.' + this.defaultFunction[this.currentFunction].extension
-    } else {
-      expectedExt = '.' + this.defaultSchema[this.currentSchema].extension
-    }
-
-    const lastDotIndex = name.lastIndexOf('.')
-    if (lastDotIndex !== -1) {
-      ext = name.slice(lastDotIndex)
-      if (ext !== expectedExt) {
-        name = name.slice(0, lastDotIndex)
-      } else {
-        return name
-      }
-    }
-    return name + expectedExt
-  }
-
-  private async save() {
-    this.showSaveDialog = false
-    if (!this.record.name) {
-      this.$message.warning(this.$tc('script.scriptRequired'))
-      return
-    }
-    this.record.id = undefined
-    this.record.name = this.checkExtension(this.record.name)
-    this.record.script = this.activeTab === this.functionTab ? this.functionEditorValue : this.schemaEditorValue
-    this.record.type = this.activeTab === this.functionTab ? this.currentFunction : this.currentSchema
-    const data = { ...this.record }
-    const { scriptService } = useServers()
-    const res = await scriptService.create(data)
-    if (res && res.id) {
-      this.$message.success(this.$tc('common.createSuccess'))
+    },
+    handleCreate() {
+      this.currentScriptId = ''
       this.record = {
-        id: '',
+        id: undefined,
         name: '',
         script: '',
         type: undefined,
       }
-      this.currentScriptId = res.id
-      this.loadData()
-    }
-  }
-
-  private async loadData(): Promise<void> {
-    const { scriptService } = useServers()
-    let scripts: ScriptModel[] | [] = []
-    if (this.activeTab === this.functionTab) {
-      scripts = (await scriptService.getAllFunction()) ?? []
-      // TODO:add filter by extension (if more function type)
-      // but if there's no extension, default is '.js'
-      // scripts = script.filter((item) => item.endsWith('.js'))
-    } else {
-      scripts = (await scriptService.getAllSchema()) ?? []
-      scripts = scripts.filter((item) => item.name.endsWith(`.${this.defaultSchema[this.currentSchema].extension}`))
-    }
-    this.scripts = scripts
-
-    const processScript = (script: ScriptModel, defaultFunction: any, defaultSchema: any) => {
-      const isFunctionTab = this.activeTab === this.functionTab
-      const defaultObj = isFunctionTab ? defaultFunction : defaultSchema
-      const currentObj = script ? script : defaultObj
-      return {
-        editorValue: currentObj.script || currentObj.content,
-        inputValue: defaultObj.input,
-      }
-    }
-    const { editorValue, inputValue } = processScript(
-      this.scripts?.[this.scripts.length - 1],
-      this.defaultFunction[this.currentFunction],
-      this.defaultSchema[this.currentSchema],
-    )
-    this.currentScriptId = this.scripts.length ? (this.scripts[this.scripts.length - 1].id as string) : ''
-    if (this.activeTab === this.functionTab) {
-      this.functionEditorValue = editorValue
-      this.functionInputValue = inputValue
-    } else {
-      this.schemaEditorValue = editorValue
-      this.schemaInputValue = inputValue
-    }
-    if (!this.scripts?.length) {
+      this.functionEditorValue = this.defaultFunction[this.currentFunction].content
+      this.schemaEditorValue = this.defaultSchema[this.currentSchema].content
+      this.functionInputValue = this.defaultFunction[this.currentFunction].input
+      this.schemaInputValue = this.defaultSchema[this.currentSchema].input
       this.outputValue = ''
-    }
-  }
-
-  private async handleDelete() {
-    const { scriptService } = useServers()
-    const currentScript = await scriptService.get(this.currentScriptId)
-    if (currentScript) {
-      const { name } = currentScript
-      const confirmDelete: string = this.$t('common.confirmDelete', { name }) as string
-      this.$confirm(confirmDelete, this.$tc('common.warning'), {
-        type: 'warning',
-      })
-        .then(async () => {
-          const res: ScriptModel | undefined = await scriptService.delete(this.currentScriptId)
-          if (res) {
-            this.$message.success(this.$tc('common.deleteSuccess'))
-            this.currentScriptId = ''
-            this.loadData()
-          }
-        })
-        .catch((error) => {
-          this.$log.error(error.toString())
-        })
-    }
-  }
-
-  private handleCreate() {
-    this.currentScriptId = ''
-    this.record = {
-      id: undefined,
-      name: '',
-      script: '',
-      type: undefined,
-    }
-    this.functionEditorValue = this.defaultFunction[this.currentFunction].content
-    this.schemaEditorValue = this.defaultSchema[this.currentSchema].content
-    this.functionInputValue = this.defaultFunction[this.currentFunction].input
-    this.schemaInputValue = this.defaultSchema[this.currentSchema].input
-    this.outputValue = ''
-  }
-
-  private async handleScriptChange(id: string) {
-    const { scriptService } = useServers()
-    let currentScript = await scriptService.get(id)
-    if (currentScript) {
-      this.currentScriptId = id
-      if (this.activeTab === this.functionTab) {
-        this.functionEditorValue = currentScript.script
-      } else {
-        this.schemaEditorValue = currentScript.script
+    },
+    async handleScriptChange(id: string) {
+      const { scriptService } = useServers()
+      const currentScript = await scriptService.get(id)
+      if (currentScript) {
+        this.currentScriptId = id
+        if (this.activeTab === this.functionTab) {
+          this.functionEditorValue = currentScript.script
+        } else {
+          this.schemaEditorValue = currentScript.script
+        }
       }
-    }
-  }
-
-  private handleSchemaChange(schemaType: SchemaType) {
-    this.currentSchema = schemaType
-    this.loadData()
-  }
-
-  get extension() {
-    return this.activeTab === this.functionTab
-      ? this.defaultFunction[this.currentFunction].extension
-      : this.defaultSchema[this.currentSchema].extension
-  }
-
-  private async handleUpload(fileInfo: ImportScriptForm) {
-    this.showImportScript = false
-    if (fileInfo.fileContent && fileInfo.fileName) {
-      this.currentScriptId = ''
-      this.record.name = fileInfo.fileName
-      this.record.script = fileInfo.fileContent
-      this.record.type = this.activeTab === this.functionTab ? this.currentFunction : this.currentSchema
-      if (this.activeTab == this.functionTab) {
-        this.functionEditorValue = this.record.script
-      } else {
-        this.schemaEditorValue = this.record.script
+    },
+    handleSchemaChange(schemaType: SchemaType) {
+      this.currentSchema = schemaType
+      this.loadData()
+    },
+    async handleUpload(fileInfo: ImportScriptForm) {
+      this.showImportScript = false
+      if (fileInfo.fileContent && fileInfo.fileName) {
+        this.currentScriptId = ''
+        this.record.name = fileInfo.fileName
+        this.record.script = fileInfo.fileContent
+        this.record.type = this.activeTab === this.functionTab ? this.currentFunction : this.currentSchema
+        if (this.activeTab == this.functionTab) {
+          this.functionEditorValue = this.record.script
+        } else {
+          this.schemaEditorValue = this.record.script
+        }
+        this.save()
       }
-      this.save()
-    }
-  }
-}
+    },
+  },
+})
 </script>
 
 <style lang="scss">
-@import '~@/assets/scss/mixins.scss';
+@import '@/assets/scss/mixins.scss';
 
 .script-view {
   position: relative;
@@ -606,10 +611,14 @@ message Person {
       width: 105px;
       margin-right: 12px;
     }
-    .el-input.is-disabled .el-input__inner {
+    .el-input.is-disabled .el-input__wrapper {
       background: var(--color-bg-normal);
+      box-shadow: 0 0 0 1px var(--color-border-default) inset;
+    }
+    .el-input.is-disabled .el-input__inner {
+      background: transparent;
       color: var(--color-text-default);
-      border: 1px solid var(--color-border-default);
+      border: none;
     }
     .icon-new {
       position: relative;

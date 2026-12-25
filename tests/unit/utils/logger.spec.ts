@@ -174,17 +174,19 @@ describe('Log file watcher lifecycle', () => {
     expect(openFds.size).to.equal(0)
   })
 
-  it('releases the Log page watcher in beforeDestroy', () => {
-    const options = (Logs as any).options
+  it('releases the Log page watcher in beforeUnmount', () => {
+    const options = Logs as any
     const context = {
       onLogReadDataHandle: (buffer: Buffer) => data.push(buffer.toString()),
       onLogReadErrorHandle: (error: NodeJS.ErrnoException) => errors.push(error),
       $nextTick: () => {},
     }
-    options.mounted.forEach((hook: () => void) => hook.call(context))
+    const mountedHooks = Array.isArray(options.mounted) ? options.mounted : [options.mounted]
+    mountedHooks.forEach((hook: () => void) => hook.call(context))
     completeOpen()
     const listener = listeners[0]
-    const destroyHooks = options.beforeDestroy || []
+    const rawDestroy = options.beforeUnmount
+    const destroyHooks = Array.isArray(rawDestroy) ? rawDestroy : rawDestroy ? [rawDestroy] : []
     destroyHooks.forEach((hook: () => void) => hook.call(context))
 
     expect(listeners).to.have.lengthOf(0)
@@ -195,7 +197,7 @@ describe('Log file watcher lifecycle', () => {
   })
 
   it('pauses watching while hidden and waits for loadData before restarting on visible', async () => {
-    const options = (Logs as any).options
+    const options = Logs as any
     const originalHidden = Object.getOwnPropertyDescriptor(document, 'hidden')
     let hidden = false
     let releaseLoad!: () => void
@@ -217,7 +219,8 @@ describe('Log file watcher lifecycle', () => {
       $nextTick: (cb: () => void) => cb(),
     }
     try {
-      options.mounted.forEach((hook: () => void) => hook.call(context))
+      const mountedHooks = Array.isArray(options.mounted) ? options.mounted : [options.mounted]
+      mountedHooks.forEach((hook: () => void) => hook.call(context))
       completeOpen()
       expect(listeners).to.have.lengthOf(1)
 
@@ -238,7 +241,9 @@ describe('Log file watcher lifecycle', () => {
       expect(listeners).to.have.lengthOf(1)
       expect(scrolled).to.equal(1)
     } finally {
-      options.beforeDestroy.forEach((hook: () => void) => hook.call(context))
+      const rawDestroy = options.beforeUnmount
+      const destroyHooks = Array.isArray(rawDestroy) ? rawDestroy : rawDestroy ? [rawDestroy] : []
+      destroyHooks.forEach((hook: () => void) => hook.call(context))
       if (originalHidden) Object.defineProperty(document, 'hidden', originalHidden)
       else Reflect.deleteProperty(document, 'hidden')
     }

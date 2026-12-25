@@ -17,13 +17,11 @@ interface FormFixture {
 }
 const methods = (
   ConnectionForm as unknown as {
-    options: {
-      methods: Pick<FormFixture, 'handleProtocol' | 'handleSSL' | 'changeProtocol'> & {
-        initRecord: (this: FormFixture) => Promise<void>
-      }
+    methods: Pick<FormFixture, 'handleProtocol' | 'handleSSL' | 'changeProtocol'> & {
+      initRecord: (this: FormFixture) => Promise<void>
     }
   }
-).options.methods
+).methods
 
 describe('Cloud connection form prefill', () => {
   for (const protocol of ['mqtt', 'mqtts', 'ws', 'wss'] as Protocol[]) {

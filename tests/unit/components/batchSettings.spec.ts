@@ -1,19 +1,16 @@
 import '../mocks/browserStorage'
 import { expect } from 'chai'
-import VueI18n from 'vue-i18n'
-import { createLocalVue } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import Store from 'electron-store'
 import messages from '@/lang'
 import app from '@/store/modules/app'
+import Settings from '@/views/settings/index.vue'
+import App from '@/App.vue'
 
 if (typeof document.queryCommandSupported !== 'function') (document as any).queryCommandSupported = () => false
-const Settings = require('@/views/settings/index.vue').default
-// Test the startup hook without bundling the app's global styles.
-const App = require('@/App.vue?vue&type=script&lang=ts').default
-const Store = require('electron-store')
-const methods = Settings.options.methods
-createLocalVue().use(VueI18n)
-const i18n = new VueI18n({ locale: 'en', messages: messages })
-const translate = (key: string, values = {}) => String(i18n.t(key, values))
+const methods = (Settings as any).methods
+const i18n = createI18n({ legacy: true, locale: 'en', messages })
+const translate = (key: string, values = {}) => String(i18n.global.t(key, values))
 const context = () => {
   const saved: any[] = []
   const prompts: string[] = []
@@ -105,7 +102,9 @@ describe('Batch settings notices', () => {
     const { warnings, ctx } = context()
     Store.prototype.get = (key: string) => (key === 'settings.batchMaxItems' ? 0 : undefined)
     try {
-      App.options.created[0].call({
+      const created = (App as any).created
+      const createdHook = Array.isArray(created) ? created[0] : created
+      createdHook.call({
         ...ctx,
         $log: { info: () => undefined },
         $store: { getters: { batchStorageMode: 'full', batchMaxItems: 1, batchMaxBytes: 65536 } },

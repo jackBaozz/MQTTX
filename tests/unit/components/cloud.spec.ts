@@ -1,21 +1,42 @@
 import { expect } from 'chai'
-import Vue from 'vue'
-import Vuex, { Store } from 'vuex'
+import { nextTick } from 'vue'
+import { createStore, type Store } from 'vuex'
 import type { CloudState } from '@/types/cloud'
-import VueI18n from 'vue-i18n'
-import { createLocalVue, mount, Wrapper } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import { mount, type VueWrapper } from '@vue/test-utils'
 import { ipcRenderer } from 'electron'
 import Cloud from '@/views/cloud/index.vue'
 import Lang from '@/lang'
-import { Dropdown, DropdownMenu, DropdownItem } from 'element-ui'
+import { ElDropdown, ElDropdownMenu, ElDropdownItem, ElIcon } from 'element-plus'
+import { ELEMENT_ICON_MAP } from '@/utils/element'
 
-const localVue = createLocalVue()
-localVue.use(Vuex)
-localVue.use(VueI18n)
-localVue.component('el-dropdown', Dropdown)
-localVue.component('el-dropdown-menu', DropdownMenu)
-localVue.component('el-dropdown-item', DropdownItem)
-const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+const ElAlertStub = {
+  props: ['title', 'type', 'closable', 'showIcon'],
+  template: '<div class="el-alert-stub" :type="type" :title="title"><slot /></div>',
+}
+const ElButtonStub = {
+  props: ['disabled', 'type', 'icon', 'link'],
+  emits: ['click'],
+  template:
+    '<button class="el-button-stub" :type="type" :disabled="disabled" @click="$emit(\'click\', $event)"><slot /></button>',
+}
+
+const iconComponents = Object.fromEntries(
+  [
+    'el-icon-user',
+    'el-icon-arrow-down',
+    'el-icon-warning-outline',
+    'el-icon-plus',
+    'el-icon-refresh',
+    'el-icon-top-right',
+  ]
+    .filter((name) => ELEMENT_ICON_MAP[name])
+    .map((name) => [name, ELEMENT_ICON_MAP[name].component]),
+)
+const settle = async () => {
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  await nextTick()
+}
 const removed: CloudState = {
   revision: 0,
   session: { status: 'signed-out', message: null, expiresAt: null, email: null },
@@ -28,12 +49,12 @@ const removed: CloudState = {
 }
 
 describe('Cloud host appearance and interaction', () => {
-  let wrapper: Wrapper<Vue>
+  let wrapper: VueWrapper<any>
   let vm: any
   let store: Store<{ theme: Theme }>
-  let i18n: VueI18n
+  let i18n: ReturnType<typeof createI18n>
   let colors: Record<string, string>
-  let originalAsync: boolean
+  let confirmHandler: () => Promise<unknown>
   const styleReader = global.getComputedStyle
   // jsdom has no canvas; the sign-in animation only needs getContext to return nothing.
   const contextReader = HTMLCanvasElement.prototype.getContext
@@ -43,8 +64,8 @@ describe('Cloud host appearance and interaction', () => {
   const invoke = ipcRenderer.invoke
 
   beforeEach(async () => {
-    originalAsync = Vue.config.async
     HTMLCanvasElement.prototype.getContext = () => null
+    confirmHandler = () => Promise.resolve()
     colors = {
       '--color-text-default': '#123456',
       '--color-text-light': '#abcdef',
@@ -75,7 +96,7 @@ describe('Cloud host appearance and interaction', () => {
       if (channel === 'cloud:state') listener = callback
       return ipcRenderer
     }
-    store = new Vuex.Store({
+    store = createStore({
       state: { theme: 'light' as Theme },
       getters: { currentTheme: (state) => state.theme },
       mutations: {
@@ -84,21 +105,32 @@ describe('Cloud host appearance and interaction', () => {
         },
       },
     })
-    i18n = new VueI18n({ locale: 'en', messages: Lang })
+    i18n = createI18n({ legacy: true, locale: 'en', messages: Lang })
     wrapper = mount(Cloud, {
-      localVue,
-      store,
-      i18n,
-      sync: false,
-      attachToDocument: true,
-      stubs: ['el-button', 'el-alert'],
+      attachTo: document.body,
+      global: {
+        plugins: [store, i18n],
+        components: {
+          'el-dropdown': ElDropdown,
+          'el-dropdown-menu': ElDropdownMenu,
+          'el-dropdown-item': ElDropdownItem,
+          'el-icon': ElIcon,
+          ...iconComponents,
+        },
+        mocks: {
+          $confirm: () => confirmHandler(),
+        },
+        stubs: {
+          'el-button': ElButtonStub,
+          'el-alert': ElAlertStub,
+        },
+      },
     })
     vm = wrapper.vm
     await settle()
   })
   afterEach(() => {
-    wrapper?.destroy()
-    Vue.config.async = originalAsync
+    wrapper?.unmount()
     ipcRenderer.invoke = invoke
     ipcRenderer.on = on
     global.getComputedStyle = styleReader
@@ -131,7 +163,7 @@ describe('Cloud host appearance and interaction', () => {
     await settle()
     expect(messages).to.have.length(1)
     expect(messages[0].data.tokens['--color-bg-primary']).to.equal('#303030')
-    i18n.locale = 'ja'
+    i18n.global.locale = 'ja'
     await settle()
     expect(messages).to.have.length(2)
     expect(messages[1].data.lang).to.equal('ja')
@@ -172,7 +204,7 @@ describe('Cloud host appearance and interaction', () => {
     await vm.authenticate('login')
     expect(wrapper.find('#cloud-login-title').text()).to.equal('Complete browser authorization')
     expect(wrapper.find('.cloud-signin-cancel').exists()).to.equal(true)
-    expect(wrapper.find('el-alert-stub[type="error"]').exists()).to.equal(false)
+    expect(wrapper.find('.el-alert-stub[type="error"]').exists()).to.equal(false)
 
     await vm.authenticate('cancel')
     complete({ ok: true, data: signedOut })
@@ -208,14 +240,14 @@ describe('Cloud host appearance and interaction', () => {
     }
     listener({}, state)
     await settle()
-    const retry = wrapper.find('el-alert-stub[type="info"] el-button-stub')
+    const retry = wrapper.find('.el-alert-stub[type="info"] .el-button-stub')
     expect(retry.text()).to.equal('Retry')
     let operation: string | undefined
     ipcRenderer.invoke = async (_channel, method) => {
       operation = method
       return { ok: true, data: { ...state, revision: 2, updateError: null } }
     }
-    retry.vm.$emit('click')
+    await retry.trigger('click')
     await settle()
     expect(operation).to.equal('retry')
   })
@@ -235,19 +267,27 @@ describe('Cloud host appearance and interaction', () => {
     expect(account.find('.cloud-account-avatar').text()).to.equal('R')
     expect(account.find('.cloud-account-email').text()).to.equal('reader@example.com')
     expect(account.attributes('title')).to.equal('reader@example.com')
-    expect(wrapper.find('.cloud-actions > el-button-stub[type="text"]').exists()).to.equal(false)
-    expect(wrapper.find(DropdownMenu).isVisible()).to.equal(false)
+    expect(wrapper.find('.cloud-actions > .el-button-stub[type="text"]').exists()).to.equal(false)
+    const isMenuVisible = () => {
+      const menuEl = document.body.querySelector('.el-dropdown-menu') as HTMLElement | null
+      if (!menuEl) return false
+      const popper = menuEl.closest('.el-popper') as HTMLElement | null
+      return Boolean(
+        popper && popper.getAttribute('aria-hidden') === 'false' && getComputedStyle(popper).display !== 'none',
+      )
+    }
+    expect(isMenuVisible()).to.equal(false)
     await account.trigger('click')
     await settle()
-    expect(wrapper.find(DropdownMenu).isVisible()).to.equal(true)
+    expect(isMenuVisible()).to.equal(true)
     let operation: string | undefined
     ipcRenderer.invoke = async (_channel, method) => {
       operation = method
       return { ok: true, data: { ...removed, revision: 2 } }
     }
-    const logout = wrapper.find(DropdownItem)
-    expect(logout.text()).to.equal('Sign out')
-    await logout.trigger('click')
+    const logout = document.body.querySelector('.el-dropdown-menu__item') as HTMLElement
+    expect(logout.textContent?.trim()).to.equal('Sign out')
+    logout.click()
     await settle()
     expect(operation).to.equal('logout')
     expect(wrapper.find('.cloud-account-menu').exists()).to.equal(false)
@@ -269,7 +309,8 @@ describe('Cloud host appearance and interaction', () => {
     expect(account.find('.cloud-account-email').exists()).to.equal(false)
     await account.trigger('click')
     await settle()
-    expect(wrapper.find(DropdownItem).text()).to.equal('Sign out')
+    const item = document.body.querySelector('.el-dropdown-menu__item') as HTMLElement
+    expect(item.textContent?.trim()).to.equal('Sign out')
   })
   it('offers removal from the titlebar menu while signed out, and hides it once removed', async () => {
     listener({}, { ...removed, removed: false, revision: 1 })
@@ -278,18 +319,19 @@ describe('Cloud host appearance and interaction', () => {
     const more = wrapper.find('.cloud-more-menu .cloud-menu-trigger')
     expect(more.attributes('aria-label')).to.equal('Extension information')
     let operation = ''
-    vm.$confirm = async () => undefined
+    confirmHandler = async () => undefined
     ipcRenderer.invoke = async (_channel, method) => {
       operation = method
       return { ok: true, data: { ...removed, revision: 2 } }
     }
     await more.trigger('click')
     await settle()
-    expect(wrapper.find(DropdownMenu).find('.cloud-version-item').text()).to.equal('Version unavailable')
-    const item = wrapper.find(DropdownItem)
-    expect(item.text()).to.equal('Remove Cloud extension')
-    expect(item.classes()).to.include('cloud-menu-action')
-    await item.trigger('click')
+    const menu = document.body.querySelector('.el-dropdown-menu') as HTMLElement
+    expect(menu.querySelector('.cloud-version-item')?.textContent?.trim()).to.equal('Version unavailable')
+    const item = menu.querySelector('.el-dropdown-menu__item') as HTMLElement
+    expect(item.textContent?.trim()).to.equal('Remove Cloud extension')
+    expect(item.classList.contains('cloud-menu-action')).to.equal(true)
+    item.click()
     await settle()
     expect(operation).to.equal('remove')
     // The menu no longer applies once the extension is gone.
@@ -302,15 +344,16 @@ describe('Cloud host appearance and interaction', () => {
     listener({}, state)
     await settle()
     const more = wrapper.find('.cloud-more-menu .cloud-menu-trigger')
-    await more.trigger('click')
+    await more.trigger('keydown', { key: 'ArrowDown', code: 'ArrowDown' })
+    await new Promise((resolve) => setTimeout(resolve, 60))
     await settle()
-    const prepared = wrapper.find(DropdownMenu).find('.cloud-version-item')
-    expect(prepared.find('span').text()).to.equal('Version')
-    expect(prepared.find('code').text()).to.equal('1.2.3')
-    const remove = wrapper.find(DropdownItem)
-    await more.trigger('keydown.down')
-    expect(document.activeElement).to.equal(remove.element)
-    await remove.trigger('keydown.esc')
+    const preparedMenu = document.body.querySelector('.el-dropdown-menu') as HTMLElement
+    const prepared = preparedMenu.querySelector('.cloud-version-item') as HTMLElement
+    expect(prepared.querySelector('span')?.textContent?.trim()).to.equal('Version')
+    expect(prepared.querySelector('code')?.textContent?.trim()).to.equal('1.2.3')
+    const remove = preparedMenu.querySelector('.el-dropdown-menu__item') as HTMLElement
+    expect(document.activeElement).to.equal(remove)
+    remove.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }))
     await settle()
 
     listener(
@@ -326,18 +369,18 @@ describe('Cloud host appearance and interaction', () => {
     await settle()
     expect(wrapper.find('.cloud-more-menu').exists()).to.equal(false)
     const account = wrapper.find('.cloud-account-menu .cloud-menu-trigger')
-    await account.trigger('click')
+    await account.trigger('keydown', { key: 'ArrowDown', code: 'ArrowDown' })
+    await new Promise((resolve) => setTimeout(resolve, 60))
     await settle()
-    const items = wrapper.findAll(DropdownItem)
+    const menu = document.body.querySelector('.el-dropdown-menu') as HTMLElement
+    const items = menu.querySelectorAll('.el-dropdown-menu__item')
     expect(items.length).to.equal(1)
-    expect(items.at(0).text()).to.equal('Sign out')
-    const menu = wrapper.find(DropdownMenu)
-    expect(menu.find('.cloud-extension-details').element.nextElementSibling).to.equal(items.at(0).element)
-    const active = menu.find('.cloud-version-item')
-    expect(active.find('span').text()).to.equal('Version')
-    expect(active.find('code').text()).to.equal('1.2.3')
-    await account.trigger('keydown.down')
-    expect(document.activeElement).to.equal(items.at(0).element)
+    expect(items[0].textContent?.trim()).to.equal('Sign out')
+    expect(menu.querySelector('.cloud-extension-details')?.nextElementSibling).to.equal(items[0])
+    const active = menu.querySelector('.cloud-version-item') as HTMLElement
+    expect(active.querySelector('span')?.textContent?.trim()).to.equal('Version')
+    expect(active.querySelector('code')?.textContent?.trim()).to.equal('1.2.3')
+    expect(document.activeElement).to.equal(items[0])
   })
   it('owns login and cancellation UI without loading an extension while signed out', async () => {
     listener({}, { ...removed, removed: false, revision: 1 })
@@ -348,9 +391,9 @@ describe('Cloud host appearance and interaction', () => {
     await vm.authenticate('login')
     await settle()
     const alert = wrapper.find('.cloud-signin .cloud-session-alert[type="error"]')
-    expect(alert.attributes('title')).to.equal(i18n.t('cloud.errors.OPERATION_FAILED'))
+    expect(alert.attributes('title')).to.equal(i18n.global.t('cloud.errors.OPERATION_FAILED'))
     expect(alert.element.nextElementSibling?.classList.contains('cloud-signin-button')).to.equal(true)
-    expect(wrapper.find('.cloud-body > el-alert-stub[type="error"]').exists()).to.equal(false)
+    expect(wrapper.find('.cloud-body > .el-alert-stub[type="error"]').exists()).to.equal(false)
 
     const operations: Array<{ method: string; args: unknown }> = []
     ipcRenderer.invoke = async (_channel, method, args) => {
