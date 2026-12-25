@@ -35,7 +35,10 @@ const mountList = (activeTopic = '') => {
       global: {
         plugins: [store, ElementPlus, ClipboardPlugin],
         mocks: { $t: (key: string) => key, $tc: (key: string) => key },
-        stubs: { 'el-popover': popover },
+        stubs: {
+          'el-card': { template: '<div><slot name="header"/><slot/></div>' },
+          'el-popover': popover,
+        },
       },
     },
   )

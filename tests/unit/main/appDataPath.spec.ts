@@ -6,13 +6,15 @@ import { checkMigrationNeeded } from '@/main/appDataPath'
 import electron from 'electron'
 import appDataPath from 'appdata-path'
 
+const appDataPathModule = appDataPath as typeof appDataPath & { getAppDataPath: (app?: string) => string }
+
 describe('checkMigrationNeeded', () => {
   let directory: string
   let legacyPath: string
   let newPath: string
   const originalGetPath = electron.app.getPath
   const originalHasSwitch = electron.app.commandLine.hasSwitch
-  const originalGetAppDataPath = appDataPath.getAppDataPath
+  const originalGetAppDataPath = appDataPathModule.getAppDataPath
 
   beforeEach(() => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), 'mqttx-app-data-'))
@@ -21,13 +23,13 @@ describe('checkMigrationNeeded', () => {
     fs.outputFileSync(path.join(legacyPath, 'MQTTX.db'), 'legacy database')
     fs.ensureDirSync(newPath)
     electron.app.getPath = () => newPath
-    appDataPath.getAppDataPath = () => legacyPath
+    appDataPathModule.getAppDataPath = () => legacyPath
   })
 
   afterEach(() => {
     electron.app.getPath = originalGetPath
     electron.app.commandLine.hasSwitch = originalHasSwitch
-    appDataPath.getAppDataPath = originalGetAppDataPath
+    appDataPathModule.getAppDataPath = originalGetAppDataPath
     fs.removeSync(directory)
   })
 

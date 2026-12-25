@@ -1,7 +1,8 @@
 import '../mocks/browserStorage'
 import { expect } from 'chai'
 import { nextTick } from 'vue'
-import { createMemoryHistory, createRouter, RouteLocationNormalizedLoaded, RouteLocationRaw, Router } from 'vue-router'
+import { beforeEach, afterEach } from 'vitest'
+import { createMemoryHistory, createRouter, RouteLocationResolved, RouteLocationRaw, Router } from 'vue-router'
 import { createStore } from 'vuex'
 import { mount } from '@vue/test-utils'
 import { Container } from 'typedi'
@@ -89,7 +90,7 @@ describe('Creating Desktop connections in the selected group', () => {
     return router.resolve(location)
   }
 
-  const createForm = async (route: RouteLocationNormalizedLoaded, data = record()) => {
+  const createForm = async (route: RouteLocationResolved, data = record()) => {
     const context = {
       ...formMethods,
       oper: 'create',

@@ -18,7 +18,11 @@ const i18n = createI18n({
   locale: 'en',
   messages: messages as any,
 })
-const translate = (key: string, values = {}) => (key.startsWith('connections.') ? i18n.global.t(key, values) : key)
+const i18nGlobal = i18n.global as unknown as {
+  t: (key: string, values?: Record<string, unknown>) => string
+  tc: (key: string, count?: number, values?: Record<string, unknown>) => string
+}
+const translate = (key: string, values = {}) => (key.startsWith('connections.') ? i18nGlobal.t(key, values) : key)
 const props = (summary = false, error?: string) => ({
   topic: '$batch/250/demo',
   qos: 1,
@@ -44,9 +48,9 @@ const mountMessage = (propsData: any, component: any = MsgLeftItem) => {
   return mount(component, {
     props: propsData,
     global: {
-      plugins: [store, i18n],
+      plugins: [store, ElementPlus],
       stubs: { FullMsgDialog: true, MqttProperties: true },
-      mocks: { $t: translate, $tc: i18n.global.tc.bind(i18n.global) },
+      mocks: { $t: translate, $tc: i18nGlobal.tc.bind(i18nGlobal) },
     },
   })
 }
@@ -192,7 +196,7 @@ describe('Batch message display', () => {
     })
     const list = wrapper.find('.el-table__body-wrapper').element as HTMLElement
     list.scrollTop = 120
-    expect(wrapper.find('.batch-pager .history-btn-left').attributes('disabled')).to.equal('disabled')
+    expect((wrapper.find('.batch-pager .history-btn-left').element as HTMLButtonElement).disabled).to.equal(true)
     await wrapper.find('.batch-pager .history-btn-right').trigger('click')
     expect(wrapper.find('tbody .batch-content').text()).to.equal('item 101')
     expect(wrapper.find('.batch-pager .history-btn-center').text()).to.equal('2/3')

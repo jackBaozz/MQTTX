@@ -391,7 +391,9 @@ describe('Cloud host appearance and interaction', () => {
     await vm.authenticate('login')
     await settle()
     const alert = wrapper.find('.cloud-signin .cloud-session-alert[type="error"]')
-    expect(alert.attributes('title')).to.equal(i18n.global.t('cloud.errors.OPERATION_FAILED'))
+    expect(alert.attributes('title')).to.equal(
+      (i18n.global.t as (key: string) => string)('cloud.errors.OPERATION_FAILED'),
+    )
     expect(alert.element.nextElementSibling?.classList.contains('cloud-signin-button')).to.equal(true)
     expect(wrapper.find('.cloud-body > .el-alert-stub[type="error"]').exists()).to.equal(false)
 

@@ -159,9 +159,13 @@ describe('Desktop batch storage bounds', () => {
 })
 
 describe('Localized batch publish diagnostics', () => {
+  const i18nGlobal = i18n.global as unknown as {
+    locale: string
+    t: (key: string, values?: Record<string, string | number | undefined>) => string
+  }
   const translate = (lang: Language) => (key: string, values?: Record<string, string | number | undefined>) => {
-    i18n.global.locale = lang
-    return String(i18n.global.t(key, values as any))
+    i18nGlobal.locale = lang
+    return String(i18nGlobal.t(key, values))
   }
   it('reports exceeded item, payload and per-item byte limits', () => {
     const cases = [
