@@ -1,20 +1,20 @@
 import { expect } from 'chai'
-import { createLocalVue, shallowMount } from '@vue/test-utils'
+import { shallowMount } from '@vue/test-utils'
 import AgentComposer from '@/components/agent/AgentComposer.vue'
 import type { OutgoingMessage } from '@/utils/ai/agent/attachments'
 
 const mountComposer = (queued: OutgoingMessage) => {
   const warnings: string[] = []
   const wrapper = shallowMount(AgentComposer, {
-    localVue: createLocalVue(),
-    sync: false,
-    propsData: { model: 'gpt-4o', queuedMessages: [queued] },
-    mocks: {
-      $t: (key: string) => key,
-      $message: { warning: (message: string) => warnings.push(message) },
+    props: { model: 'gpt-4o', queuedMessages: [queued] },
+    global: {
+      mocks: {
+        $t: (key: string) => key,
+        $message: { warning: (message: string) => warnings.push(message) },
+      },
     },
   })
-  const composer = wrapper.vm as typeof wrapper.vm & {
+  const composer = wrapper.vm as unknown as {
     snapshotDraft(): OutgoingMessage | null
     restoreDraft(draft: OutgoingMessage | null): void
     addFiles(files: File[]): Promise<void>
@@ -46,7 +46,7 @@ describe('Agent composer queue', () => {
     expect(draft.connections).to.deep.equal(queued.connections)
     expect(draft.attachments[0].file).to.equal(file)
     expect(draft.attachments).to.have.length(1)
-    wrapper.destroy()
+    wrapper.unmount()
   })
 
   it('recreates image previews for an attachment-only draft and releases old URLs', async () => {
@@ -74,7 +74,7 @@ describe('Agent composer queue', () => {
       await wrapper.vm.$nextTick()
       expect(wrapper.find('.attachment-thumb').attributes('src')).to.equal('blob:preview-2')
     } finally {
-      wrapper.destroy()
+      wrapper.unmount()
       URL.createObjectURL = originalCreate
       URL.revokeObjectURL = originalRevoke
     }
@@ -97,7 +97,7 @@ describe('Agent composer queue', () => {
       expect(wrapper.emitted('remove-queued')).to.equal(undefined)
     }
     expect(warnings).to.deep.equal(['agent.queue.draftInUse', 'agent.queue.draftInUse'])
-    wrapper.destroy()
+    wrapper.unmount()
   })
 
   it('does not attach dropped files to another conversation while reading them', async () => {
@@ -107,23 +107,20 @@ describe('Agent composer queue', () => {
     composer.restoreDraft(null)
     await reading
     expect(composer.snapshotDraft()).to.equal(null)
-    wrapper.destroy()
+    wrapper.unmount()
   })
 
   it('offers an explicit resume action only while paused and idle', async () => {
     const { wrapper } = mountComposer({ content: 'next', attachments: [] })
     expect(wrapper.find('.queue-resume').exists()).to.equal(false)
-    wrapper.setProps({ queuePaused: true, isResponseStreaming: true, disabled: true, value: 'draft' })
-    await wrapper.vm.$nextTick()
-    expect(wrapper.find('.queue-resume').attributes('disabled')).to.equal('disabled')
+    await wrapper.setProps({ queuePaused: true, isResponseStreaming: true, disabled: true, value: 'draft' })
+    expect(wrapper.find('.queue-resume').attributes('disabled')).to.equal('')
     expect(wrapper.find('[data-test="queue-send"]').attributes('title')).to.equal('agent.queue.pausedAdd')
-    wrapper.setProps({ disabled: false, isResponseStreaming: false, compacting: true })
-    await wrapper.vm.$nextTick()
-    expect(wrapper.find('.queue-resume').attributes('disabled')).to.equal('disabled')
-    wrapper.setProps({ compacting: false })
-    await wrapper.vm.$nextTick()
+    await wrapper.setProps({ disabled: false, isResponseStreaming: false, compacting: true })
+    expect(wrapper.find('.queue-resume').attributes('disabled')).to.equal('')
+    await wrapper.setProps({ compacting: false })
     await wrapper.find('.queue-resume').trigger('click')
     expect(wrapper.emitted('resume-queue')).to.have.length(1)
-    wrapper.destroy()
+    wrapper.unmount()
   })
 })

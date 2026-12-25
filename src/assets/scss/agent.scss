@@ -1846,7 +1846,7 @@
   .agent-jump-leave-active {
     transition: opacity 0.16s var(--agent-ease), transform 0.18s var(--agent-ease);
   }
-  .agent-jump-enter,
+  .agent-jump-enter-from,
   .agent-jump-leave-to {
     opacity: 0;
     transform: translateY(8px) scale(0.88);
@@ -2947,7 +2947,7 @@
   &.agent-pop-leave-active {
     transition: opacity 0.14s var(--agent-ease), transform 0.14s var(--agent-ease);
   }
-  &.agent-pop-enter,
+  &.agent-pop-enter-from,
   &.agent-pop-leave-to {
     opacity: 0;
     transform: translateY(12px) scale(0.9);
@@ -2960,7 +2960,7 @@
   &.is-full.agent-pop-leave-active {
     transition: opacity 0.16s var(--agent-ease), transform 0.16s var(--agent-ease);
   }
-  &.is-full.agent-pop-enter,
+  &.is-full.agent-pop-enter-from,
   &.is-full.agent-pop-leave-to {
     transform: scale(0.94);
     transform-origin: center;
@@ -2984,6 +2984,10 @@ body.night .agent-panel .reasoning-select select {
 
 /* Context usage HoverCard popover (inspired by AI Elements Context) */
 .agent-context-popover.el-popover {
+  --el-popover-bg-color: var(--color-bg-normal);
+  --el-popover-border-color: var(--color-border-default);
+  --el-popover-border-radius: 10px;
+  --el-popover-padding: 12px;
   min-width: 236px;
   max-width: 268px;
   padding: 12px !important;
@@ -2993,11 +2997,9 @@ body.night .agent-panel .reasoning-select select {
   color: var(--color-text-default) !important;
   box-shadow: 0 10px 28px var(--color-shadow-card) !important;
 
-  .popper__arrow {
-    border-top-color: var(--color-border-default) !important;
-    &::after {
-      border-top-color: var(--color-bg-normal) !important;
-    }
+  .el-popper__arrow::before {
+    background: var(--color-bg-normal) !important;
+    border-color: var(--color-border-default) !important;
   }
 
   .ctx-card {

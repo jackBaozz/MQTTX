@@ -1,10 +1,9 @@
 <template>
   <div class="message-render">
-    <template v-for="(block, index) in blocks">
-      <MCP-call-card v-if="block.type === 'mcp'" :key="`mcp-${index}`" :content="block.content" />
+    <template v-for="(block, index) in blocks" :key="`${block.type}-${index}`">
+      <MCP-call-card v-if="block.type === 'mcp'" :content="block.content" />
       <agent-code-block
         v-else-if="block.type === 'code'"
-        :key="`code-${index}`"
         :code="block.content"
         :language="block.language"
         :closed="block.closed || !streaming"
@@ -13,7 +12,6 @@
       />
       <div
         v-else
-        :key="`md-${index}`"
         class="chat-content"
         v-html="renderMarkdownBlock(block.content, streaming && index === blocks.length - 1 && !block.closed)"
       ></div>
@@ -22,31 +20,46 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop } from 'vue-property-decorator'
+import { defineComponent } from 'vue'
 import { MarkdownBlock, renderSafeMarkdown, splitMarkdownBlocks } from '@/utils/ai/agent/markdown'
 import AgentCodeBlock from './AgentCodeBlock.vue'
 import MCPCallCard from './MCPCallCard.vue'
 
-@Component({
+export default defineComponent({
+  name: 'MessageRender',
   components: {
     AgentCodeBlock,
     MCPCallCard,
   },
+  props: {
+    content: {
+      type: String,
+      required: true,
+    },
+    streaming: {
+      type: Boolean,
+      default: false,
+    },
+    copyText: {
+      type: String,
+      default: 'Copy',
+    },
+    copiedText: {
+      type: String,
+      default: 'Copied',
+    },
+  },
+  computed: {
+    blocks(): MarkdownBlock[] {
+      return splitMarkdownBlocks(this.content)
+    },
+  },
+  methods: {
+    renderMarkdownBlock(source: string, isStreamingTail: boolean): string {
+      return renderSafeMarkdown(source, isStreamingTail)
+    },
+  },
 })
-export default class MessageRender extends Vue {
-  @Prop({ required: true }) readonly content!: string
-  @Prop({ default: false }) readonly streaming!: boolean
-  @Prop({ default: 'Copy' }) readonly copyText!: string
-  @Prop({ default: 'Copied' }) readonly copiedText!: string
-
-  get blocks(): MarkdownBlock[] {
-    return splitMarkdownBlocks(this.content)
-  }
-
-  private renderMarkdownBlock(source: string, isStreamingTail: boolean): string {
-    return renderSafeMarkdown(source, isStreamingTail)
-  }
-}
 </script>
 
 <style lang="scss">

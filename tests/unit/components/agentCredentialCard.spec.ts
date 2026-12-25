@@ -1,13 +1,11 @@
 import { expect } from 'chai'
-import { createLocalVue, mount } from '@vue/test-utils'
-import Vuex from 'vuex'
+import { mount } from '@vue/test-utils'
+import { createStore } from 'vuex'
 import AgentMessages from '@/components/agent/AgentMessages.vue'
 import AgentStep from '@/components/agent/AgentStep.vue'
 import type { AgentMessage, AgentToolState } from '@/types/agent'
 
 const render = (state: AgentToolState, live = true) => {
-  const localVue = createLocalVue()
-  localVue.use(Vuex)
   const message: AgentMessage = {
     id: '1',
     role: 'assistant',
@@ -26,17 +24,26 @@ const render = (state: AgentToolState, live = true) => {
     ],
   }
   return mount(AgentMessages, {
-    localVue,
-    sync: false,
-    store: new Vuex.Store({ getters: { isPrismButtonAdded: () => true } }),
-    propsData: live ? { streamingMessage: message } : { messages: [message] },
-    mocks: { $t: (key: string) => key },
+    props: live ? { streamingMessage: message } : { messages: [message] },
+    global: {
+      plugins: [createStore({ getters: { isPrismButtonAdded: () => true, activeConnection: () => ({}) } })],
+      mocks: { $t: (key: string) => key },
+    },
   })
 }
 
 describe('Agent credential transcript', () => {
   it('shows and copies only public details from legacy connection steps', async () => {
     const copied: string[] = []
+    const originalClipboard = navigator.clipboard
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: {
+        writeText: async (text: string) => {
+          copied.push(text)
+        },
+      },
+    })
     const part = {
       type: 'tool',
       toolCallId: 'legacy',
@@ -46,25 +53,28 @@ describe('Agent credential transcript', () => {
       output: { connectionId: 'one', key: '/private-output' },
     }
     const wrapper = mount(AgentStep, {
-      propsData: { part },
-      mocks: { $t: (key: string) => key },
-      methods: { copySection: (_key: string, text: string) => copied.push(text) },
+      props: { part: part as any },
+      global: { mocks: { $t: (key: string) => key } },
     })
-    await wrapper.find('.step-row').trigger('click')
-    expect(wrapper.text()).to.contain('Demo').and.not.to.contain('private-')
-    for (const button of wrapper.findAll('.kv-copy').wrappers) button.trigger('click')
-    expect(copied.map((text) => JSON.parse(text))).to.deep.equal([
-      { changes: { name: 'Demo' } },
-      { connectionId: 'one' },
-    ])
-    wrapper.destroy()
+    try {
+      await wrapper.find('.step-row').trigger('click')
+      expect(wrapper.text()).to.contain('Demo').and.not.to.contain('private-')
+      for (const button of wrapper.findAll('.kv-copy')) await button.trigger('click')
+      expect(copied.map((text) => JSON.parse(text))).to.deep.equal([
+        { changes: { name: 'Demo' } },
+        { connectionId: 'one' },
+      ])
+    } finally {
+      wrapper.unmount()
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: originalClipboard })
+    }
   })
 
   it('renders no duplicate card or empty assistant row while the composer collects credentials', () => {
     const wrapper = render('awaiting-credentials')
     expect(wrapper.find('.turn-agent').exists()).to.equal(false)
     expect(wrapper.html()).not.to.contain('private-')
-    wrapper.destroy()
+    wrapper.unmount()
   })
 
   it('shows only the status after a decision and never reopens a historical request', () => {
@@ -76,7 +86,7 @@ describe('Agent credential transcript', () => {
       )
       expect(wrapper.find('.approval').exists()).to.equal(false)
       expect(wrapper.html()).not.to.contain('private-')
-      wrapper.destroy()
+      wrapper.unmount()
     }
   })
 })

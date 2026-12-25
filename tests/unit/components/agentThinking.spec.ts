@@ -1,14 +1,12 @@
 import { expect } from 'chai'
-import { createLocalVue, mount } from '@vue/test-utils'
+import { mount } from '@vue/test-utils'
 import AgentThinking from '@/components/agent/AgentThinking.vue'
 import { REASONING_AUTO_CLOSE_DELAY } from '@/utils/ai/agent/timing'
 
 describe('AgentThinking', () => {
   it('opens automatically with shimmer while streaming and collapses after the delay', async () => {
     const wrapper = mount(AgentThinking, {
-      localVue: createLocalVue(),
-      sync: false,
-      propsData: {
+      props: {
         reasoning: '**Step 1:** inspect broker',
         isStreaming: true,
         startedAt: Date.now() - 2000,
@@ -20,22 +18,19 @@ describe('AgentThinking', () => {
     expect(wrapper.find('.reasoning-label').classes()).to.include('shimmer')
     expect(wrapper.find('.reasoning-body strong').text()).to.equal('Step 1:')
 
-    wrapper.setProps({ isStreaming: false, finishedAt: Date.now() })
-    await wrapper.vm.$nextTick()
+    await wrapper.setProps({ isStreaming: false, finishedAt: Date.now() })
     // Remains open briefly during the auto-close delay
     expect(wrapper.find('.reasoning').classes()).to.include('is-open')
 
     await new Promise((resolve) => setTimeout(resolve, REASONING_AUTO_CLOSE_DELAY + 60))
     await wrapper.vm.$nextTick()
     expect(wrapper.find('.reasoning').classes()).to.not.include('is-open')
-    wrapper.destroy()
+    wrapper.unmount()
   })
 
   it('respects manual toggle over automatic collapse', async () => {
     const wrapper = mount(AgentThinking, {
-      localVue: createLocalVue(),
-      sync: false,
-      propsData: {
+      props: {
         reasoning: 'Thinking details',
         isStreaming: true,
         startedAt: Date.now(),
@@ -48,10 +43,10 @@ describe('AgentThinking', () => {
     await wrapper.find('[data-test="reasoning-trigger"]').trigger('click')
     expect(wrapper.find('.reasoning').classes()).to.include('is-open')
 
-    wrapper.setProps({ isStreaming: false, finishedAt: Date.now() + 1000 })
+    await wrapper.setProps({ isStreaming: false, finishedAt: Date.now() + 1000 })
     await new Promise((resolve) => setTimeout(resolve, REASONING_AUTO_CLOSE_DELAY + 60))
     await wrapper.vm.$nextTick()
     expect(wrapper.find('.reasoning').classes()).to.include('is-open')
-    wrapper.destroy()
+    wrapper.unmount()
   })
 })

@@ -30,7 +30,7 @@
         data-test="export-markdown"
         @click="$emit('export')"
       >
-        <i class="el-icon-download"></i>
+        <el-icon class="el-icon-download"><el-icon-download /></el-icon>
       </button>
       <button
         v-if="mode === 'float'"
@@ -40,7 +40,7 @@
         :aria-label="$t('agent.history')"
         @click.stop="$emit('history')"
       >
-        <i class="el-icon-time"></i>
+        <el-icon class="el-icon-time"><el-icon-time /></el-icon>
       </button>
       <button
         v-if="mode === 'float' || sidebarCollapsed"
@@ -50,7 +50,7 @@
         :aria-label="$t('agent.newChat')"
         @click="$emit('new-chat')"
       >
-        <i class="el-icon-chat-dot-square"></i>
+        <el-icon class="el-icon-chat-dot-square"><el-icon-chat-dot-square /></el-icon>
       </button>
       <button
         type="button"
@@ -80,20 +80,35 @@
         :aria-label="$t('agent.close')"
         @click="$emit('close')"
       >
-        <i class="el-icon-close"></i>
+        <el-icon class="el-icon-close"><el-icon-close /></el-icon>
       </button>
     </div>
   </header>
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop } from 'vue-property-decorator'
+import { defineComponent, type PropType } from 'vue'
 
-@Component
-export default class AgentHeader extends Vue {
-  @Prop({ default: 'float' }) readonly mode!: 'float' | 'full'
-  @Prop({ default: '' }) readonly conversationTitle!: string
-  @Prop({ default: false }) readonly sidebarCollapsed!: boolean
-  @Prop({ default: false }) readonly canExport!: boolean
-}
+export default defineComponent({
+  name: 'AgentHeader',
+  props: {
+    mode: {
+      type: String as PropType<'float' | 'full'>,
+      default: 'float',
+    },
+    conversationTitle: {
+      type: String,
+      default: '',
+    },
+    sidebarCollapsed: {
+      type: Boolean,
+      default: false,
+    },
+    canExport: {
+      type: Boolean,
+      default: false,
+    },
+  },
+  emits: ['toggle-sidebar', 'rename', 'export', 'history', 'new-chat', 'toggle-full', 'close'],
+})
 </script>

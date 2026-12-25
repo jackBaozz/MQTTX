@@ -1,12 +1,12 @@
 <template>
   <el-popover
     v-if="tokens > 0"
-    v-model="visible"
+    v-model:visible="visible"
     class="context-meter-wrap"
     placement="top-end"
     trigger="hover"
-    :open-delay="180"
-    :close-delay="160"
+    :show-after="180"
+    :hide-after="160"
     popper-class="agent-context-popover"
   >
     <div class="ctx-card" data-test="context-card">
@@ -45,37 +45,33 @@
           data-test="compact-now"
           @click="compactNow"
         >
-          <i v-if="compacting" class="el-icon-loading"></i>
+          <el-icon v-if="compacting" class="is-loading el-icon-loading"><el-icon-loading /></el-icon>
           <span>{{ $t('agent.contextCard.compactNow') }}</span>
         </button>
       </div>
     </div>
 
-    <button
-      slot="reference"
-      type="button"
-      class="context-meter"
-      :aria-label="contextUsageText"
-      data-test="context-meter"
-    >
-      <svg class="context-ring" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-        <circle class="ring-track" cx="7" cy="7" r="5.5"></circle>
-        <circle
-          class="ring-value"
-          :class="{ 'ring-warn': percent >= compactPercent, 'ring-danger': percent >= 85 }"
-          cx="7"
-          cy="7"
-          r="5.5"
-          :stroke-dasharray="ringDash"
-        ></circle>
-      </svg>
-      <span class="context-percent">{{ percent }}%</span>
-    </button>
+    <template #reference>
+      <button type="button" class="context-meter" :aria-label="contextUsageText" data-test="context-meter">
+        <svg class="context-ring" width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+          <circle class="ring-track" cx="7" cy="7" r="5.5"></circle>
+          <circle
+            class="ring-value"
+            :class="{ 'ring-warn': percent >= compactPercent, 'ring-danger': percent >= 85 }"
+            cx="7"
+            cy="7"
+            r="5.5"
+            :stroke-dasharray="ringDash"
+          ></circle>
+        </svg>
+        <span class="context-percent">{{ percent }}%</span>
+      </button>
+    </template>
   </el-popover>
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop } from 'vue-property-decorator'
+import { defineComponent, type PropType } from 'vue'
 import type { AgentContextUsage } from '@/types/agent'
 import { COMPACT_THRESHOLD, contextPercent, formatTokens } from '@/utils/ai/agent/contextBudget'
 
@@ -88,60 +84,89 @@ interface BreakdownRow {
   value: string
 }
 
-@Component
-export default class AgentContextMeter extends Vue {
-  @Prop({ default: 0 }) readonly tokens!: number
-  @Prop({ default: 0 }) readonly window!: number
-  @Prop({ default: true }) readonly estimated!: boolean
-  @Prop({ default: null, type: Object }) readonly usage!: AgentContextUsage | null
-  @Prop({ default: false }) readonly canCompact!: boolean
-  @Prop({ default: false }) readonly compacting!: boolean
-  @Prop({ default: false }) readonly busy!: boolean
-
-  private readonly compactPercent = COMPACT_PERCENT
-  private visible = false
-
-  get percent(): number {
-    return contextPercent(this.tokens, this.window)
-  }
-
-  get ringDash(): string {
-    return `${(this.percent / 100) * RING_LENGTH} ${RING_LENGTH}`
-  }
-
-  get usedLabel(): string {
-    const approx = this.estimated ? (this.$t('agent.contextApprox') as string) : ''
-    return `${approx}${formatTokens(this.tokens)}`
-  }
-
-  get formattedTotal(): string {
-    return `${this.usedLabel} / ${formatTokens(this.window)}`
-  }
-
-  get contextUsageText(): string {
-    return this.$t('agent.contextUsage', {
-      used: this.usedLabel,
-      total: formatTokens(this.window),
-      percent: this.percent,
-    }) as string
-  }
-
-  get breakdownRows(): BreakdownRow[] {
-    if (!this.usage || this.estimated) return []
-    const items: Array<{ key: string; labelKey: string; count?: number; skipZero?: boolean }> = [
-      { key: 'input', labelKey: 'agent.contextCard.input', count: this.usage.inputTokens },
-      { key: 'output', labelKey: 'agent.contextCard.output', count: this.usage.outputTokens },
-      { key: 'reasoning', labelKey: 'agent.contextCard.reasoning', count: this.usage.reasoningTokens, skipZero: true },
-      { key: 'cached', labelKey: 'agent.contextCard.cached', count: this.usage.cachedInputTokens, skipZero: true },
-    ]
-    return items
-      .filter((item) => typeof item.count === 'number' && (!item.skipZero || item.count > 0))
-      .map((item) => ({ key: item.key, labelKey: item.labelKey, value: formatTokens(item.count as number) }))
-  }
-
-  private compactNow(): void {
-    this.visible = false
-    this.$emit('compact-now')
-  }
-}
+export default defineComponent({
+  name: 'AgentContextMeter',
+  props: {
+    tokens: {
+      type: Number,
+      default: 0,
+    },
+    window: {
+      type: Number,
+      default: 0,
+    },
+    estimated: {
+      type: Boolean,
+      default: true,
+    },
+    usage: {
+      type: Object as PropType<AgentContextUsage | null>,
+      default: null,
+    },
+    canCompact: {
+      type: Boolean,
+      default: false,
+    },
+    compacting: {
+      type: Boolean,
+      default: false,
+    },
+    busy: {
+      type: Boolean,
+      default: false,
+    },
+  },
+  emits: ['compact-now'],
+  data() {
+    return {
+      compactPercent: COMPACT_PERCENT,
+      visible: false,
+    }
+  },
+  computed: {
+    percent(): number {
+      return contextPercent(this.tokens, this.window)
+    },
+    ringDash(): string {
+      return `${(this.percent / 100) * RING_LENGTH} ${RING_LENGTH}`
+    },
+    usedLabel(): string {
+      const approx = this.estimated ? (this.$t('agent.contextApprox') as string) : ''
+      return `${approx}${formatTokens(this.tokens)}`
+    },
+    formattedTotal(): string {
+      return `${this.usedLabel} / ${formatTokens(this.window)}`
+    },
+    contextUsageText(): string {
+      return this.$t('agent.contextUsage', {
+        used: this.usedLabel,
+        total: formatTokens(this.window),
+        percent: this.percent,
+      }) as string
+    },
+    breakdownRows(): BreakdownRow[] {
+      if (!this.usage || this.estimated) return []
+      const items: Array<{ key: string; labelKey: string; count?: number; skipZero?: boolean }> = [
+        { key: 'input', labelKey: 'agent.contextCard.input', count: this.usage.inputTokens },
+        { key: 'output', labelKey: 'agent.contextCard.output', count: this.usage.outputTokens },
+        {
+          key: 'reasoning',
+          labelKey: 'agent.contextCard.reasoning',
+          count: this.usage.reasoningTokens,
+          skipZero: true,
+        },
+        { key: 'cached', labelKey: 'agent.contextCard.cached', count: this.usage.cachedInputTokens, skipZero: true },
+      ]
+      return items
+        .filter((item) => typeof item.count === 'number' && (!item.skipZero || item.count > 0))
+        .map((item) => ({ key: item.key, labelKey: item.labelKey, value: formatTokens(item.count as number) }))
+    },
+  },
+  methods: {
+    compactNow(): void {
+      this.visible = false
+      this.$emit('compact-now')
+    },
+  },
+})
 </script>

@@ -16,7 +16,7 @@
             :title="$t('settings.settings')"
             @click="selectSection('login')"
           >
-            <i class="el-icon-setting"></i>
+            <el-icon class="el-icon-setting"><el-icon-setting /></el-icon>
           </button>
           <div v-else-if="prompt.tls" class="credential-sections" role="group" :aria-label="title">
             <button
@@ -45,7 +45,7 @@
         <div v-if="section === 'certificates'" key="certificates" class="credential-files">
           <div v-for="field in files" :key="field">
             <button :id="'agent-' + field" type="button" class="btn" @click="chooseFile(field)">
-              <i class="el-icon-folder-opened"></i>
+              <el-icon class="el-icon-folder-opened"><el-icon-folder-opened /></el-icon>
               {{ $t('agent.credentials.' + field) }}
               <span v-if="form[field]">{{ fileName(form[field]) }}</span>
             </button>
@@ -56,7 +56,7 @@
               :aria-label="$t('agent.attachments.remove') + ' ' + $t('agent.credentials.' + field)"
               @click="setFile(field, '')"
             >
-              <i class="el-icon-close"></i>
+              <el-icon class="el-icon-close"><el-icon-close /></el-icon>
             </button>
           </div>
         </div>
@@ -98,7 +98,9 @@
         <div v-if="error" role="alert">{{ error }}</div>
       </div>
       <div class="approval-actions">
-        <span class="approval-meta"><i class="el-icon-lock"></i>{{ $t('agent.credentialCard.private') }}</span>
+        <span class="approval-meta">
+          <el-icon class="el-icon-lock"><el-icon-lock /></el-icon>{{ $t('agent.credentialCard.private') }}
+        </span>
         <button type="button" class="btn text" title="Esc" @click="$emit('decide', 'deny')">
           {{ $t('common.cancel') }}
         </button>
@@ -114,134 +116,135 @@
 <script lang="ts">
 import crypto from 'crypto'
 import path from 'path'
-import { Component, Prop, Vue } from 'vue-property-decorator'
+import { defineComponent, type PropType } from 'vue'
 import type { CredentialPrompt } from '@/utils/ai/agent/credentialPrompt'
 import { pickCertificateFile, readCertificateFile, readCertificates } from '@/utils/ai/agent/certificateFile'
 
 type FileField = 'ca' | 'cert' | 'key'
 
-@Component
-export default class AgentCredentialCard extends Vue {
-  @Prop({ required: true }) readonly prompt!: CredentialPrompt
+const SECTIONS = {
+  login: 'agent.credentials.login',
+  certificates: 'connections.certificates',
+  advanced: 'settings.advanced',
+}
 
-  private readonly files: FileField[] = ['ca', 'cert', 'key']
-  private readonly sections = {
-    login: 'agent.credentials.login',
-    certificates: 'connections.certificates',
-    advanced: 'settings.advanced',
-  }
-  private form = { ...this.prompt.initial }
-  private section = this.initialSection()
-  private error = ''
-  private picking = false
-  private confirmedUnverified = false
+type SectionKey = keyof typeof SECTIONS | 'password'
 
-  get title(): string {
-    const key = this.prompt.focus === 'default' ? 'title' : this.prompt.focus + 'Title'
-    return this.$tc('agent.credentials.' + key)
-  }
-
-  private initialSection(): keyof typeof this.sections | 'password' {
+export default defineComponent({
+  name: 'AgentCredentialCard',
+  props: {
+    prompt: {
+      type: Object as PropType<CredentialPrompt>,
+      required: true,
+    },
+  },
+  emits: ['decide'],
+  data() {
     const { focus, initial, mqttVersion } = this.prompt
-    if (focus === 'tls') return 'certificates'
-    if (focus === 'password' && (initial.username || mqttVersion === '5.0')) return 'password'
-    return 'login'
-  }
+    let initialSection: SectionKey = 'login'
+    if (focus === 'tls') initialSection = 'certificates'
+    else if (focus === 'password' && (initial.username || mqttVersion === '5.0')) initialSection = 'password'
 
-  get passwordPlaceholder(): string {
-    if (this.form.removePassword) return ''
-    if (this.section === 'password') return this.$tc('agent.credentials.newPassword')
-    return this.prompt.hasPassword ? this.$tc('agent.credentials.keepPassword') : ''
-  }
-
-  get filesChanged(): boolean {
-    return this.files.some((key) => this.form[key] !== this.prompt.initial[key])
-  }
-
-  get needsConsent(): boolean {
-    return this.prompt.hasSavedCredentials && this.prompt.initial.rejectUnauthorized && !this.form.rejectUnauthorized
-  }
-
-  get saveDisabled(): boolean {
-    if (this.picking || (this.needsConsent && !this.confirmedUnverified)) return true
-    const { initial, editing, changedBroker, previousName, changes } = this.prompt
-    if (!editing || changedBroker || previousName || changes) return false
-    const fields = Object.keys(initial) as (keyof typeof initial)[]
-    return fields.every((key) => this.form[key] === initial[key])
-  }
-
+    return {
+      files: ['ca', 'cert', 'key'] as FileField[],
+      sections: SECTIONS,
+      form: { ...this.prompt.initial },
+      section: initialSection as SectionKey,
+      error: '',
+      picking: false,
+      confirmedUnverified: false,
+    }
+  },
+  computed: {
+    title(): string {
+      const key = this.prompt.focus === 'default' ? 'title' : this.prompt.focus + 'Title'
+      return this.$tc('agent.credentials.' + key)
+    },
+    passwordPlaceholder(): string {
+      if (this.form.removePassword) return ''
+      if (this.section === 'password') return this.$tc('agent.credentials.newPassword')
+      return this.prompt.hasPassword ? this.$tc('agent.credentials.keepPassword') : ''
+    },
+    filesChanged(): boolean {
+      return this.files.some((key) => this.form[key] !== this.prompt.initial[key])
+    },
+    needsConsent(): boolean {
+      return this.prompt.hasSavedCredentials && this.prompt.initial.rejectUnauthorized && !this.form.rejectUnauthorized
+    },
+    saveDisabled(): boolean {
+      if (this.picking || (this.needsConsent && !this.confirmedUnverified)) return true
+      const { initial, editing, changedBroker, previousName, changes } = this.prompt
+      if (!editing || changedBroker || previousName || changes) return false
+      const fields = Object.keys(initial) as (keyof typeof initial)[]
+      return fields.every((key) => this.form[key] === initial[key])
+    },
+  },
   mounted() {
     const target = { default: 'username', password: 'password', tls: 'ca' }[this.prompt.focus]
-    this.$el.querySelector<HTMLElement>('#agent-' + target)?.focus()
-  }
-
-  beforeDestroy() {
+    ;(this.$el as HTMLElement).querySelector<HTMLElement>('#agent-' + target)?.focus()
+  },
+  beforeUnmount() {
     this.form.password = ''
-  }
-
-  private selectSection(section: keyof typeof this.sections) {
-    this.section = section
-    this.error = ''
-  }
-
-  private fileName(file: string) {
-    return path.basename(file)
-  }
-
-  private setFile(field: FileField, value: string) {
-    this.form[field] = value
-    this.error = ''
-  }
-
-  private async chooseFile(field: FileField) {
-    if (this.picking) return
-    this.picking = true
-    try {
-      const file = await pickCertificateFile(field)
-      if (file) this.setFile(field, file)
-    } catch {
-      this.error = this.$tc('agent.credentials.fileError')
-    } finally {
-      this.picking = false
-    }
-  }
-
-  private validate(): string {
-    const { username, password, removePassword } = this.form
-    const usesPassword = !removePassword && (this.prompt.hasPassword || password)
-    if (this.prompt.mqttVersion !== '5.0' && usesPassword && !username) {
-      this.section = 'login'
-      return this.$tc('agent.credentials.usernameRequired')
-    }
-    if (!this.filesChanged) return ''
-    const error = this.validateFiles()
-    if (error) this.section = 'certificates'
-    return error
-  }
-
-  private validateFiles(): string {
-    const { ca, cert, key } = this.form
-    if (Boolean(cert) !== Boolean(key)) return this.$tc('agent.credentials.pairRequired')
-    try {
-      if (ca) readCertificates(readCertificateFile(ca))
-      if (!cert) return ''
-      const [leaf] = readCertificates(readCertificateFile(cert))
-      const privateKey = crypto.createPrivateKey(readCertificateFile(key))
-      if (!leaf.checkPrivateKey(privateKey)) return this.$tc('agent.credentials.pairRequired')
-    } catch {
-      return this.$tc('agent.credentials.fileError')
-    }
-    return ''
-  }
-
-  private confirm() {
-    if (this.saveDisabled) return
-    this.error = this.validate()
-    if (this.error) return
-    this.prompt.save(this.form, this.filesChanged)
-    this.$emit('decide', 'once')
-  }
-}
+  },
+  methods: {
+    selectSection(section: keyof typeof SECTIONS) {
+      this.section = section
+      this.error = ''
+    },
+    fileName(file: string) {
+      return path.basename(file)
+    },
+    setFile(field: FileField, value: string) {
+      this.form[field] = value
+      this.error = ''
+    },
+    async chooseFile(field: FileField) {
+      if (this.picking) return
+      this.picking = true
+      try {
+        const file = await pickCertificateFile(field)
+        if (file) this.setFile(field, file)
+      } catch {
+        this.error = this.$tc('agent.credentials.fileError')
+      } finally {
+        this.picking = false
+      }
+    },
+    validate(): string {
+      const { username, password, removePassword } = this.form
+      const usesPassword = !removePassword && (this.prompt.hasPassword || password)
+      if (this.prompt.mqttVersion !== '5.0' && usesPassword && !username) {
+        this.section = 'login'
+        return this.$tc('agent.credentials.usernameRequired')
+      }
+      if (!this.filesChanged) return ''
+      const error = this.validateFiles()
+      if (error) this.section = 'certificates'
+      return error
+    },
+    validateFiles(): string {
+      const { ca, cert, key } = this.form
+      if (Boolean(cert) !== Boolean(key)) return this.$tc('agent.credentials.pairRequired')
+      try {
+        if (ca) readCertificates(readCertificateFile(ca))
+        if (!cert) return ''
+        const [leaf] = readCertificates(readCertificateFile(cert))
+        const privateKey = crypto.createPrivateKey(readCertificateFile(key))
+        if (!leaf.checkPrivateKey(privateKey)) return this.$tc('agent.credentials.pairRequired')
+      } catch {
+        return this.$tc('agent.credentials.fileError')
+      }
+      return ''
+    },
+    confirm() {
+      if (this.saveDisabled) return
+      this.error = this.validate()
+      if (this.error) return
+      this.prompt.save(this.form, this.filesChanged)
+      this.$emit('decide', 'once')
+    },
+  },
+})
 </script>
 
 <style lang="scss">

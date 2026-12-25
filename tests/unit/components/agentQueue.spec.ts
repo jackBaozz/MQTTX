@@ -4,13 +4,12 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { Container } from 'typedi'
-import Vue from 'vue'
 import AgentPanel from '@/components/agent/AgentPanel.vue'
 import type { OutgoingMessage } from '@/utils/ai/agent/attachments'
 import { ApprovalGate } from '@/utils/ai/agent/approval'
 import { getDefaultRecord } from '@/utils/mqttUtils'
 
-const { methods, computed } = (AgentPanel as any).options
+const { methods, computed } = AgentPanel as any
 const message = (content: string): OutgoingMessage => ({ content, attachments: [] })
 
 /** Use the panel's real submit, finish and callback paths without opening a database or calling a provider. */
@@ -26,8 +25,6 @@ const createPanel = () => {
   const panel: any = {
     ...methods,
     $refs: { composer },
-    $set: Vue.set,
-    $delete: Vue.delete,
     $tc: (key: string) => key,
     $message: { error: (text: string) => errors.push(text), warning: (text: string) => warnings.push(text) },
     $log: { info: () => undefined, error: () => undefined, warn: () => undefined },
@@ -41,10 +38,10 @@ const createPanel = () => {
     startCancelled: false,
     updateFrame: null,
     get activeQueue() {
-      return computed.activeQueue.get.call(this)
+      return computed.activeQueue.call(this)
     },
     get queuedMessages() {
-      return computed.queuedMessages.get.call(this)
+      return computed.queuedMessages.call(this)
     },
     checkAPIKey: async () => true,
     saveUserMessage: async (id: string, text: string) => sent.push(`${id}:${text}`),
@@ -99,11 +96,11 @@ describe('Agent conversation queue', () => {
 
     beforeEach(() => {
       root = fs.mkdtempSync(path.join(os.tmpdir(), 'mqttx-agent-queue-'))
-      app.getPath = () => root
+      Object.assign(app, { getPath: () => root })
     })
 
     afterEach(() => {
-      app.getPath = getPath
+      Object.assign(app, { getPath })
       fs.rmSync(root, { recursive: true, force: true })
     })
 

@@ -1,12 +1,14 @@
 <template>
   <div class="mcp-call-block">
     <div class="mcp-call-header" @click="toggleExpanded">
-      <i class="el-icon-loading"></i>
+      <el-icon class="is-loading el-icon-loading"><el-icon-loading /></el-icon>
       <span>{{ $t('agent.mcpCalling') }}</span>
       <span class="server-name" v-if="serverName">{{ serverName }}</span>
       <span class="separator" v-if="serverName && toolName"> - </span>
       <span class="tool-name" v-if="toolName">{{ toolName }}</span>
-      <i :class="expanded ? 'el-icon-arrow-up' : 'el-icon-arrow-down'" class="expand-icon"></i>
+      <el-icon :class="expanded ? 'el-icon-arrow-up' : 'el-icon-arrow-down'" class="expand-icon">
+        <component :is="expanded ? 'el-icon-arrow-up' : 'el-icon-arrow-down'" />
+      </el-icon>
     </div>
     <div class="mcp-call-content" v-if="expanded">
       <pre><code>{{ content }}</code></pre>
@@ -15,38 +17,47 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop } from 'vue-property-decorator'
+import { defineComponent } from 'vue'
 
-@Component
-export default class MCPCallCard extends Vue {
-  @Prop({ required: true }) readonly content!: string
-
-  private expanded = false
-
-  get serverName(): string {
-    try {
-      const serverMatch = this.content.match(/"server"\s*:\s*"([^"]+)"/)
-      return serverMatch ? serverMatch[1] : ''
-    } catch (error) {
-      console.error('Failed to extract server name:', error)
-      return ''
+export default defineComponent({
+  name: 'MCPCallCard',
+  props: {
+    content: {
+      type: String,
+      required: true,
+    },
+  },
+  data() {
+    return {
+      expanded: false,
     }
-  }
-
-  get toolName(): string {
-    try {
-      const toolMatch = this.content.match(/"tool"\s*:\s*"([^"]+)"/)
-      return toolMatch ? toolMatch[1] : ''
-    } catch (error) {
-      console.error('Failed to extract tool name:', error)
-      return ''
-    }
-  }
-
-  toggleExpanded() {
-    this.expanded = !this.expanded
-  }
-}
+  },
+  computed: {
+    serverName(): string {
+      try {
+        const serverMatch = this.content.match(/"server"\s*:\s*"([^"]+)"/)
+        return serverMatch ? serverMatch[1] : ''
+      } catch (error) {
+        console.error('Failed to extract server name:', error)
+        return ''
+      }
+    },
+    toolName(): string {
+      try {
+        const toolMatch = this.content.match(/"tool"\s*:\s*"([^"]+)"/)
+        return toolMatch ? toolMatch[1] : ''
+      } catch (error) {
+        console.error('Failed to extract tool name:', error)
+        return ''
+      }
+    },
+  },
+  methods: {
+    toggleExpanded() {
+      this.expanded = !this.expanded
+    },
+  },
+})
 </script>
 
 <style lang="scss">

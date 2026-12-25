@@ -1,9 +1,8 @@
 import { expect } from 'chai'
-import { createLocalVue, mount } from '@vue/test-utils'
+import { mount } from '@vue/test-utils'
 import MessageRender from '@/components/agent/MessageRender.vue'
 
-const render = (content: string) =>
-  mount(MessageRender, { localVue: createLocalVue(), sync: false, propsData: { content } })
+const render = (content: string) => mount(MessageRender, { props: { content } })
 
 describe('Agent message security', () => {
   it('should display model-supplied HTML as text instead of creating active elements', () => {
@@ -13,7 +12,7 @@ describe('Agent message security', () => {
     expect(wrapper.find('img[onerror]').exists()).to.equal(false)
     expect(wrapper.find('iframe').exists()).to.equal(false)
     expect(wrapper.text()).to.contain('<img')
-    wrapper.destroy()
+    wrapper.unmount()
   })
 
   it('should reject executable Markdown links and preserve ordinary HTTPS links', () => {
@@ -22,7 +21,7 @@ describe('Agent message security', () => {
 
     expect(wrapper.find('a[href^="javascript:"]').exists()).to.equal(false)
     expect(wrapper.find('a[href="https://mqttx.app"]').exists()).to.equal(true)
-    wrapper.destroy()
+    wrapper.unmount()
   })
 
   it('should not create elements from unparsable LaTeX source', () => {
@@ -32,7 +31,7 @@ describe('Agent message security', () => {
     expect(wrapper.find('img').exists()).to.equal(false)
     expect(wrapper.find('svg').exists()).to.equal(false)
     expect(wrapper.text()).to.contain('<img')
-    wrapper.destroy()
+    wrapper.unmount()
   })
 
   it('should replace remote Markdown images with text instead of fetching them', () => {
@@ -42,7 +41,7 @@ describe('Agent message security', () => {
     expect(wrapper.find('img').exists()).to.equal(false)
     expect(wrapper.text()).to.contain('https://attacker.example/c?d=SECRET')
     expect(wrapper.html()).to.not.contain('<img')
-    wrapper.destroy()
+    wrapper.unmount()
   })
 
   it('should preserve Markdown formatting and literal code samples', () => {
@@ -53,6 +52,6 @@ describe('Agent message security', () => {
     expect(wrapper.find('strong').text()).to.equal('Connected')
     expect(wrapper.find('pre code').text()).to.contain('<img onerror="example()">')
     expect(wrapper.find('img').exists()).to.equal(false)
-    wrapper.destroy()
+    wrapper.unmount()
   })
 })

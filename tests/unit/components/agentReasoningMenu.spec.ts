@@ -1,28 +1,29 @@
 import { expect } from 'chai'
 import fs from 'fs'
 import path from 'path'
-import { compile, parseComponent } from 'vue-template-compiler'
+import { parse } from '@vue/compiler-sfc'
 import AgentComposer from '@/components/agent/AgentComposer.vue'
 import { AGENT_REASONING_LEVELS, DEFAULT_AGENT_REASONING } from '@/utils/ai/reasoning'
 
-// Event names the panel listens for on <agent-composer>; Vue 2 matches event names exactly
+// Event names the panel listens for on <agent-composer>
 const panelComposerEvents = (): string[] => {
   const source = fs.readFileSync(path.resolve(process.cwd(), 'src/components/agent/AgentPanel.vue'), 'utf8')
-  const { ast } = compile(parseComponent(source).template!.content)
+  const ast = parse(source).descriptor.template!.ast!
   const find = (node: any): any =>
-    node?.tag === 'agent-composer' ? node : (node?.children ?? []).map(find).find(Boolean)
-  return Object.keys(find(ast)?.events ?? {})
+    node?.type === 1 && node?.tag === 'agent-composer' ? node : (node?.children ?? []).map(find).find(Boolean)
+  return (find(ast)?.props ?? [])
+    .filter((entry: any) => entry.type === 7 && entry.name === 'on' && entry.arg?.content)
+    .map((entry: any) => entry.arg.content as string)
 }
 
-/** Computed properties of a class component are declared as `{ get, set }` */
-const computed = (name: string, ctx: any) => (AgentComposer as any).options.computed[name].get.call(ctx)
+const computed = (name: string, ctx: any) => (AgentComposer as any).computed[name].call(ctx)
 
 describe('Agent reasoning menu', () => {
   it('should send the chosen strength under an event name the panel listens for', () => {
     const emitted: Array<{ name: string; level: string }> = []
     const composer = { $emit: (name: string, level: string) => emitted.push({ name, level }) }
 
-    ;(AgentComposer as any).options.methods.chooseReasoning.call(composer, 'high')
+    ;(AgentComposer as any).methods.chooseReasoning.call(composer, 'high')
 
     expect(emitted).to.have.length(1)
     expect(emitted[0].level).to.equal('high')
@@ -59,11 +60,17 @@ describe('Agent reasoning menu', () => {
 
   it('should render the strength as a select of the offered levels wired to chooseReasoning', () => {
     const source = fs.readFileSync(path.resolve(process.cwd(), 'src/components/agent/AgentComposer.vue'), 'utf8')
-    const { ast } = compile(parseComponent(source).template!.content)
+    const ast = parse(source).descriptor.template!.ast!
     const attr = (node: any, name: string) =>
-      (node?.attrs ?? []).find((entry: any) => entry.name === name)?.value as string | undefined
+      (node?.props ?? []).find((entry: any) => entry.type === 6 && entry.name === name)?.value?.content as
+        | string
+        | undefined
+    const directive = (node: any, name: string, arg?: string) =>
+      (node?.props ?? []).find(
+        (entry: any) => entry.type === 7 && entry.name === name && (!arg || entry.arg?.content === arg),
+      )
     const findSelect = (node: any): any => {
-      if (attr(node, 'data-test') === '"reasoning-select"') return node
+      if (node?.type === 1 && attr(node, 'data-test') === 'reasoning-select') return node
       for (const child of node?.children ?? []) {
         const found = findSelect(child)
         if (found) return found
@@ -73,11 +80,10 @@ describe('Agent reasoning menu', () => {
 
     const select = findSelect(ast)
     expect(select?.tag, 'reasoning select').to.equal('select')
-    // A bound select value compiles to a DOM prop, not an attribute
-    expect((select.props ?? []).find((entry: any) => entry.name === 'value')?.value).to.equal('currentReasoning')
-    expect(select.events?.change?.value).to.include('chooseReasoning')
+    expect(directive(select, 'bind', 'value')?.exp?.content).to.equal('currentReasoning')
+    expect(directive(select, 'on', 'change')?.exp?.content).to.include('chooseReasoning')
     // One option per offered level
-    const option = select.children.find((child: any) => child.tag === 'option')
-    expect(option.for).to.equal('reasoningLevels')
+    const option = select.children.find((child: any) => child.type === 1 && child.tag === 'option')
+    expect(directive(option, 'for')?.exp?.content).to.include('reasoningLevels')
   })
 })

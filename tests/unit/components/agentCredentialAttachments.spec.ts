@@ -1,20 +1,20 @@
 import { expect } from 'chai'
-import { createLocalVue, shallowMount } from '@vue/test-utils'
+import { shallowMount } from '@vue/test-utils'
 import AgentComposer from '@/components/agent/AgentComposer.vue'
 
 describe('Agent credential attachments', () => {
   it('directs credential files and pasted PEM to the private card', async () => {
     const warnings: string[] = []
     const wrapper = shallowMount(AgentComposer, {
-      localVue: createLocalVue(),
-      sync: false,
-      propsData: { value: '-----BEGIN PRIVATE KEY-----' },
-      mocks: {
-        $t: (key: string) => key,
-        $message: { warning: (message: string) => warnings.push(message) },
+      props: { value: '-----BEGIN PRIVATE KEY-----' },
+      global: {
+        mocks: {
+          $t: (key: string) => key,
+          $message: { warning: (message: string) => warnings.push(message) },
+        },
       },
     })
-    const composer = wrapper.vm as typeof wrapper.vm & {
+    const composer = wrapper.vm as unknown as {
       addFiles(files: File[]): Promise<void>
       snapshotDraft(): { attachments: unknown[] } | null
       send(): unknown
@@ -34,11 +34,10 @@ describe('Agent credential attachments', () => {
     expect(composer.snapshotDraft()!.attachments).to.be.empty
     expect(composer.send()).to.equal('')
 
-    wrapper.setProps({ isResponseStreaming: true })
-    await wrapper.vm.$nextTick()
+    await wrapper.setProps({ isResponseStreaming: true })
     await wrapper.find('[data-test="queue-send"]').trigger('click')
     expect(wrapper.emitted('enqueue')).to.equal(undefined)
     expect(warnings).to.deep.equal(Array(4).fill('agent.attachments.needsFile'))
-    wrapper.destroy()
+    wrapper.unmount()
   })
 })

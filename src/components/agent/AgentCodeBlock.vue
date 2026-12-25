@@ -24,7 +24,9 @@
           :aria-label="collapseLabel"
           @click="expanded = !expanded"
         >
-          <i :class="expanded ? 'el-icon-arrow-up' : 'el-icon-arrow-down'"></i>
+          <el-icon :class="expanded ? 'el-icon-arrow-up' : 'el-icon-arrow-down'">
+            <component :is="expanded ? 'el-icon-arrow-up' : 'el-icon-arrow-down'" />
+          </el-icon>
         </button>
         <button
           type="button"
@@ -35,7 +37,7 @@
           :aria-pressed="String(wrapped)"
           @click="wrapped = !wrapped"
         >
-          <i class="el-icon-s-fold"></i>
+          <el-icon class="el-icon-s-fold"><el-icon-s-fold /></el-icon>
         </button>
         <button
           type="button"
@@ -46,7 +48,9 @@
           data-test="code-copy"
           @click="copyCode"
         >
-          <i :class="copied ? 'el-icon-check' : 'el-icon-document-copy'"></i>
+          <el-icon :class="copied ? 'el-icon-check' : 'el-icon-document-copy'">
+            <component :is="copied ? 'el-icon-check' : 'el-icon-document-copy'" />
+          </el-icon>
           <span>{{ copied ? copiedText : copyText }}</span>
         </button>
       </div>
@@ -55,7 +59,7 @@
       <pre :class="languageClass || 'language-none'"><code :class="languageClass" v-html="highlightedHtml"></code></pre>
       <div v-if="isCollapsed" class="code-fade">
         <button type="button" class="code-expand-btn" @click="expanded = true">
-          <i class="el-icon-arrow-down"></i>
+          <el-icon class="el-icon-arrow-down"><el-icon-arrow-down /></el-icon>
           <span>{{ expandLabel }}</span>
         </button>
       </div>
@@ -64,87 +68,102 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop } from 'vue-property-decorator'
+import { defineComponent } from 'vue'
 import { formatLanguageLabel, highlightCode, isTerminalLanguage, normalizeLanguage } from '@/utils/ai/agent/markdown'
 
 const COLLAPSE_THRESHOLD_LINES = 36
 const FEEDBACK_RESET_MS = 1800
 
-@Component
-export default class AgentCodeBlock extends Vue {
-  @Prop({ required: true }) readonly code!: string
-  @Prop({ default: '' }) readonly language!: string
-  @Prop({ default: '' }) readonly filename!: string
-  @Prop({ default: true }) readonly closed!: boolean
-  @Prop({ default: 'Copy' }) readonly copyText!: string
-  @Prop({ default: 'Copied' }) readonly copiedText!: string
-
-  private wrapped = false
-  private expanded = false
-  private copied = false
-  private copyTimer: number | null = null
-
-  private t(key: string, fallback: string, params?: Record<string, unknown>): string {
-    const translator = (this as any).$t
-    if (typeof translator !== 'function') return fallback
-    const result = String(translator.call(this, key, params))
-    return result === key ? fallback : result
-  }
-
-  get languageClass(): string {
-    const normalized = normalizeLanguage(this.language)
-    return normalized ? `language-${normalized}` : ''
-  }
-
-  get languageLabel(): string {
-    return formatLanguageLabel(this.language)
-  }
-
-  get isTerminal(): boolean {
-    return isTerminalLanguage(this.language)
-  }
-
-  get lineCount(): number {
-    return this.code ? this.code.split('\n').length : 0
-  }
-
-  get collapsible(): boolean {
-    return this.closed && this.lineCount > COLLAPSE_THRESHOLD_LINES
-  }
-
-  get isCollapsed(): boolean {
-    return this.collapsible && !this.expanded
-  }
-
-  get collapseLabel(): string {
-    return this.expanded ? this.t('agent.codeBlock.collapse', 'Collapse') : this.t('agent.codeBlock.expand', 'Expand')
-  }
-
-  get expandLabel(): string {
-    return this.t('agent.codeBlock.showAllLines', `Show all ${this.lineCount} lines`, { n: this.lineCount })
-  }
-
-  get highlightedHtml(): string {
-    return highlightCode(this.code, this.language)
-  }
-
-  private async copyCode(): Promise<void> {
-    if (!navigator.clipboard?.writeText) return
-    try {
-      await navigator.clipboard.writeText(this.code)
-      this.copied = true
-      if (this.copyTimer !== null) window.clearTimeout(this.copyTimer)
-      this.copyTimer = window.setTimeout(() => {
-        this.copied = false
-        this.copyTimer = null
-      }, FEEDBACK_RESET_MS)
-    } catch {
-      // Clipboard unavailable
+export default defineComponent({
+  name: 'AgentCodeBlock',
+  props: {
+    code: {
+      type: String,
+      required: true,
+    },
+    language: {
+      type: String,
+      default: '',
+    },
+    filename: {
+      type: String,
+      default: '',
+    },
+    closed: {
+      type: Boolean,
+      default: true,
+    },
+    copyText: {
+      type: String,
+      default: 'Copy',
+    },
+    copiedText: {
+      type: String,
+      default: 'Copied',
+    },
+  },
+  data() {
+    return {
+      wrapped: false,
+      expanded: false,
+      copied: false,
+      copyTimer: null as number | null,
     }
-  }
-
-  beforeDestroy(): void {
+  },
+  computed: {
+    languageClass(): string {
+      const normalized = normalizeLanguage(this.language)
+      return normalized ? `language-${normalized}` : ''
+    },
+    languageLabel(): string {
+      return formatLanguageLabel(this.language)
+    },
+    isTerminal(): boolean {
+      return isTerminalLanguage(this.language)
+    },
+    lineCount(): number {
+      return this.code ? this.code.split('\n').length : 0
+    },
+    collapsible(): boolean {
+      return this.closed && this.lineCount > COLLAPSE_THRESHOLD_LINES
+    },
+    isCollapsed(): boolean {
+      return this.collapsible && !this.expanded
+    },
+    collapseLabel(): string {
+      return this.expanded ? this.t('agent.codeBlock.collapse', 'Collapse') : this.t('agent.codeBlock.expand', 'Expand')
+    },
+    expandLabel(): string {
+      return this.t('agent.codeBlock.showAllLines', `Show all ${this.lineCount} lines`, { n: this.lineCount })
+    },
+    highlightedHtml(): string {
+      return highlightCode(this.code, this.language)
+    },
+  },
+  beforeUnmount(): void {
     if (this.copyTimer !== null) window.clearTimeout(this.copyTimer)
-  }
-}
+  },
+  methods: {
+    t(key: string, fallback: string, params?: Record<string, unknown>): string {
+      const translator = (this as any).$t
+      if (typeof translator !== 'function') return fallback
+      const result = String(translator.call(this, key, params))
+      return result === key ? fallback : result
+    },
+    async copyCode(): Promise<void> {
+      if (!navigator.clipboard?.writeText) return
+      try {
+        await navigator.clipboard.writeText(this.code)
+        this.copied = true
+        if (this.copyTimer !== null) window.clearTimeout(this.copyTimer)
+        this.copyTimer = window.setTimeout(() => {
+          this.copied = false
+          this.copyTimer = null
+        }, FEEDBACK_RESET_MS)
+      } catch {
+        // Clipboard unavailable
+      }
+    },
+  },
+})
 </script>

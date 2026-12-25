@@ -8,12 +8,14 @@
         :class="{ sel: permissionMode === option.mode }"
         @click="chooseMode(option.mode)"
       >
-        <i class="perm-ico" :class="option.icon" :style="option.color ? { color: option.color } : null"></i>
+        <el-icon class="perm-ico" :class="option.icon" :style="option.color ? { color: option.color } : undefined">
+          <component :is="option.icon" />
+        </el-icon>
         <div>
           <div class="t">{{ $t(`agent.permission.${option.mode}`) }}</div>
           <div class="d">{{ $t(`agent.permission.${option.mode}Description`) }}</div>
         </div>
-        <i class="check el-icon-check"></i>
+        <el-icon class="check el-icon-check"><el-icon-check /></el-icon>
       </button>
     </div>
 
@@ -23,7 +25,7 @@
         <span>{{ modelProvider.value }}</span>
       </div>
       <div v-if="modelOptions.length > 5" class="model-search">
-        <i class="el-icon-search" aria-hidden="true"></i>
+        <el-icon class="el-icon-search" aria-hidden="true"><el-icon-search /></el-icon>
         <input
           ref="modelSearchInput"
           v-model="modelSearch"
@@ -51,18 +53,22 @@
               :title="$t('agent.modelSelector.contextWindow', { size: formatContextSize(option.contextWindow) })"
               >{{ formatContextSize(option.contextWindow) }}</span
             >
-            <i
+            <el-icon
               v-if="option.vision !== false"
               class="el-icon-picture-outline model-cap-ico"
               :title="$t('agent.modelSelector.vision')"
-            ></i>
-            <i
+            >
+              <el-icon-picture-outline />
+            </el-icon>
+            <el-icon
               v-if="option.reasoning !== false"
               class="el-icon-cpu model-cap-ico"
               :title="$t('agent.modelSelector.reasoning')"
-            ></i>
+            >
+              <el-icon-cpu />
+            </el-icon>
           </span>
-          <i class="check el-icon-check"></i>
+          <el-icon class="check el-icon-check"><el-icon-check /></el-icon>
         </button>
         <div v-if="modelSearch && !filteredModelOptions.length" class="model-empty">
           {{ $t('agent.modelSelector.noMatch') }}
@@ -75,11 +81,11 @@
             :value="currentReasoning"
             :aria-label="$t('agent.reasoningTitle')"
             data-test="reasoning-select"
-            @change="chooseReasoning($event.target.value)"
+            @change="chooseReasoning(($event.target as HTMLSelectElement).value as AgentReasoning)"
           >
             <option v-for="level in reasoningLevels" :key="level" :value="level">{{ $t(levelLabel(level)) }}</option>
           </select>
-          <i class="el-icon-arrow-down"></i>
+          <el-icon class="el-icon-arrow-down"><el-icon-arrow-down /></el-icon>
         </span>
       </label>
       <button type="button" class="opt settings" @click="$emit('open-settings')">
@@ -98,7 +104,10 @@
         @mousemove="skillMenuIndex = index"
         @click="applySkill(skill.name)"
       >
-        <i class="skill-ico" :class="skillIcon(skill.name)"></i>
+        <el-icon v-if="skillIcon(skill.name).startsWith('el-icon-')" class="skill-ico" :class="skillIcon(skill.name)">
+          <component :is="skillIcon(skill.name)" />
+        </el-icon>
+        <i v-else class="skill-ico" :class="skillIcon(skill.name)"></i>
         <div>
           <div class="t">{{ skillLabel(skill.name) }}</div>
           <div class="d">{{ skillDescription(skill.name) }}</div>
@@ -153,7 +162,7 @@
 
     <div v-if="queuedMessages.length" class="composer-queue" data-test="composer-queue">
       <div class="queue-head">
-        <i class="el-icon-s-operation" aria-hidden="true"></i>
+        <el-icon class="el-icon-s-operation" aria-hidden="true"><el-icon-s-operation /></el-icon>
         <span>{{ $t(queuePaused ? 'agent.queue.paused' : 'agent.queue.title', { n: queuedMessages.length }) }}</span>
         <button
           v-if="queuePaused"
@@ -179,7 +188,7 @@
             :aria-label="$t('agent.queue.edit')"
             @click="editQueued(idx)"
           >
-            <i class="el-icon-edit"></i>
+            <el-icon class="el-icon-edit"><el-icon-edit /></el-icon>
           </button>
           <button
             type="button"
@@ -188,7 +197,7 @@
             :aria-label="$t('agent.queue.remove')"
             @click="$emit('remove-queued', idx)"
           >
-            <i class="el-icon-close"></i>
+            <el-icon class="el-icon-close"><el-icon-close /></el-icon>
           </button>
         </li>
       </ul>
@@ -203,7 +212,7 @@
         role="listitem"
         @click="pickFollowUp(item)"
       >
-        <i :class="item.icon" aria-hidden="true"></i>
+        <el-icon :class="item.icon" aria-hidden="true"><component :is="item.icon" /></el-icon>
         <span>{{ $t(item.labelKey) }}</span>
       </button>
       <button
@@ -213,17 +222,24 @@
         :aria-label="$t('agent.close')"
         @click="$emit('dismiss-follow-ups')"
       >
-        <i class="el-icon-close"></i>
+        <el-icon class="el-icon-close"><el-icon-close /></el-icon>
       </button>
     </div>
 
     <div class="composer">
       <div v-if="selectedSkill || selectedConnections.length || attachments.length" class="composer-tray">
         <div v-if="selectedSkill" class="skill-chip" data-test="skill-chip">
-          <i class="chip-ico" :class="skillIcon(selectedSkill.skill)"></i>
+          <el-icon
+            v-if="skillIcon(selectedSkill.skill as AgentSkillName).startsWith('el-icon-')"
+            class="chip-ico"
+            :class="skillIcon(selectedSkill.skill as AgentSkillName)"
+          >
+            <component :is="skillIcon(selectedSkill.skill as AgentSkillName)" />
+          </el-icon>
+          <i v-else class="chip-ico" :class="skillIcon(selectedSkill.skill as AgentSkillName)"></i>
           <span class="chip-name" :title="skillChipLabel">{{ skillChipLabel }}</span>
           <button class="chip-remove" type="button" :aria-label="$t('agent.skills.remove')" @click="clearSkill">
-            <i class="el-icon-close"></i>
+            <el-icon class="el-icon-close"><el-icon-close /></el-icon>
           </button>
         </div>
         <div
@@ -240,7 +256,7 @@
             :aria-label="$t('agent.mentions.remove')"
             @click="removeConnection(connection.id)"
           >
-            <i class="el-icon-close"></i>
+            <el-icon class="el-icon-close"><el-icon-close /></el-icon>
           </button>
         </div>
         <div v-if="attachments.length" class="attachments">
@@ -252,7 +268,7 @@
               :alt="attachment.name"
             />
             <span v-else class="attachment-ico">
-              <i class="el-icon-document"></i>
+              <el-icon class="el-icon-document"><el-icon-document /></el-icon>
             </span>
             <span class="attachment-text">
               <span class="attachment-name" :title="attachment.name">{{ attachment.name }}</span>
@@ -264,7 +280,7 @@
               :aria-label="$t('agent.attachments.remove')"
               @click="removeAttachment(attachment.id)"
             >
-              <i class="el-icon-close"></i>
+              <el-icon class="el-icon-close"><el-icon-close /></el-icon>
             </button>
           </div>
         </div>
@@ -290,7 +306,7 @@
           :aria-label="$t('agent.attachments.add')"
           @click="openFilePicker"
         >
-          <i class="el-icon-paperclip"></i>
+          <el-icon class="el-icon-paperclip"><el-icon-paperclip /></el-icon>
         </button>
         <button
           class="pill mode"
@@ -298,9 +314,11 @@
           :title="modeLabel"
           @click.stop="toggleModeMenu"
         >
-          <i class="mode-ico" :class="activePermission.icon"></i>
+          <el-icon class="mode-ico" :class="activePermission.icon">
+            <component :is="activePermission.icon" />
+          </el-icon>
           <span class="mode-label">{{ modeLabel }}</span>
-          <i class="caret el-icon-arrow-down"></i>
+          <el-icon class="caret el-icon-arrow-down"><el-icon-arrow-down /></el-icon>
         </button>
         <button
           v-if="connectionName"
@@ -325,7 +343,7 @@
           <ai-provider-icon :provider="modelProvider ? modelProvider.value : ''" :model="model" />
           <span class="model-label">{{ modelLabel }}</span>
           <span v-if="showModelLevel" class="model-level">· {{ $t(levelLabel(currentReasoning)) }}</span>
-          <i class="caret el-icon-arrow-down"></i>
+          <el-icon class="caret el-icon-arrow-down"><el-icon-arrow-down /></el-icon>
         </button>
         <button
           v-if="isResponseStreaming && hasDraft"
@@ -336,7 +354,7 @@
           data-test="queue-send"
           @click="enqueue"
         >
-          <i class="el-icon-plus"></i>
+          <el-icon class="el-icon-plus"><el-icon-plus /></el-icon>
         </button>
         <button
           v-if="isResponseStreaming"
@@ -357,7 +375,7 @@
           :title="$t('agent.send')"
           @click="send"
         >
-          <i class="el-icon-position"></i>
+          <el-icon class="el-icon-position"><el-icon-position /></el-icon>
         </button>
       </div>
     </div>
@@ -367,7 +385,7 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop, Watch, Emit } from 'vue-property-decorator'
+import { defineComponent, type PropType } from 'vue'
 import type { PermissionMode } from '@/utils/ai/agent/approval'
 import {
   findModelEntry,
@@ -428,647 +446,656 @@ const LIMIT_KEYS: Record<AttachmentLimitError, string> = {
   'too-large': 'agent.attachments.tooLarge',
 }
 
-@Component({ components: { AiProviderIcon, AgentContextMeter } })
-export default class AgentComposer extends Vue {
-  @Prop({ default: '' }) readonly value!: string
-  @Prop({ default: false }) readonly disabled!: boolean
-  @Prop({ default: false }) readonly isResponseStreaming!: boolean
-  @Prop({ default: 'ask' }) readonly permissionMode!: PermissionMode
-  @Prop({ default: '' }) readonly connectionName!: string
-  @Prop({ default: false }) readonly connected!: boolean
-  @Prop({ default: '' }) readonly model!: string
-  @Prop({ default: DEFAULT_AGENT_REASONING }) readonly agentReasoning!: AgentReasoning
-  /** Connections offered by the `@` menu */
-  @Prop({ default: () => [] }) readonly connections!: ConnectionMention[]
-  /** Id of the connection the user is looking at; its mention is listed first */
-  @Prop({ default: '' }) readonly currentConnectionId!: string
-  /** Tokens in the context of the conversation on screen; 0 hides the meter */
-  @Prop({ default: 0 }) readonly contextTokens!: number
-  /** Context window of the model in use, in tokens */
-  @Prop({ default: 0 }) readonly contextWindow!: number
-  /** The token count is an estimate, not what a provider reported */
-  @Prop({ default: true }) readonly contextEstimated!: boolean
-  /** Detailed usage snapshot reported by the provider on the last finished step */
-  @Prop({ default: null, type: Object }) readonly contextUsage!: AgentContextUsage | null
-  /** Whether the conversation has enough turns to compact on demand */
-  @Prop({ default: false }) readonly canCompact!: boolean
-  /** A compaction summary is currently being generated */
-  @Prop({ default: false }) readonly compacting!: boolean
-  /** Contextual follow-up suggestion pills shown above the composer when idle */
-  @Prop({ default: () => [] }) readonly followUps!: FollowUpSuggestion[]
-  /** Messages queued while the agent is replying */
-  @Prop({ default: () => [] }) readonly queuedMessages!: OutgoingMessage[]
-  @Prop({ default: false }) readonly queuePaused!: boolean
-
-  private message = ''
-  private composing = false
-  private showModeMenu = false
-  private permissionModes: Array<{ mode: PermissionMode; icon: string; color?: string }> = [
-    { mode: 'ask', icon: 'el-icon-lock' },
-    { mode: 'auto', icon: 'el-icon-lightning', color: 'var(--agent-amber)' },
-  ]
-  private showModelMenu = false
-  private modelSearch = ''
-  private attachments: ComposerAttachment[] = []
-  private nextAttachmentId = 0
-  private selectedSkill: { skill: string } | null = null
-  private skillMenuOpen = false
-  private skillMenuIndex = 0
-  private skillMenuQuery = ''
-  private mentionMenuOpen = false
-  private mentionMenuIndex = 0
-  private mentionQuery: MentionQuery | null = null
-  private mentionDismissed = false
-  private selectedConnections: Array<{ id: string; name: string }> = []
-
-  get modelLabel(): string {
-    return getModelLabel(this.model)
-  }
-
-  get hasDraft(): boolean {
-    return Boolean(
-      this.message.trim() || this.attachments.length > 0 || this.selectedSkill || this.selectedConnections.length,
-    )
-  }
-
-  get showFollowUps(): boolean {
-    return (
-      this.followUps.length > 0 &&
-      !this.isResponseStreaming &&
-      !this.disabled &&
-      !this.hasDraft &&
-      !this.queuedMessages.length
-    )
-  }
-
-  /** The levels the current model offers */
-  get reasoningLevels(): AgentReasoning[] {
-    return reasoningLevelsFor(getReasoningEfforts(this.model))
-  }
-
-  /** The stored level as it applies to the current model, which may only offer some levels */
-  get currentReasoning(): AgentReasoning {
-    return effectiveReasoning(this.agentReasoning, getReasoningEfforts(this.model))
-  }
-
-  /** The strength section is only offered for models that can be asked for one */
-  get showReasoning(): boolean {
-    return supportsReasoning(this.model)
-  }
-
-  /** The level is shown next to the model name, except for "let the provider decide" */
-  get showModelLevel(): boolean {
-    return supportsReasoning(this.model) && this.currentReasoning !== DEFAULT_AGENT_REASONING
-  }
-
-  private levelLabel(level: AgentReasoning): string {
-    return reasoningLabelKey(level, getReasoningEfforts(this.model))
-  }
-
-  private chooseReasoning(level: AgentReasoning) {
-    this.$emit('update:agentReasoning', level)
-  }
-
-  get filteredSkills(): AgentSkill[] {
-    const labels: Record<string, string> = {}
-    for (const skill of AGENT_SKILLS) labels[skill.name] = this.skillLabel(skill.name)
-    return filterSkills(this.skillMenuQuery, labels)
-  }
-
-  get skillChipLabel(): string {
-    if (!this.selectedSkill) return ''
-    return renderSkillChip(this.selectedSkill.skill, (key) => this.$t(key) as string)
-  }
-
+export default defineComponent({
+  name: 'AgentComposer',
+  components: { AiProviderIcon, AgentContextMeter },
+  props: {
+    value: {
+      type: String,
+      default: '',
+    },
+    disabled: {
+      type: Boolean,
+      default: false,
+    },
+    isResponseStreaming: {
+      type: Boolean,
+      default: false,
+    },
+    permissionMode: {
+      type: String as PropType<PermissionMode>,
+      default: 'ask',
+    },
+    connectionName: {
+      type: String,
+      default: '',
+    },
+    connected: {
+      type: Boolean,
+      default: false,
+    },
+    model: {
+      type: String,
+      default: '',
+    },
+    agentReasoning: {
+      type: String as PropType<AgentReasoning>,
+      default: DEFAULT_AGENT_REASONING,
+    },
+    /** Connections offered by the `@` menu */
+    connections: {
+      type: Array as PropType<ConnectionMention[]>,
+      default: () => [],
+    },
+    /** Id of the connection the user is looking at; its mention is listed first */
+    currentConnectionId: {
+      type: String,
+      default: '',
+    },
+    /** Tokens in the context of the conversation on screen; 0 hides the meter */
+    contextTokens: {
+      type: Number,
+      default: 0,
+    },
+    /** Context window of the model in use, in tokens */
+    contextWindow: {
+      type: Number,
+      default: 0,
+    },
+    /** The token count is an estimate, not what a provider reported */
+    contextEstimated: {
+      type: Boolean,
+      default: true,
+    },
+    /** Detailed usage snapshot reported by the provider on the last finished step */
+    contextUsage: {
+      type: Object as PropType<AgentContextUsage | null>,
+      default: null,
+    },
+    /** Whether the conversation has enough turns to compact on demand */
+    canCompact: {
+      type: Boolean,
+      default: false,
+    },
+    /** A compaction summary is currently being generated */
+    compacting: {
+      type: Boolean,
+      default: false,
+    },
+    /** Contextual follow-up suggestion pills shown above the composer when idle */
+    followUps: {
+      type: Array as PropType<FollowUpSuggestion[]>,
+      default: () => [],
+    },
+    /** Messages queued while the agent is replying */
+    queuedMessages: {
+      type: Array as PropType<OutgoingMessage[]>,
+      default: () => [],
+    },
+    queuePaused: {
+      type: Boolean,
+      default: false,
+    },
+  },
+  emits: [
+    'input',
+    'send',
+    'enqueue',
+    'remove-queued',
+    'resume-queue',
+    'clear-queue',
+    'dismiss-follow-ups',
+    'compact-now',
+    'abort-response',
+    'mention-open',
+    'open-settings',
+    'update:agentReasoning',
+    'update:model',
+    'update:permissionMode',
+  ],
+  data() {
+    return {
+      message: '',
+      composing: false,
+      showModeMenu: false,
+      permissionModes: [
+        { mode: 'ask', icon: 'el-icon-lock' },
+        { mode: 'auto', icon: 'el-icon-lightning', color: 'var(--agent-amber)' },
+      ] as Array<{ mode: PermissionMode; icon: string; color?: string }>,
+      showModelMenu: false,
+      modelSearch: '',
+      attachments: [] as ComposerAttachment[],
+      nextAttachmentId: 0,
+      selectedSkill: null as { skill: string } | null,
+      skillMenuOpen: false,
+      skillMenuIndex: 0,
+      skillMenuQuery: '',
+      mentionMenuOpen: false,
+      mentionMenuIndex: 0,
+      mentionQuery: null as MentionQuery | null,
+      mentionDismissed: false,
+      selectedConnections: [] as Array<{ id: string; name: string }>,
+    }
+  },
+  computed: {
+    modelLabel(): string {
+      return getModelLabel(this.model)
+    },
+    hasDraft(): boolean {
+      return Boolean(
+        this.message.trim() || this.attachments.length > 0 || this.selectedSkill || this.selectedConnections.length,
+      )
+    },
+    showFollowUps(): boolean {
+      return (
+        this.followUps.length > 0 &&
+        !this.isResponseStreaming &&
+        !this.disabled &&
+        !this.hasDraft &&
+        !this.queuedMessages.length
+      )
+    },
+    /** The levels the current model offers */
+    reasoningLevels(): AgentReasoning[] {
+      return reasoningLevelsFor(getReasoningEfforts(this.model))
+    },
+    /** The stored level as it applies to the current model, which may only offer some levels */
+    currentReasoning(): AgentReasoning {
+      return effectiveReasoning(this.agentReasoning, getReasoningEfforts(this.model))
+    },
+    /** The strength section is only offered for models that can be asked for one */
+    showReasoning(): boolean {
+      return supportsReasoning(this.model)
+    },
+    /** The level is shown next to the model name, except for "let the provider decide" */
+    showModelLevel(): boolean {
+      return supportsReasoning(this.model) && this.currentReasoning !== DEFAULT_AGENT_REASONING
+    },
+    filteredSkills(): AgentSkill[] {
+      const labels: Record<string, string> = {}
+      for (const skill of AGENT_SKILLS) labels[skill.name] = this.skillLabel(skill.name)
+      return filterSkills(this.skillMenuQuery, labels)
+    },
+    skillChipLabel(): string {
+      if (!this.selectedSkill) return ''
+      return renderSkillChip(this.selectedSkill.skill, (key) => this.$t(key) as string)
+    },
+    filteredConnections(): ConnectionMention[] {
+      return filterConnections(this.mentionQuery?.query ?? '', this.connections, this.currentConnectionId)
+    },
+    /** All models share one API host and key, so the menu only offers the current provider's models */
+    modelProvider() {
+      return findModelEntry(this.model)?.provider
+    },
+    modelOptions(): Array<{
+      value: string
+      label: string
+      vision?: boolean
+      reasoning?: boolean
+      contextWindow?: number
+    }> {
+      return this.modelProvider?.children ?? []
+    },
+    filteredModelOptions() {
+      const query = this.modelSearch.trim().toLowerCase()
+      if (!query) return this.modelOptions
+      return this.modelOptions.filter(
+        (option) => option.label.toLowerCase().includes(query) || option.value.toLowerCase().includes(query),
+      )
+    },
+    activePermission(): { mode: PermissionMode; icon: string; color?: string } {
+      return this.permissionModes.find((option) => option.mode === this.permissionMode) ?? this.permissionModes[0]
+    },
+    modeLabel(): string {
+      return this.$t(`agent.permission.${this.permissionMode}`) as string
+    },
+  },
+  watch: {
+    value(value: string) {
+      this.message = value
+    },
+    message() {
+      this.updateSkillMenu()
+      // `message` is only updated after the model wrote it, so this is the reliable trigger while typing
+      this.mentionDismissed = false
+      this.syncMentionMenu()
+    },
+  },
   created() {
     this.message = this.value
-  }
-
-  @Watch('value')
-  onValueChange(value: string) {
-    this.message = value
-  }
-
-  @Watch('message')
-  onMessageChanged() {
-    this.updateSkillMenu()
-    // `message` is only updated after the model wrote it, so this is the reliable trigger while typing
-    this.mentionDismissed = false
-    this.syncMentionMenu()
-  }
-
-  private skillIcon(skill: AgentSkillName): string {
-    return SKILL_ICONS[skill]
-  }
-
-  private skillLabel(skill: string): string {
-    return this.$t(`agent.skills.${skill}.name`) as string
-  }
-
-  private skillDescription(skill: string): string {
-    return this.$t(`agent.skills.${skill}.description`) as string
-  }
-
-  /** Opens the Skill menu while the input starts with `/`, and filters it with what follows */
-  private updateSkillMenu() {
-    if (this.message.startsWith('/')) {
-      this.skillMenuQuery = this.message.slice(1)
-      this.skillMenuOpen = true
-      this.skillMenuIndex = 0
-    } else {
-      this.skillMenuOpen = false
-    }
-  }
-
-  private closeSkillMenu() {
-    this.skillMenuOpen = false
-  }
-
-  private applySkill(skill: string) {
-    this.selectedSkill = { skill }
-    // Remove the "/query" that opened the menu
-    this.message = this.message.replace(/^\/\S*/, '').replace(/^\s+/, '')
-    this.handleInput(this.message)
-    this.closeSkillMenu()
-    this.$nextTick(() => this.focus())
-  }
-
-  private clearSkill() {
-    this.selectedSkill = null
-  }
-
-  private moveSkillSelection(delta: number) {
-    const length = this.filteredSkills.length
-    if (!length) return
-    this.skillMenuIndex = (this.skillMenuIndex + delta + length) % length
-  }
-
-  private confirmSkillSelection() {
-    const skill = this.filteredSkills[this.skillMenuIndex]
-    if (skill) this.applySkill(skill.name)
-  }
-
-  // ---------- @ connection mentions ----------
-
-  get filteredConnections(): ConnectionMention[] {
-    return filterConnections(this.mentionQuery?.query ?? '', this.connections, this.currentConnectionId)
-  }
-
-  private connectionEndpointOf(connection: ConnectionMention): string {
-    return connectionEndpoint(connection)
-  }
-
-  /** Whether the mentioned connection currently has a live client, for the chip dot */
-  private connectionState(id: string): boolean {
-    return this.connections.some((connection) => connection.id === id && connection.connected)
-  }
-
-  /** Splits a row's text so the part matching the typed query can be highlighted */
-  private highlightPieces(text: string): Array<{ text: string; hit: boolean }> {
-    return highlightMention(text, this.mentionQuery?.query ?? '')
-  }
-
-  /** Opens, filters or closes the mention menu from where the caret is */
-  private syncMentionMenu() {
-    // The `/` Skill menu owns the whole input, so the two menus are never open together
-    if (this.skillMenuOpen || this.composing || this.mentionDismissed) {
-      this.closeMentionMenu()
-      return
-    }
-    const textarea = this.$refs.textarea as HTMLTextAreaElement | undefined
-    const caret = textarea ? textarea.selectionStart : this.message.length
-    const found = findMentionQuery(this.message, caret)
-    if (!found) {
-      this.closeMentionMenu()
-      return
-    }
-    const queryChanged =
-      !this.mentionQuery || this.mentionQuery.query !== found.query || this.mentionQuery.start !== found.start
-    const wasOpen = this.mentionMenuOpen
-    this.mentionQuery = found
-    this.mentionMenuOpen = true
-    // The parent refreshes the connection list once per opening, not on every keystroke
-    if (!wasOpen) this.$emit('mention-open')
-    if (queryChanged) this.mentionMenuIndex = 0
-    if (this.mentionMenuIndex >= this.filteredConnections.length) this.mentionMenuIndex = 0
-  }
-
-  private closeMentionMenu() {
-    this.mentionMenuOpen = false
-    this.mentionQuery = null
-  }
-
-  private moveMentionSelection(delta: number) {
-    const length = this.filteredConnections.length
-    if (!length) return
-    this.mentionMenuIndex = (this.mentionMenuIndex + delta + length) % length
-    this.$nextTick(() => {
-      const menu = this.$refs.mentionMenu as HTMLElement | undefined
-      const selected = menu?.querySelector('.opt.sel') as HTMLElement | null
-      selected?.scrollIntoView({ block: 'nearest' })
-    })
-  }
-
-  private confirmMentionSelection() {
-    const connection = this.filteredConnections[this.mentionMenuIndex]
-    // With nothing to pick, Enter only closes the menu: it must not send the message
-    if (connection) this.applyConnection(connection)
-    else this.closeMentionMenu()
-  }
-
-  /** Replaces the typed `@word` with a chip; only the id and the name leave the composer */
-  private applyConnection(connection: ConnectionMention) {
-    const mention = this.mentionQuery
-    if (mention) {
-      this.message = `${this.message.slice(0, mention.start)}${this.message.slice(mention.end)}`
-    }
-    this.selectConnection({ id: connection.id, name: connection.name })
-    this.closeMentionMenu()
-    this.handleInput(this.message)
-    this.focus(mention ? mention.start : undefined)
-  }
-
-  /** Adds a connection once, so mentioning the same connection twice keeps one chip */
-  private selectConnection(connection: { id: string; name: string }) {
-    if (!connection.id) return
-    if (this.selectedConnections.some((selected) => selected.id === connection.id)) return
-    this.selectedConnections.push({ ...connection })
-  }
-
-  private removeConnection(id: string) {
-    this.selectedConnections = this.selectedConnections.filter((connection) => connection.id !== id)
-  }
-
-  /** The "@ current connection" button mentions the connection the user is looking at */
-  private mentionCurrentConnection() {
-    if (!this.currentConnectionId || !this.connectionName) return
-    this.selectConnection({ id: this.currentConnectionId, name: this.connectionName })
-    this.closeMenus()
-  }
-
-  /** The `@word` is only complete once the IME composition ended */
-  private onCompositionEnd() {
-    this.composing = false
-    this.$nextTick(() => this.syncMentionMenu())
-  }
-
-  /** A click moves the caret, and the document click closes menus first: re-sync after it */
-  private onCaretMoved() {
-    this.$nextTick(() => this.syncMentionMenu())
-  }
-
-  /**
-   * The keyup that follows an Escape must not reopen the menu the user just dismissed; any other
-   * caret move (arrows, Home/End) re-syncs it.
-   */
-  private onKeyup() {
-    if (this.mentionDismissed) {
-      this.mentionDismissed = false
-      return
-    }
-    this.syncMentionMenu()
-  }
-
-  private onKeydown(event: KeyboardEvent) {
-    const skillMenuActive = this.skillMenuOpen && this.filteredSkills.length > 0
-    if (skillMenuActive || this.mentionMenuOpen) {
-      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-        event.preventDefault()
-        const delta = event.key === 'ArrowDown' ? 1 : -1
-        if (skillMenuActive) this.moveSkillSelection(delta)
-        else this.moveMentionSelection(delta)
-        return
-      }
-      if (event.key === 'Tab' || (event.key === 'Enter' && !event.shiftKey && !this.composing && !event.isComposing)) {
-        event.preventDefault()
-        // An empty mention menu still owns Enter, so it closes instead of sending
-        if (skillMenuActive) this.confirmSkillSelection()
-        else this.confirmMentionSelection()
-        return
-      }
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        event.stopPropagation()
-        if (skillMenuActive) this.closeSkillMenu()
-        else {
-          this.mentionDismissed = true
-          this.closeMentionMenu()
-        }
-        return
-      }
-    }
-    if (event.key === 'Enter') this.handleEnterKey(event)
-  }
-
-  @Emit('input')
-  handleInput(value: string) {
-    return value
-  }
-
-  private onInput() {
-    this.resize()
-    this.handleInput(this.message)
-  }
-
-  private resize() {
-    const el = this.$refs.textarea as HTMLTextAreaElement
-    if (!el) return
-    el.style.height = 'auto'
-    el.style.height = `${Math.min(el.scrollHeight, 186)}px`
-  }
-
-  /** Keep the original text and files, without carrying transient preview URLs between chats. */
-  public snapshotDraft(): OutgoingMessage | null {
-    if (!this.message && !this.hasDraft) return null
-    return {
-      content: this.message,
-      attachments: this.attachments.map(({ kind, name, size, mediaType, file }) => ({
-        kind,
-        name,
-        size,
-        mediaType,
-        file,
-      })),
-      skill: this.selectedSkill ? { ...this.selectedSkill } : undefined,
-      connections: this.selectedConnections.map((connection) => ({ ...connection })),
-    }
-  }
-
-  public restoreDraft(draft: OutgoingMessage | null): void {
-    this.clearAttachments()
-    for (const attachment of draft?.attachments ?? []) this.appendAttachment(attachment)
-    this.selectedSkill = draft?.skill ? { ...draft.skill } : null
-    this.selectedConnections = (draft?.connections ?? []).map((connection) => ({ ...connection }))
-    this.message = draft?.content ?? ''
-    this.composing = false
-    this.handleInput(this.message)
-    this.$nextTick(() => {
-      this.closeMenus()
-      this.resize()
-    })
-  }
-
-  private buildOutgoingMessage(): OutgoingMessage | null {
-    if (!this.hasDraft) return null
-    if (this.attachments.some((attachment) => attachment.kind === 'image') && !supportsImages(this.model)) {
-      this.warn('agent.attachments.noVision')
-      return null
-    }
-    const outgoing = this.snapshotDraft()
-    if (!outgoing) return null
-    outgoing.content = outgoing.content.replace(/\s+/g, ' ').trim()
-    if (containsPem(outgoing.content)) {
-      this.warn('agent.attachments.needsFile')
-      return null
-    }
-    this.restoreDraft(null)
-    return outgoing
-  }
-
-  @Emit('send')
-  send(): OutgoingMessage | '' {
-    if (this.disabled) return ''
-    return this.buildOutgoingMessage() ?? ''
-  }
-
-  private enqueue() {
-    const outgoing = this.buildOutgoingMessage()
-    if (outgoing) this.$emit('enqueue', outgoing)
-  }
-
-  private queueItemPreview(item: OutgoingMessage): string {
-    const parts: string[] = []
-    if (item.skill) parts.push(`/${item.skill.skill}`)
-    if (item.connections?.length) parts.push(item.connections.map((c) => `@${c.name}`).join(' '))
-    if (item.content) parts.push(item.content)
-    if (!parts.length && item.attachments.length) parts.push(item.attachments.map((a) => a.name).join(', '))
-    return parts.join(' ')
-  }
-
-  private editQueued(index: number) {
-    const item = this.queuedMessages[index]
-    if (!item) return
-    if (this.message || this.hasDraft) {
-      this.warn('agent.queue.draftInUse')
-      return
-    }
-    this.restoreDraft(item)
-    this.$emit('remove-queued', index)
-    this.focus()
-  }
-
-  private appendAttachment({ kind, name, size, mediaType, file }: PendingAttachment) {
-    if (kind !== 'image' && kind !== 'text') return
-    const draft: ComposerAttachment = { kind, name, size, mediaType, file, id: `a${this.nextAttachmentId++}` }
-    if (kind === 'image' && file) draft.previewUrl = URL.createObjectURL(file)
-    this.attachments.push(draft)
-  }
-
-  private pickFollowUp(item: FollowUpSuggestion) {
-    const prompt = String(this.$t(item.promptKey))
-    this.$emit('send', { content: prompt, attachments: [] } as OutgoingMessage)
-  }
-
-  /** Adds files from the file picker, a paste or a drop */
-  public async addFiles(files: File[]) {
-    const draftAttachments = this.attachments
-    for (const file of files) {
-      await this.addFile(file)
-      if (this.attachments !== draftAttachments) break
-    }
-  }
-
-  private async addFile(file: File) {
-    const draftAttachments = this.attachments
-    let kind: AgentAttachmentKind | null
-    try {
-      // A PEM block may follow a preamble anywhere in an otherwise valid text attachment.
-      const head = Buffer.from(await file.slice(0, MAX_TEXT_BYTES).arrayBuffer())
-      kind = classifyAttachment(file.name, head)
-    } catch {
-      kind = null
-    }
-    // Reading the file can finish after the user has switched conversations.
-    if (this.attachments !== draftAttachments) return
-    if (!kind) {
-      this.warn('agent.attachments.unsupported')
-      return
-    }
-    if (kind === 'bundle') {
-      this.warn('agent.attachments.bundle')
-      return
-    }
-    if (kind === 'certificate' || kind === 'private-key') {
-      this.warn('agent.attachments.needsFile')
-      return
-    }
-    if (kind === 'image' && !supportsImages(this.model)) {
-      this.warn('agent.attachments.noVision')
-      return
-    }
-    const images = this.attachments.filter((attachment) => attachment.kind === 'image').length
-    const limit = attachmentLimitError(kind, file.size, { images, total: this.attachments.length })
-    if (limit) {
-      this.warn(LIMIT_KEYS[limit])
-      return
-    }
-    const attachment: PendingAttachment = {
-      kind,
-      name: file.name,
-      size: file.size,
-      file,
-    }
-    if (kind === 'image') attachment.mediaType = imageMediaType(file.name)
-    this.appendAttachment(attachment)
-  }
-
-  private removeAttachment(id: string) {
-    const index = this.attachments.findIndex((attachment) => attachment.id === id)
-    if (index === -1) return
-    const [removed] = this.attachments.splice(index, 1)
-    if (removed.previewUrl) URL.revokeObjectURL(removed.previewUrl)
-  }
-
-  private clearAttachments() {
-    for (const attachment of this.attachments) {
-      if (attachment.previewUrl) URL.revokeObjectURL(attachment.previewUrl)
-    }
-    this.attachments = []
-  }
-
-  private openFilePicker() {
-    ;(this.$refs.fileInput as HTMLInputElement | undefined)?.click()
-  }
-
-  private onFileInput(event: Event) {
-    const input = event.target as HTMLInputElement
-    const files = Array.from(input.files ?? [])
-    input.value = ''
-    this.addFiles(files)
-  }
-
-  private onPaste(event: ClipboardEvent) {
-    const files = Array.from(event.clipboardData?.files ?? [])
-    if (!files.length) return
-    event.preventDefault()
-    this.addFiles(files)
-  }
-
-  private attachmentMeta({ kind, size }: ComposerAttachment): string {
-    const label = kind === 'image' ? 'agent.attachments.kindImage' : 'agent.attachments.kindText'
-    return `${this.$t(label)} · ${formatBytes(size)}`
-  }
-
-  private warn(key: string) {
-    this.$message.warning(this.$t(key) as string)
-  }
-
-  private handleEnterKey(event: KeyboardEvent) {
-    if (this.composing || event.isComposing) return
-    if (event.shiftKey) return
-    event.preventDefault()
-    if (this.isResponseStreaming) {
-      this.enqueue()
-    } else if (!this.disabled) {
-      this.send()
-    }
-  }
-
-  private toggleModeMenu() {
-    const open = !this.showModeMenu
-    this.closeMenus()
-    this.showModeMenu = open
-  }
-
-  private toggleModelMenu() {
-    const open = !this.showModelMenu
-    this.closeMenus()
-    this.showModelMenu = open
-    if (open) {
-      this.modelSearch = ''
-      this.$nextTick(() => (this.$refs.modelSearchInput as HTMLInputElement | undefined)?.focus())
-    }
-  }
-
-  /** All models share one API host and key, so the menu only offers the current provider's models */
-  get modelProvider() {
-    return findModelEntry(this.model)?.provider
-  }
-
-  get modelOptions(): Array<{
-    value: string
-    label: string
-    vision?: boolean
-    reasoning?: boolean
-    contextWindow?: number
-  }> {
-    return this.modelProvider?.children ?? []
-  }
-
-  get filteredModelOptions() {
-    const query = this.modelSearch.trim().toLowerCase()
-    if (!query) return this.modelOptions
-    return this.modelOptions.filter(
-      (option) => option.label.toLowerCase().includes(query) || option.value.toLowerCase().includes(query),
-    )
-  }
-
-  private formatContextSize(tokens: number): string {
-    return formatTokens(tokens).toUpperCase()
-  }
-
-  private chooseModel(model: string) {
-    this.showModelMenu = false
-    this.modelSearch = ''
-    this.$emit('update:model', model)
-  }
-
-  private closeMenus() {
-    this.showModeMenu = false
-    this.showModelMenu = false
-    this.modelSearch = ''
-    this.skillMenuOpen = false
-    this.closeMentionMenu()
-  }
-
-  /** Closes an open menu without letting Esc reach the panel that closes the window */
-  private onEsc(event: KeyboardEvent) {
-    if (!this.showModeMenu && !this.showModelMenu && !this.skillMenuOpen && !this.mentionMenuOpen) return
-    this.closeMenus()
-    event.stopPropagation()
-  }
-
-  get activePermission(): { mode: PermissionMode; icon: string; color?: string } {
-    return this.permissionModes.find((option) => option.mode === this.permissionMode) ?? this.permissionModes[0]
-  }
-
-  get modeLabel(): string {
-    return this.$t(`agent.permission.${this.permissionMode}`) as string
-  }
-
-  private chooseMode(mode: PermissionMode) {
-    this.showModeMenu = false
-    this.$emit('update:permissionMode', mode)
-  }
-
-  public focus(caret?: number) {
-    const textarea = this.$refs.textarea as HTMLTextAreaElement
-    if (textarea) {
-      this.$nextTick(() => {
-        textarea.focus()
-        const position = caret === undefined ? textarea.value.length : caret
-        textarea.selectionStart = textarea.selectionEnd = position
-      })
-    }
-  }
-
+  },
   mounted() {
     document.addEventListener('click', this.closeMenus)
-  }
-
-  beforeDestroy() {
+  },
+  beforeUnmount() {
     document.removeEventListener('click', this.closeMenus)
     this.clearAttachments()
-  }
-}
+  },
+  methods: {
+    levelLabel(level: AgentReasoning): string {
+      return reasoningLabelKey(level, getReasoningEfforts(this.model))
+    },
+    chooseReasoning(level: AgentReasoning) {
+      this.$emit('update:agentReasoning', level)
+    },
+    skillIcon(skill: AgentSkillName): string {
+      return SKILL_ICONS[skill]
+    },
+    skillLabel(skill: string): string {
+      return this.$t(`agent.skills.${skill}.name`) as string
+    },
+    skillDescription(skill: string): string {
+      return this.$t(`agent.skills.${skill}.description`) as string
+    },
+    /** Opens the Skill menu while the input starts with `/`, and filters it with what follows */
+    updateSkillMenu() {
+      if (this.message.startsWith('/')) {
+        this.skillMenuQuery = this.message.slice(1)
+        this.skillMenuOpen = true
+        this.skillMenuIndex = 0
+      } else {
+        this.skillMenuOpen = false
+      }
+    },
+    closeSkillMenu() {
+      this.skillMenuOpen = false
+    },
+    applySkill(skill: string) {
+      this.selectedSkill = { skill }
+      // Remove the "/query" that opened the menu
+      this.message = this.message.replace(/^\/\S*/, '').replace(/^\s+/, '')
+      this.handleInput(this.message)
+      this.closeSkillMenu()
+      this.$nextTick(() => this.focus())
+    },
+    clearSkill() {
+      this.selectedSkill = null
+    },
+    moveSkillSelection(delta: number) {
+      const length = this.filteredSkills.length
+      if (!length) return
+      this.skillMenuIndex = (this.skillMenuIndex + delta + length) % length
+    },
+    confirmSkillSelection() {
+      const skill = this.filteredSkills[this.skillMenuIndex]
+      if (skill) this.applySkill(skill.name)
+    },
+    // ---------- @ connection mentions ----------
+    connectionEndpointOf(connection: ConnectionMention): string {
+      return connectionEndpoint(connection)
+    },
+    /** Whether the mentioned connection currently has a live client, for the chip dot */
+    connectionState(id: string): boolean {
+      return this.connections.some((connection) => connection.id === id && connection.connected)
+    },
+    /** Splits a row's text so the part matching the typed query can be highlighted */
+    highlightPieces(text: string): Array<{ text: string; hit: boolean }> {
+      return highlightMention(text, this.mentionQuery?.query ?? '')
+    },
+    /** Opens, filters or closes the mention menu from where the caret is */
+    syncMentionMenu() {
+      // The `/` Skill menu owns the whole input, so the two menus are never open together
+      if (this.skillMenuOpen || this.composing || this.mentionDismissed) {
+        this.closeMentionMenu()
+        return
+      }
+      const textarea = this.$refs.textarea as HTMLTextAreaElement | undefined
+      const caret = textarea ? textarea.selectionStart : this.message.length
+      const found = findMentionQuery(this.message, caret)
+      if (!found) {
+        this.closeMentionMenu()
+        return
+      }
+      const queryChanged =
+        !this.mentionQuery || this.mentionQuery.query !== found.query || this.mentionQuery.start !== found.start
+      const wasOpen = this.mentionMenuOpen
+      this.mentionQuery = found
+      this.mentionMenuOpen = true
+      // The parent refreshes the connection list once per opening, not on every keystroke
+      if (!wasOpen) this.$emit('mention-open')
+      if (queryChanged) this.mentionMenuIndex = 0
+      if (this.mentionMenuIndex >= this.filteredConnections.length) this.mentionMenuIndex = 0
+    },
+    closeMentionMenu() {
+      this.mentionMenuOpen = false
+      this.mentionQuery = null
+    },
+    moveMentionSelection(delta: number) {
+      const length = this.filteredConnections.length
+      if (!length) return
+      this.mentionMenuIndex = (this.mentionMenuIndex + delta + length) % length
+      this.$nextTick(() => {
+        const menu = this.$refs.mentionMenu as HTMLElement | undefined
+        const selected = menu?.querySelector('.opt.sel') as HTMLElement | null
+        selected?.scrollIntoView({ block: 'nearest' })
+      })
+    },
+    confirmMentionSelection() {
+      const connection = this.filteredConnections[this.mentionMenuIndex]
+      // With nothing to pick, Enter only closes the menu: it must not send the message
+      if (connection) this.applyConnection(connection)
+      else this.closeMentionMenu()
+    },
+    /** Replaces the typed `@word` with a chip; only the id and the name leave the composer */
+    applyConnection(connection: ConnectionMention) {
+      const mention = this.mentionQuery
+      if (mention) {
+        this.message = `${this.message.slice(0, mention.start)}${this.message.slice(mention.end)}`
+      }
+      this.selectConnection({ id: connection.id, name: connection.name })
+      this.closeMentionMenu()
+      this.handleInput(this.message)
+      this.focus(mention ? mention.start : undefined)
+    },
+    /** Adds a connection once, so mentioning the same connection twice keeps one chip */
+    selectConnection(connection: { id: string; name: string }) {
+      if (!connection.id) return
+      if (this.selectedConnections.some((selected) => selected.id === connection.id)) return
+      this.selectedConnections.push({ ...connection })
+    },
+    removeConnection(id: string) {
+      this.selectedConnections = this.selectedConnections.filter((connection) => connection.id !== id)
+    },
+    /** The "@ current connection" button mentions the connection the user is looking at */
+    mentionCurrentConnection() {
+      if (!this.currentConnectionId || !this.connectionName) return
+      this.selectConnection({ id: this.currentConnectionId, name: this.connectionName })
+      this.closeMenus()
+    },
+    /** The `@word` is only complete once the IME composition ended */
+    onCompositionEnd() {
+      this.composing = false
+      this.$nextTick(() => this.syncMentionMenu())
+    },
+    /** A click moves the caret, and the document click closes menus first: re-sync after it */
+    onCaretMoved() {
+      this.$nextTick(() => this.syncMentionMenu())
+    },
+    /**
+     * The keyup that follows an Escape must not reopen the menu the user just dismissed; any other
+     * caret move (arrows, Home/End) re-syncs it.
+     */
+    onKeyup() {
+      if (this.mentionDismissed) {
+        this.mentionDismissed = false
+        return
+      }
+      this.syncMentionMenu()
+    },
+    onKeydown(event: KeyboardEvent) {
+      const skillMenuActive = this.skillMenuOpen && this.filteredSkills.length > 0
+      if (skillMenuActive || this.mentionMenuOpen) {
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          event.preventDefault()
+          const delta = event.key === 'ArrowDown' ? 1 : -1
+          if (skillMenuActive) this.moveSkillSelection(delta)
+          else this.moveMentionSelection(delta)
+          return
+        }
+        if (
+          event.key === 'Tab' ||
+          (event.key === 'Enter' && !event.shiftKey && !this.composing && !event.isComposing)
+        ) {
+          event.preventDefault()
+          // An empty mention menu still owns Enter, so it closes instead of sending
+          if (skillMenuActive) this.confirmSkillSelection()
+          else this.confirmMentionSelection()
+          return
+        }
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          event.stopPropagation()
+          if (skillMenuActive) this.closeSkillMenu()
+          else {
+            this.mentionDismissed = true
+            this.closeMentionMenu()
+          }
+          return
+        }
+      }
+      if (event.key === 'Enter') this.handleEnterKey(event)
+    },
+    handleInput(value: string) {
+      this.$emit('input', value)
+      return value
+    },
+    onInput() {
+      this.resize()
+      this.handleInput(this.message)
+    },
+    resize() {
+      const el = this.$refs.textarea as HTMLTextAreaElement
+      if (!el) return
+      el.style.height = 'auto'
+      el.style.height = `${Math.min(el.scrollHeight, 186)}px`
+    },
+    /** Keep the original text and files, without carrying transient preview URLs between chats. */
+    snapshotDraft(): OutgoingMessage | null {
+      if (!this.message && !this.hasDraft) return null
+      return {
+        content: this.message,
+        attachments: this.attachments.map(({ kind, name, size, mediaType, file }) => ({
+          kind,
+          name,
+          size,
+          mediaType,
+          file,
+        })),
+        skill: this.selectedSkill ? { ...this.selectedSkill } : undefined,
+        connections: this.selectedConnections.map((connection) => ({ ...connection })),
+      }
+    },
+    restoreDraft(draft: OutgoingMessage | null): void {
+      this.clearAttachments()
+      for (const attachment of draft?.attachments ?? []) this.appendAttachment(attachment)
+      this.selectedSkill = draft?.skill ? { ...draft.skill } : null
+      this.selectedConnections = (draft?.connections ?? []).map((connection) => ({ ...connection }))
+      this.message = draft?.content ?? ''
+      this.composing = false
+      this.handleInput(this.message)
+      this.$nextTick(() => {
+        this.closeMenus()
+        this.resize()
+      })
+    },
+    buildOutgoingMessage(): OutgoingMessage | null {
+      if (!this.hasDraft) return null
+      if (this.attachments.some((attachment) => attachment.kind === 'image') && !supportsImages(this.model)) {
+        this.warn('agent.attachments.noVision')
+        return null
+      }
+      const outgoing = this.snapshotDraft()
+      if (!outgoing) return null
+      outgoing.content = outgoing.content.replace(/\s+/g, ' ').trim()
+      if (containsPem(outgoing.content)) {
+        this.warn('agent.attachments.needsFile')
+        return null
+      }
+      this.restoreDraft(null)
+      return outgoing
+    },
+    send(): OutgoingMessage | '' {
+      const result = this.disabled ? '' : this.buildOutgoingMessage() ?? ''
+      this.$emit('send', result)
+      return result
+    },
+    enqueue() {
+      const outgoing = this.buildOutgoingMessage()
+      if (outgoing) this.$emit('enqueue', outgoing)
+    },
+    queueItemPreview(item: OutgoingMessage): string {
+      const parts: string[] = []
+      if (item.skill) parts.push(`/${item.skill.skill}`)
+      if (item.connections?.length) parts.push(item.connections.map((c) => `@${c.name}`).join(' '))
+      if (item.content) parts.push(item.content)
+      if (!parts.length && item.attachments.length) parts.push(item.attachments.map((a) => a.name).join(', '))
+      return parts.join(' ')
+    },
+    editQueued(index: number) {
+      const item = this.queuedMessages[index]
+      if (!item) return
+      if (this.message || this.hasDraft) {
+        this.warn('agent.queue.draftInUse')
+        return
+      }
+      this.restoreDraft(item)
+      this.$emit('remove-queued', index)
+      this.focus()
+    },
+    appendAttachment({ kind, name, size, mediaType, file }: PendingAttachment) {
+      if (kind !== 'image' && kind !== 'text') return
+      const draft: ComposerAttachment = { kind, name, size, mediaType, file, id: `a${this.nextAttachmentId++}` }
+      if (kind === 'image' && file) draft.previewUrl = URL.createObjectURL(file)
+      this.attachments.push(draft)
+    },
+    pickFollowUp(item: FollowUpSuggestion) {
+      const prompt = String(this.$t(item.promptKey))
+      this.$emit('send', { content: prompt, attachments: [] } as OutgoingMessage)
+    },
+    /** Adds files from the file picker, a paste or a drop */
+    async addFiles(files: File[]) {
+      const draftAttachments = this.attachments
+      for (const file of files) {
+        await this.addFile(file)
+        if (this.attachments !== draftAttachments) break
+      }
+    },
+    async addFile(file: File) {
+      const draftAttachments = this.attachments
+      let kind: AgentAttachmentKind | null
+      try {
+        // A PEM block may follow a preamble anywhere in an otherwise valid text attachment.
+        const head = Buffer.from(await file.slice(0, MAX_TEXT_BYTES).arrayBuffer())
+        kind = classifyAttachment(file.name, head)
+      } catch {
+        kind = null
+      }
+      // Reading the file can finish after the user has switched conversations.
+      if (this.attachments !== draftAttachments) return
+      if (!kind) {
+        this.warn('agent.attachments.unsupported')
+        return
+      }
+      if (kind === 'bundle') {
+        this.warn('agent.attachments.bundle')
+        return
+      }
+      if (kind === 'certificate' || kind === 'private-key') {
+        this.warn('agent.attachments.needsFile')
+        return
+      }
+      if (kind === 'image' && !supportsImages(this.model)) {
+        this.warn('agent.attachments.noVision')
+        return
+      }
+      const images = this.attachments.filter((attachment) => attachment.kind === 'image').length
+      const limit = attachmentLimitError(kind, file.size, { images, total: this.attachments.length })
+      if (limit) {
+        this.warn(LIMIT_KEYS[limit])
+        return
+      }
+      const attachment: PendingAttachment = {
+        kind,
+        name: file.name,
+        size: file.size,
+        file,
+      }
+      if (kind === 'image') attachment.mediaType = imageMediaType(file.name)
+      this.appendAttachment(attachment)
+    },
+    removeAttachment(id: string) {
+      const index = this.attachments.findIndex((attachment) => attachment.id === id)
+      if (index === -1) return
+      const [removed] = this.attachments.splice(index, 1)
+      if (removed.previewUrl) URL.revokeObjectURL(removed.previewUrl)
+    },
+    clearAttachments() {
+      for (const attachment of this.attachments) {
+        if (attachment.previewUrl) URL.revokeObjectURL(attachment.previewUrl)
+      }
+      this.attachments = []
+    },
+    openFilePicker() {
+      ;(this.$refs.fileInput as HTMLInputElement | undefined)?.click()
+    },
+    onFileInput(event: Event) {
+      const input = event.target as HTMLInputElement
+      const files = Array.from(input.files ?? [])
+      input.value = ''
+      this.addFiles(files)
+    },
+    onPaste(event: ClipboardEvent) {
+      const files = Array.from(event.clipboardData?.files ?? [])
+      if (!files.length) return
+      event.preventDefault()
+      this.addFiles(files)
+    },
+    attachmentMeta({ kind, size }: ComposerAttachment): string {
+      const label = kind === 'image' ? 'agent.attachments.kindImage' : 'agent.attachments.kindText'
+      return `${this.$t(label)} · ${formatBytes(size)}`
+    },
+    warn(key: string) {
+      this.$message.warning(this.$t(key) as string)
+    },
+    handleEnterKey(event: KeyboardEvent) {
+      if (this.composing || event.isComposing) return
+      if (event.shiftKey) return
+      event.preventDefault()
+      if (this.isResponseStreaming) {
+        this.enqueue()
+      } else if (!this.disabled) {
+        this.send()
+      }
+    },
+    toggleModeMenu() {
+      const open = !this.showModeMenu
+      this.closeMenus()
+      this.showModeMenu = open
+    },
+    toggleModelMenu() {
+      const open = !this.showModelMenu
+      this.closeMenus()
+      this.showModelMenu = open
+      if (open) {
+        this.modelSearch = ''
+        this.$nextTick(() => (this.$refs.modelSearchInput as HTMLInputElement | undefined)?.focus())
+      }
+    },
+    formatContextSize(tokens: number): string {
+      return formatTokens(tokens).toUpperCase()
+    },
+    chooseModel(model: string) {
+      this.showModelMenu = false
+      this.modelSearch = ''
+      this.$emit('update:model', model)
+    },
+    closeMenus() {
+      this.showModeMenu = false
+      this.showModelMenu = false
+      this.modelSearch = ''
+      this.skillMenuOpen = false
+      this.closeMentionMenu()
+    },
+    /** Closes an open menu without letting Esc reach the panel that closes the window */
+    onEsc(event: KeyboardEvent) {
+      if (!this.showModeMenu && !this.showModelMenu && !this.skillMenuOpen && !this.mentionMenuOpen) return
+      this.closeMenus()
+      event.stopPropagation()
+    },
+    chooseMode(mode: PermissionMode) {
+      this.showModeMenu = false
+      this.$emit('update:permissionMode', mode)
+    },
+    focus(caret?: number) {
+      const textarea = this.$refs.textarea as HTMLTextAreaElement
+      if (textarea) {
+        this.$nextTick(() => {
+          textarea.focus()
+          const position = caret === undefined ? textarea.value.length : caret
+          textarea.selectionStart = textarea.selectionEnd = position
+        })
+      }
+    },
+  },
+})
 </script>

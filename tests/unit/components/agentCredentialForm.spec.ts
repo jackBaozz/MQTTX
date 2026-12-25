@@ -1,8 +1,7 @@
 import { expect } from 'chai'
 import path from 'path'
 import { dialog } from '@electron/remote'
-import { mount, Wrapper } from '@vue/test-utils'
-import Vue from 'vue'
+import { mount, VueWrapper } from '@vue/test-utils'
 import AgentCredentialCard from '@/components/agent/AgentCredentialCard.vue'
 import { getDefaultRecord } from '@/utils/mqttUtils'
 import { createCredentialPrompt } from '@/utils/ai/agent/credentialPrompt'
@@ -10,7 +9,7 @@ import { createConnectionTools } from '@/utils/ai/agent/tools/connections'
 import type { AgentToolDeps, CredentialRequest } from '@/utils/ai/agent/tools/types'
 
 describe('Agent inline credential form', () => {
-  let wrapper: Wrapper<Vue>
+  let wrapper: VueWrapper<any>
   let record: ConnectionModel
   const showOpenDialog = dialog.showOpenDialog
 
@@ -18,31 +17,33 @@ describe('Agent inline credential form', () => {
     draft: ConnectionModel,
     changedBroker = false,
     options: CredentialRequest = { toolCallId: 'edit', focus: 'default' },
+    onDecide?: (decision: string) => void,
   ) => {
     const prompt = createCredentialPrompt(draft, changedBroker, options)
     wrapper = mount(AgentCredentialCard, {
-      propsData: { prompt },
-      attachToDocument: true,
-      sync: false,
-      mocks: { $t: (key: string) => key, $tc: (key: string) => key },
+      props: onDecide ? { prompt, onDecide } : { prompt },
+      attachTo: document.body,
+      global: {
+        mocks: { $t: (key: string) => key, $tc: (key: string) => key },
+      },
     })
   }
 
   const pick = async (field: string, file: string) => {
     Object.assign(dialog, { showOpenDialog: async () => ({ canceled: false, filePaths: [file] }) })
-    wrapper.find('#agent-' + field).trigger('click')
+    await wrapper.find('#agent-' + field).trigger('click')
     await wrapper.vm.$nextTick()
     await wrapper.vm.$nextTick()
   }
 
   const submit = async () => {
-    wrapper.find('form').trigger('submit')
+    await wrapper.find('form').trigger('submit')
     await wrapper.vm.$nextTick()
   }
 
   const clickButton = async (label: string) => {
-    const button = wrapper.findAll('button').wrappers.find((button) => button.text() === label)
-    button!.trigger('click')
+    const button = wrapper.findAll('button').find((button) => button.text() === label)
+    await button!.trigger('click')
     await wrapper.vm.$nextTick()
   }
 
@@ -54,7 +55,7 @@ describe('Agent inline credential form', () => {
 
   afterEach(() => {
     dialog.showOpenDialog = showOpenDialog
-    wrapper.destroy()
+    wrapper.unmount()
   })
 
   it('passes only the local draft to storage and returns a public result to the caller', async () => {
@@ -63,9 +64,8 @@ describe('Agent inline credential form', () => {
       router: { currentRoute: { query: {} } },
       bridge: { open: async () => {} },
       requestCredentials: (draft: ConnectionModel, changedBroker: boolean, options: CredentialRequest) => {
-        render(draft, changedBroker, options)
         return new Promise<boolean>((resolve) => {
-          wrapper.vm.$once('decide', (decision: string) => resolve(decision === 'once'))
+          render(draft, changedBroker, options, (decision: string) => resolve(decision === 'once'))
         })
       },
       services: {
@@ -87,14 +87,14 @@ describe('Agent inline credential form', () => {
     expect(wrapper.find('form').attributes('aria-label')).to.equal('agent.credentials.title')
     expect(wrapper.find('button[type=submit]').text()).to.contain('connections.newConnections')
     expect(wrapper.find('#agent-ca').exists()).to.equal(false)
-    wrapper.find('#agent-username').setValue('local-user')
-    wrapper.find('#agent-password').setValue('local-secret')
+    await wrapper.find('#agent-username').setValue('local-user')
+    await wrapper.find('#agent-password').setValue('local-secret')
     expect(wrapper.find('#agent-alpn').exists()).to.equal(false)
     await clickButton('settings.advanced')
     expect(wrapper.find('#agent-password').exists()).to.equal(false)
     expect(wrapper.find('#agent-ca').exists()).to.equal(false)
     expect(wrapper.find('input[type=checkbox]').exists()).to.equal(true)
-    wrapper.find('#agent-alpn').setValue('local-alpn')
+    await wrapper.find('#agent-alpn').setValue('local-alpn')
     await clickButton('agent.credentials.login')
     expect(valueOf('username')).to.equal('local-user')
     expect(valueOf('password')).to.equal('local-secret')
@@ -123,7 +123,7 @@ describe('Agent inline credential form', () => {
     expect((wrapper.find('button[type=submit]').element as HTMLButtonElement).disabled).to.equal(true)
     await submit()
     expect(wrapper.emitted().decide).to.equal(undefined)
-    wrapper.find('#agent-username').setValue('new-user')
+    await wrapper.find('#agent-username').setValue('new-user')
     expect(record.username).to.equal('user')
     await submit()
     expect(wrapper.emitted().decide).to.deep.equal([['once']])
@@ -147,7 +147,7 @@ describe('Agent inline credential form', () => {
     expect(wrapper.find('#agent-password').attributes('placeholder')).to.equal('agent.credentials.newPassword')
     expect(wrapper.find('#agent-ca').exists()).to.equal(false)
     expect(wrapper.text()).to.contain('agent.credentials.unverified')
-    wrapper.find('#agent-password').setValue('updated')
+    await wrapper.find('#agent-password').setValue('updated')
     await submit()
     expect(wrapper.emitted().decide).to.deep.equal([['once']])
     expect(record).to.include({
@@ -174,20 +174,20 @@ describe('Agent inline credential form', () => {
     const consent = () => wrapper.find('[role=alert] input[type=checkbox]')
     const save = wrapper.find('button[type=submit]').element as HTMLButtonElement
     expect(consent().exists()).to.equal(false)
-    await verify.setChecked(false)
+    await verify.setValue(false)
     expect(wrapper.text()).to.contain('agent.credentials.confirmUnverified')
     expect(save.disabled).to.equal(true)
     await submit()
     expect(wrapper.emitted().decide).to.equal(undefined)
     expect(record.rejectUnauthorized).to.equal(true)
 
-    await consent().setChecked(true)
+    await consent().setValue(true)
     expect(save.disabled).to.equal(false)
-    await verify.setChecked(true)
+    await verify.setValue(true)
     expect(consent().exists()).to.equal(false)
-    await verify.setChecked(false)
+    await verify.setValue(false)
     expect(save.disabled).to.equal(true)
-    await consent().setChecked(true)
+    await consent().setValue(true)
     await submit()
     expect(wrapper.emitted().decide).to.deep.equal([['once']])
     expect(record).to.include({ rejectUnauthorized: false, password: 'saved', key: '/offline/client.key' })
@@ -197,7 +197,7 @@ describe('Agent inline credential form', () => {
     Object.assign(record, { protocol: 'mqtts', ssl: true, username: '', password: '' })
     render(record)
     await clickButton('settings.advanced')
-    await wrapper.find('input[type=checkbox]').setChecked(false)
+    await wrapper.find('input[type=checkbox]').setValue(false)
     expect(wrapper.text()).to.contain('agent.credentials.unverified')
     expect(wrapper.find('[role=alert] input').exists()).to.equal(false)
     await submit()
@@ -225,11 +225,11 @@ describe('Agent inline credential form', () => {
   it('returns to login when MQTT 3.1.1 needs a username unless the saved password is removed', async () => {
     Object.assign(record, { protocol: 'mqtts', ssl: true, mqttVersion: '3.1.1' })
     render(record, false, { toolCallId: 'password', focus: 'password' })
-    wrapper.find('button[aria-label="settings.settings"]').trigger('click')
+    await wrapper.find('button[aria-label="settings.settings"]').trigger('click')
     await wrapper.vm.$nextTick()
     expect(valueOf('username')).to.equal('user')
     expect(valueOf('password')).to.equal('')
-    wrapper.find('#agent-username').setValue('')
+    await wrapper.find('#agent-username').setValue('')
     await clickButton('settings.advanced')
     await submit()
     expect(wrapper.text()).to.contain('agent.credentials.usernameRequired')
@@ -237,7 +237,7 @@ describe('Agent inline credential form', () => {
     expect(valueOf('username')).to.equal('')
     expect(wrapper.find('#agent-alpn').exists()).to.equal(false)
     expect(record.password).to.equal('saved')
-    wrapper.find('input[type=checkbox]').setChecked(true)
+    await wrapper.find('input[type=checkbox]').setValue(true)
     await submit()
     expect(wrapper.emitted().decide).to.deep.equal([['once']])
     expect(record).to.include({ username: '', password: '' })
@@ -261,7 +261,7 @@ describe('Agent inline credential form', () => {
     for (const field of ['username', 'password']) {
       expect(valueOf(field)).to.equal('')
     }
-    wrapper.find('#agent-password').setValue(' new password ')
+    await wrapper.find('#agent-password').setValue(' new password ')
     await clickButton('connections.certificates')
     expect(wrapper.text()).not.to.contain('test-key.pem')
     await pick('cert', cert)
@@ -295,11 +295,11 @@ describe('Agent inline credential form', () => {
     expect(JSON.stringify(wrapper.emitted())).not.to.contain('new password')
   })
 
-  it('denies on Escape without sharing or applying the entered password', () => {
+  it('denies on Escape without sharing or applying the entered password', async () => {
     render(record)
     const input = wrapper.find('#agent-password')
-    input.setValue('edited')
-    input.trigger('keydown.esc')
+    await input.setValue('edited')
+    await input.trigger('keydown.esc')
     expect(wrapper.emitted().decide).to.deep.equal([['deny']])
     expect(record.password).to.equal('saved')
     expect(JSON.stringify(wrapper.emitted())).not.to.contain('edited')
@@ -315,12 +315,12 @@ describe('Agent inline credential form', () => {
     })
     const secured = { ...record, ssl: true, protocol: 'mqtts' as const }
     render(secured, false, { toolCallId: 'first', focus: 'tls', changes: 'Keep Alive 90s' })
-    wrapper.find('#agent-key').trigger('click')
+    await wrapper.find('#agent-key').trigger('click')
     await submit()
     expect(wrapper.emitted().decide).to.equal(undefined)
     await clickButton('common.cancel')
     expect(wrapper.emitted().decide).to.deep.equal([['deny']])
-    wrapper.destroy()
+    wrapper.unmount()
     render(secured, false, { toolCallId: 'second', focus: 'tls' })
     select()
     await new Promise((resolve) => setTimeout(resolve, 0))

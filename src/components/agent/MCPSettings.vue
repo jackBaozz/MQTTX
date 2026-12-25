@@ -4,25 +4,24 @@
 
     <el-divider></el-divider>
 
-    <el-row class="settings-item" type="flex" justify="space-between">
+    <el-row class="settings-item" justify="space-between">
       <el-col :span="20">
         <label>{{ $t('agent.mcpEnableLabel') }}</label>
         <el-tooltip
           placement="top"
           :effect="currentTheme !== 'light' ? 'light' : 'dark'"
-          :open-delay="500"
+          :show-after="500"
           :content="$t('agent.mcpEnableTooltip')"
         >
           <a href="javascript:;" class="icon-oper">
-            <i class="el-icon-warning-outline"></i>
+            <el-icon class="el-icon-warning-outline"><el-icon-warning-outline /></el-icon>
           </a>
         </el-tooltip>
       </el-col>
       <el-col :span="4">
         <el-switch
           v-model="mcpEnabled"
-          active-color="var(--color-action-green)"
-          inactive-color="#A2A9B0"
+          style="--el-switch-on-color: var(--color-action-green); --el-switch-off-color: #a2a9b0"
           @change="handleMCPEnabledChange"
         >
         </el-switch>
@@ -32,35 +31,35 @@
     <el-divider></el-divider>
 
     <div v-if="mcpEnabled">
-      <el-row class="settings-item" type="flex" justify="space-between" align="middle">
+      <el-row class="settings-item" justify="space-between" align="middle">
         <el-col :span="24">
           <div class="section-header">
             <label>{{ $t('agent.mcpServerConfigLabel') }}</label>
             <el-tooltip
               placement="top"
               :effect="currentTheme !== 'light' ? 'light' : 'dark'"
-              :open-delay="500"
+              :show-after="500"
               :content="$t('agent.mcpServerConfigTooltip')"
             >
               <a href="javascript:;" class="icon-oper">
-                <i class="el-icon-warning-outline"></i>
+                <el-icon class="el-icon-warning-outline"><el-icon-warning-outline /></el-icon>
               </a>
             </el-tooltip>
           </div>
         </el-col>
       </el-row>
 
-      <el-row class="settings-item mcp-server-config" type="flex" justify="space-between" align="middle">
+      <el-row class="settings-item mcp-server-config" justify="space-between" align="middle">
         <el-col :span="24">
           <div class="editor-container" :class="{ 'is-error': mcpConfigError }">
             <Editor
               id="mcp-config-editor"
               lang="json"
-              :fontSize="12"
-              lineNumbers="off"
-              :wordWrap="'on'"
+              :font-size="12"
+              line-numbers="off"
+              :word-wrap="'on'"
               :disabled="false"
-              :renderHighlight="'line'"
+              :render-highlight="'line'"
               v-model="mcpConfigStr"
               @change="handleMCPConfigChange"
               @focus="handleEditorFocus"
@@ -72,18 +71,18 @@
 
       <el-divider></el-divider>
 
-      <el-row class="settings-item" type="flex" justify="space-between" align="middle">
+      <el-row class="settings-item" justify="space-between" align="middle">
         <el-col :span="24">
           <div class="section-header">
             <label>{{ $t('agent.mcpConfiguredServersLabel') }}</label>
             <el-tooltip
               placement="top"
               :effect="currentTheme !== 'light' ? 'light' : 'dark'"
-              :open-delay="500"
+              :show-after="500"
               :content="$t('agent.mcpConfiguredServersTooltip')"
             >
               <a href="javascript:;" class="icon-oper">
-                <i class="el-icon-warning-outline"></i>
+                <el-icon class="el-icon-warning-outline"><el-icon-warning-outline /></el-icon>
               </a>
             </el-tooltip>
           </div>
@@ -98,50 +97,51 @@
 
       <div v-else class="server-list">
         <el-card v-for="(server, name) in mcpConfig.mcpServers" :key="name" class="server-card" shadow="never">
-          <div slot="header" class="server-header">
-            <span class="server-name">{{ name }}</span>
-            <div class="server-actions">
-              <div class="server-enabled-switch" v-if="serverResults[name] && serverResults[name].success">
-                <span class="enable-label">{{ $t('common.enable') }}</span>
-                <el-switch
-                  v-model="serverEnabledStatus[name]"
-                  active-color="var(--color-action-green)"
-                  inactive-color="#A2A9B0"
-                  @change="(val) => handleServerEnabledChange(name, val)"
+          <template #header>
+            <div class="server-header">
+              <span class="server-name">{{ name }}</span>
+              <div class="server-actions">
+                <div class="server-enabled-switch" v-if="serverResults[name] && serverResults[name].success">
+                  <span class="enable-label">{{ $t('common.enable') }}</span>
+                  <el-switch
+                    v-model="serverEnabledStatus[name]"
+                    style="--el-switch-on-color: var(--color-action-green); --el-switch-off-color: #a2a9b0"
+                    @change="(val: string | number | boolean) => handleServerEnabledChange(name, Boolean(val))"
+                  >
+                  </el-switch>
+                </div>
+                <el-button
+                  size="small"
+                  type="primary"
+                  :loading="testingServer === name"
+                  :icon="ConnectionIcon"
+                  @click="testServerConnection(name, server)"
                 >
-                </el-switch>
+                </el-button>
+                <el-button size="small" type="danger" :icon="DeleteIcon" @click="removeMCPServer(name)"></el-button>
               </div>
-              <el-button
-                size="mini"
-                type="primary"
-                :loading="testingServer === name"
-                icon="el-icon-connection"
-                @click="testServerConnection(name, server)"
-              >
-              </el-button>
-              <el-button size="mini" type="danger" icon="el-icon-delete" @click="removeMCPServer(name)"></el-button>
             </div>
-          </div>
+          </template>
 
           <div v-if="server.url" class="server-url">
             {{ server.url }}
             <el-button
-              size="mini"
-              type="text"
-              icon="el-icon-document-copy"
+              size="small"
+              link
+              :icon="DocumentCopyIcon"
               class="copy-btn"
               @click="copyText(server.url)"
               :title="$t('common.copy')"
             ></el-button>
           </div>
           <div v-else class="server-command">
-            {{ server.command }} {{ server.args.join(' ') }}
+            {{ server.command }} {{ (server.args || []).join(' ') }}
             <el-button
-              size="mini"
-              type="text"
-              icon="el-icon-document-copy"
+              size="small"
+              link
+              :icon="DocumentCopyIcon"
               class="copy-btn"
-              @click="copyText(server.command + ' ' + server.args.join(' '))"
+              @click="copyText(server.command + ' ' + (server.args || []).join(' '))"
               :title="$t('common.copy')"
             ></el-button>
           </div>
@@ -152,7 +152,9 @@
               class="connection-status"
               :class="{ success: serverResults[name].success, error: !serverResults[name].success }"
             >
-              <i :class="serverResults[name].success ? 'el-icon-success' : 'el-icon-error'"></i>
+              <el-icon :class="serverResults[name].success ? 'el-icon-success' : 'el-icon-error'">
+                <component :is="serverResults[name].success ? 'el-icon-success' : 'el-icon-error'" />
+              </el-icon>
               {{ serverResults[name].message }}
             </div>
 
@@ -162,7 +164,7 @@
                 <el-tag
                   v-for="(tool, index) in serverResults[name].tools"
                   :key="index"
-                  size="mini"
+                  size="small"
                   type="info"
                   effect="plain"
                   class="tool-tag"
@@ -179,8 +181,9 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue } from 'vue-property-decorator'
-import { Getter } from 'vuex-class'
+import { defineComponent, markRaw } from 'vue'
+import { mapGetters } from 'vuex'
+import { Connection, Delete, DocumentCopy } from '@element-plus/icons-vue'
 import Editor from '@/components/Editor.vue'
 import { MCPConfig, MCPServer } from '@/types/mcp'
 import { ipcRenderer } from 'electron'
@@ -189,318 +192,316 @@ import { ipcRenderer } from 'electron'
  * MCP Settings Component - Provides interface for users to configure Model Context Protocol servers
  * Completely independent component, doesn't rely on parent component for configuration
  */
-@Component({
+export default defineComponent({
+  name: 'MCPSettings',
   components: {
     Editor,
   },
-})
-export default class MCPSettings extends Vue {
-  @Getter('currentTheme') private currentTheme!: string
-
-  private mcpEnabled = false
-  private mcpConfigStr = ''
-  private mcpConfigError = ''
-  private mcpConfig: MCPConfig = { mcpServers: {} }
-  private testingServer: string | null = null
-  private serverResults: Record<string, any> = {}
-  private serverEnabledStatus: Record<string, boolean> = {}
-
+  data() {
+    return {
+      ConnectionIcon: markRaw(Connection),
+      DeleteIcon: markRaw(Delete),
+      DocumentCopyIcon: markRaw(DocumentCopy),
+      mcpEnabled: false,
+      mcpConfigStr: '',
+      mcpConfigError: '',
+      mcpConfig: { mcpServers: {} } as MCPConfig,
+      testingServer: null as string | null,
+      serverResults: {} as Record<string, any>,
+      serverEnabledStatus: {} as Record<string, boolean>,
+    }
+  },
+  computed: {
+    ...mapGetters(['currentTheme']),
+  },
   /**
    * Lifecycle hook when component is created
    */
   created() {
     this.loadMCPConfig()
-  }
+  },
+  methods: {
+    /**
+     * Load MCP configuration from main process
+     */
+    async loadMCPConfig() {
+      try {
+        // Get MCP enabled status
+        this.mcpEnabled = await ipcRenderer.invoke('mcp:get-enabled')
 
-  /**
-   * Load MCP configuration from main process
-   */
-  private async loadMCPConfig() {
-    try {
-      // Get MCP enabled status
-      this.mcpEnabled = await ipcRenderer.invoke('mcp:get-enabled')
+        // Get MCP configuration
+        this.mcpConfig = await ipcRenderer.invoke('mcp:get-config')
+        this.mcpConfigStr = JSON.stringify(this.mcpConfig, null, 2)
 
-      // Get MCP configuration
-      this.mcpConfig = await ipcRenderer.invoke('mcp:get-config')
-      this.mcpConfigStr = JSON.stringify(this.mcpConfig, null, 2)
-
-      // After loading config, immediately load results and status
-      await this.loadServerResults()
-      await this.loadServerEnabledStatus()
-    } catch (error) {
-      this.$log.error(`[MCP] Failed to load MCP configuration: ${error}`)
-      this.mcpConfigError = this.$t('agent.mcpFailedParseConfig').toString()
-      this.mcpConfig = { mcpServers: {} }
-      this.mcpConfigStr = JSON.stringify(this.mcpConfig, null, 2)
-    }
-  }
-
-  /**
-   * Load server test results from main process
-   */
-  private async loadServerResults() {
-    // Iterate through all configured servers and load their test results
-    if (this.mcpConfig && this.mcpConfig.mcpServers) {
-      for (const serverName of Object.keys(this.mcpConfig.mcpServers)) {
-        try {
-          const results = await ipcRenderer.invoke('mcp:get-server-results', serverName)
-          if (results) {
-            this.$set(this.serverResults, serverName, results)
+        // After loading config, immediately load results and status
+        await this.loadServerResults()
+        await this.loadServerEnabledStatus()
+      } catch (error) {
+        this.$log.error(`[MCP] Failed to load MCP configuration: ${error}`)
+        this.mcpConfigError = this.$t('agent.mcpFailedParseConfig').toString()
+        this.mcpConfig = { mcpServers: {} }
+        this.mcpConfigStr = JSON.stringify(this.mcpConfig, null, 2)
+      }
+    },
+    /**
+     * Load server test results from main process
+     */
+    async loadServerResults() {
+      // Iterate through all configured servers and load their test results
+      if (this.mcpConfig && this.mcpConfig.mcpServers) {
+        for (const serverName of Object.keys(this.mcpConfig.mcpServers)) {
+          try {
+            const results = await ipcRenderer.invoke('mcp:get-server-results', serverName)
+            if (results) {
+              this.serverResults[serverName] = results
+            }
+          } catch (err) {
+            this.$log.error(`[MCP] Failed to load test results for server ${serverName}: ${err}`)
           }
-        } catch (err) {
-          this.$log.error(`[MCP] Failed to load test results for server ${serverName}: ${err}`)
         }
       }
-    }
-  }
-
-  /**
-   * Load server enabled status from main process
-   */
-  private async loadServerEnabledStatus() {
-    // Iterate through all configured servers and load their enabled status
-    if (this.mcpConfig && this.mcpConfig.mcpServers) {
-      for (const serverName of Object.keys(this.mcpConfig.mcpServers)) {
-        try {
-          const enabled = await ipcRenderer.invoke('mcp:get-server-enabled', serverName)
-          this.$set(this.serverEnabledStatus, serverName, enabled)
-        } catch (err) {
-          this.$log.error(`[MCP] Failed to load enabled status for server ${serverName}: ${err}`)
-          // Default value is false, ensure each server has an enabled status
-          this.$set(this.serverEnabledStatus, serverName, false)
+    },
+    /**
+     * Load server enabled status from main process
+     */
+    async loadServerEnabledStatus() {
+      // Iterate through all configured servers and load their enabled status
+      if (this.mcpConfig && this.mcpConfig.mcpServers) {
+        for (const serverName of Object.keys(this.mcpConfig.mcpServers)) {
+          try {
+            const enabled = await ipcRenderer.invoke('mcp:get-server-enabled', serverName)
+            this.serverEnabledStatus[serverName] = enabled
+          } catch (err) {
+            this.$log.error(`[MCP] Failed to load enabled status for server ${serverName}: ${err}`)
+            // Default value is false, ensure each server has an enabled status
+            this.serverEnabledStatus[serverName] = false
+          }
         }
       }
-    }
-  }
-
-  /**
-   * Handle enable/disable MCP switch state change
-   */
-  private async handleMCPEnabledChange(value: boolean) {
-    try {
-      this.mcpEnabled = value
-      await ipcRenderer.invoke('mcp:set-enabled', value)
-    } catch (error) {
-      this.$log.error(`[MCP] Failed to set MCP enabled status: ${error}`)
-      this.$message({
-        type: 'error',
-        message: this.$t('common.failed').toString(),
-      })
-    }
-  }
-
-  /**
-   * Handle server enabled status change
-   */
-  private async handleServerEnabledChange(serverName: string, enabled: boolean) {
-    try {
-      this.$set(this.serverEnabledStatus, serverName, enabled)
-      await ipcRenderer.invoke('mcp:set-server-enabled', serverName, enabled)
-
-      if (enabled) {
-        this.$log.info(`[MCP] Server ${serverName} enabled`)
+    },
+    /**
+     * Handle enable/disable MCP switch state change
+     */
+    async handleMCPEnabledChange(value: boolean) {
+      try {
+        this.mcpEnabled = value
+        await ipcRenderer.invoke('mcp:set-enabled', value)
+      } catch (error) {
+        this.$log.error(`[MCP] Failed to set MCP enabled status: ${error}`)
         this.$message({
-          message: `${serverName} ${this.$t('agent.mcpServerTestSuccess').toString()}`,
-          type: 'success',
-        })
-      } else {
-        this.$log.info(`[MCP] Server ${serverName} disabled`)
-        this.$message({
-          message: `${serverName} ${this.$t('common.disable').toString()}`,
-          type: 'info',
+          type: 'error',
+          message: this.$t('common.failed').toString(),
         })
       }
-    } catch (error) {
-      this.$log.error(`[MCP] Failed to set server enabled status: ${error}`)
-      this.$message({
-        type: 'error',
-        message: this.$t('common.failed').toString(),
-      })
-    }
-  }
+    },
+    /**
+     * Handle server enabled status change
+     */
+    async handleServerEnabledChange(serverName: string, enabled: boolean) {
+      try {
+        this.serverEnabledStatus[serverName] = enabled
+        await ipcRenderer.invoke('mcp:set-server-enabled', serverName, enabled)
 
-  /**
-   * Handle MCP configuration text change
-   */
-  private async handleMCPConfigChange(value: string) {
-    this.mcpConfigStr = value
-    this.mcpConfigError = ''
-
-    try {
-      const config = JSON.parse(value) as MCPConfig
-
-      // Validate configuration format
-      if (!config.mcpServers || typeof config.mcpServers !== 'object') {
-        this.mcpConfigError = this.$t('agent.mcpConfigError').toString()
-        return
+        if (enabled) {
+          this.$log.info(`[MCP] Server ${serverName} enabled`)
+          this.$message({
+            message: `${serverName} ${this.$t('agent.mcpServerTestSuccess').toString()}`,
+            type: 'success',
+          })
+        } else {
+          this.$log.info(`[MCP] Server ${serverName} disabled`)
+          this.$message({
+            message: `${serverName} ${this.$t('common.disable').toString()}`,
+            type: 'info',
+          })
+        }
+      } catch (error) {
+        this.$log.error(`[MCP] Failed to set server enabled status: ${error}`)
+        this.$message({
+          type: 'error',
+          message: this.$t('common.failed').toString(),
+        })
       }
+    },
+    /**
+     * Handle MCP configuration text change
+     */
+    async handleMCPConfigChange(value: string) {
+      this.mcpConfigStr = value
+      this.mcpConfigError = ''
 
-      // Validate each server configuration
-      for (const [name, server] of Object.entries(config.mcpServers)) {
-        if (!server.url && (!server.command || !Array.isArray(server.args))) {
-          this.mcpConfigError = this.$t('agent.mcpServerConfigInvalid', [name]).toString()
+      try {
+        const config = JSON.parse(value) as MCPConfig
+
+        // Validate configuration format
+        if (!config.mcpServers || typeof config.mcpServers !== 'object') {
+          this.mcpConfigError = this.$t('agent.mcpConfigError').toString()
           return
         }
-      }
 
-      // Find deleted servers
-      const oldServerNames = Object.keys(this.mcpConfig.mcpServers || {})
-      const newServerNames = Object.keys(config.mcpServers || {})
-      const removedServers = oldServerNames.filter((name) => !newServerNames.includes(name))
-
-      // Delete corresponding test results and enabled status
-      for (const name of removedServers) {
-        this.$delete(this.serverResults, name)
-        this.$delete(this.serverEnabledStatus, name)
-        await ipcRenderer.invoke('mcp:delete-server', name)
-      }
-
-      // Handle newly added servers
-      for (const name of newServerNames) {
-        if (!oldServerNames.includes(name)) {
-          // Set default enabled status for new servers
-          this.$set(this.serverEnabledStatus, name, false)
+        // Validate each server configuration
+        for (const [name, server] of Object.entries(config.mcpServers)) {
+          if (!server.url && (!server.command || !Array.isArray(server.args))) {
+            this.mcpConfigError = this.$t('agent.mcpServerConfigInvalid', [name]).toString()
+            return
+          }
         }
+
+        // Find deleted servers
+        const oldServerNames = Object.keys(this.mcpConfig.mcpServers || {})
+        const newServerNames = Object.keys(config.mcpServers || {})
+        const removedServers = oldServerNames.filter((name) => !newServerNames.includes(name))
+
+        // Delete corresponding test results and enabled status
+        for (const name of removedServers) {
+          delete this.serverResults[name]
+          delete this.serverEnabledStatus[name]
+          await ipcRenderer.invoke('mcp:delete-server', name)
+        }
+
+        // Handle newly added servers
+        for (const name of newServerNames) {
+          if (!oldServerNames.includes(name)) {
+            // Set default enabled status for new servers
+            this.serverEnabledStatus[name] = false
+          }
+        }
+
+        // Configuration is valid, update state
+        this.mcpConfig = config
+        await ipcRenderer.invoke('mcp:set-config', value)
+      } catch (error) {
+        this.mcpConfigError = this.$t('agent.mcpInvalidJsonFormat').toString()
       }
+    },
+    /**
+     * Handle editor focus
+     */
+    handleEditorFocus() {
+      // Clear error message
+      this.mcpConfigError = ''
+    },
+    /**
+     * Test connection to specified MCP server
+     */
+    async testServerConnection(serverName: string, serverConfig: MCPServer) {
+      try {
+        this.testingServer = serverName
+        this.$log.info(`[MCP] Testing connection to server: ${serverName}`)
 
-      // Configuration is valid, update state
-      this.mcpConfig = config
-      await ipcRenderer.invoke('mcp:set-config', value)
-    } catch (error) {
-      this.mcpConfigError = this.$t('agent.mcpInvalidJsonFormat').toString()
-    }
-  }
+        // Call main process via IPC to test connection
+        const result = await ipcRenderer.invoke('mcp:test-connection', serverConfig, serverName)
 
-  /**
-   * Handle editor focus
-   */
-  private handleEditorFocus() {
-    // Clear error message
-    this.mcpConfigError = ''
-  }
+        // Save test results in component state
+        this.serverResults[serverName] = result
 
-  /**
-   * Test connection to specified MCP server
-   */
-  private async testServerConnection(serverName: string, serverConfig: MCPServer) {
-    try {
-      this.testingServer = serverName
-      this.$log.info(`[MCP] Testing connection to server: ${serverName}`)
+        // A successful test enables the server; a failed test disables it
+        const enabled = Boolean(result.success)
+        this.serverEnabledStatus[serverName] = enabled
+        await ipcRenderer.invoke('mcp:set-server-enabled', serverName, enabled)
 
-      // Call main process via IPC to test connection
-      const result = await ipcRenderer.invoke('mcp:test-connection', serverConfig, serverName)
-
-      // Save test results in component state
-      this.$set(this.serverResults, serverName, result)
-
-      // A successful test enables the server; a failed test disables it
-      const enabled = Boolean(result.success)
-      this.$set(this.serverEnabledStatus, serverName, enabled)
-      await ipcRenderer.invoke('mcp:set-server-enabled', serverName, enabled)
-
-      if (enabled) {
-        this.$log.info(`[MCP] Successfully connected to server ${serverName}`)
+        if (enabled) {
+          this.$log.info(`[MCP] Successfully connected to server ${serverName}`)
+          this.$message({
+            message: `${this.$t('agent.mcpServerTestSuccess').toString()}: ${serverName}`,
+            type: 'success',
+          })
+        } else {
+          this.$log.error(`[MCP] Failed to connect to server ${serverName}: ${result.message}`)
+          this.$message({
+            message: `${this.$t('agent.mcpServerTestFailed').toString()}: ${serverName}: ${result.message}`,
+            type: 'error',
+          })
+        }
+      } catch (error) {
+        this.$log.error(`[MCP] Error during connection test: ${error instanceof Error ? error.message : String(error)}`)
         this.$message({
-          message: `${this.$t('agent.mcpServerTestSuccess').toString()}: ${serverName}`,
-          type: 'success',
-        })
-      } else {
-        this.$log.error(`[MCP] Failed to connect to server ${serverName}: ${result.message}`)
-        this.$message({
-          message: `${this.$t('agent.mcpServerTestFailed').toString()}: ${serverName}: ${result.message}`,
+          message: `${this.$t('agent.mcpConnectionFailed', [serverName]).toString()}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
           type: 'error',
         })
+      } finally {
+        this.testingServer = null
       }
-    } catch (error) {
-      this.$log.error(`[MCP] Error during connection test: ${error instanceof Error ? error.message : String(error)}`)
-      this.$message({
-        message: `${this.$t('agent.mcpConnectionFailed', [serverName]).toString()}: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-        type: 'error',
-      })
-    } finally {
-      this.testingServer = null
-    }
-  }
+    },
+    /**
+     * Copy text to clipboard
+     */
+    copyText(text: string) {
+      const textArea = document.createElement('textarea')
+      textArea.value = text
+      document.body.appendChild(textArea)
+      textArea.select()
 
-  /**
-   * Copy text to clipboard
-   */
-  private copyText(text: string) {
-    const textArea = document.createElement('textarea')
-    textArea.value = text
-    document.body.appendChild(textArea)
-    textArea.select()
-
-    try {
-      const successful = document.execCommand('copy')
-      if (successful) {
-        this.$log.info('[MCP] Text copied to clipboard')
-        this.$message({
-          message: this.$t('agent.mcpCopySuccess').toString(),
-          type: 'success',
-          duration: 2000,
-        })
-      } else {
-        this.$log.warn('[MCP] Copy failed, please select and copy manually')
+      try {
+        const successful = document.execCommand('copy')
+        if (successful) {
+          this.$log.info('[MCP] Text copied to clipboard')
+          this.$message({
+            message: this.$t('agent.mcpCopySuccess').toString(),
+            type: 'success',
+            duration: 2000,
+          })
+        } else {
+          this.$log.warn('[MCP] Copy failed, please select and copy manually')
+          this.$message({
+            message: this.$t('agent.mcpCopyFailed').toString(),
+            type: 'warning',
+          })
+        }
+      } catch (err) {
+        this.$log.warn(`[MCP] Copy failed: ${err}`)
         this.$message({
           message: this.$t('agent.mcpCopyFailed').toString(),
           type: 'warning',
         })
       }
-    } catch (err) {
-      this.$log.warn(`[MCP] Copy failed: ${err}`)
-      this.$message({
-        message: this.$t('agent.mcpCopyFailed').toString(),
-        type: 'warning',
-      })
-    }
 
-    document.body.removeChild(textArea)
-  }
-
-  /**
-   * Remove specified MCP server
-   */
-  private async removeMCPServer(name: string) {
-    if (this.mcpConfig.mcpServers && this.mcpConfig.mcpServers[name]) {
-      this.$confirm(this.$t('agent.mcpDeleteConfirm', [name]).toString(), {
-        type: 'warning',
-      })
-        .then(async () => {
-          try {
-            // Delete server via main process
-            await ipcRenderer.invoke('mcp:delete-server', name)
-
-            // Update local config
-            delete this.mcpConfig.mcpServers[name]
-            this.mcpConfigStr = JSON.stringify(this.mcpConfig, null, 2)
-            await ipcRenderer.invoke('mcp:set-config', this.mcpConfigStr)
-
-            // Clean up UI state
-            this.$delete(this.serverResults, name)
-            this.$delete(this.serverEnabledStatus, name)
-
-            this.$log.info(`[MCP] Successfully deleted server ${name}`)
-            this.$message({
-              type: 'success',
-              message: this.$t('common.deleteSuccess').toString(),
-            })
-          } catch (error) {
-            this.$log.error(`[MCP] Error deleting server: ${error}`)
-            this.$message({
-              type: 'error',
-              message: this.$t('common.deleteFailed').toString(),
-            })
-          }
+      document.body.removeChild(textArea)
+    },
+    /**
+     * Remove specified MCP server
+     */
+    async removeMCPServer(name: string) {
+      if (this.mcpConfig.mcpServers && this.mcpConfig.mcpServers[name]) {
+        this.$confirm(this.$t('agent.mcpDeleteConfirm', [name]).toString(), {
+          type: 'warning',
         })
-        .catch(() => {
-          // User cancelled delete operation
-        })
-    }
-  }
-}
+          .then(async () => {
+            try {
+              // Delete server via main process
+              await ipcRenderer.invoke('mcp:delete-server', name)
+
+              // Update local config
+              delete this.mcpConfig.mcpServers[name]
+              this.mcpConfigStr = JSON.stringify(this.mcpConfig, null, 2)
+              await ipcRenderer.invoke('mcp:set-config', this.mcpConfigStr)
+
+              // Clean up UI state
+              delete this.serverResults[name]
+              delete this.serverEnabledStatus[name]
+
+              this.$log.info(`[MCP] Successfully deleted server ${name}`)
+              this.$message({
+                type: 'success',
+                message: this.$t('common.deleteSuccess').toString(),
+              })
+            } catch (error) {
+              this.$log.error(`[MCP] Error deleting server: ${error}`)
+              this.$message({
+                type: 'error',
+                message: this.$t('common.deleteFailed').toString(),
+              })
+            }
+          })
+          .catch(() => {
+            // User cancelled delete operation
+          })
+      }
+    },
+  },
+})
 </script>
 
 <style lang="scss">
