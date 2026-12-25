@@ -1,87 +1,123 @@
 <template>
   <el-dialog
-    class="my-dialog"
-    v-bind="$props"
+    :model-value="visible"
+    :title="title"
+    :width="width"
+    :top="top"
+    :append-to-body="appendToBody"
+    :class="['my-dialog', customClass]"
     :close-on-click-modal="false"
+    @update:model-value="$emit('update:visible', $event)"
     @open="open"
     @close="close"
-    @keyup.enter.native="handleEnterEvent"
+    @keyup.enter="handleEnterEvent"
   >
     <slot></slot>
-    <div slot="footer" :class="['dialog-footer', { 'has-footer-left': $slots['footer-left'] }]">
-      <slot name="footer-left"></slot>
-      <el-button class="cancel" type="text" size="small" @click="hideDialog">
-        {{ $t('common.cancel') }}
-      </el-button>
-      <el-button
-        class="confirm-button"
-        type="text"
-        :loading="confirmLoading"
-        :disabled="btnDisabled"
-        @click="confirmClick"
-        >{{ confirmBtnText === '' ? $t('common.confirm') : confirmBtnText }}
-      </el-button>
-    </div>
+    <template #footer>
+      <div :class="['dialog-footer', { 'has-footer-left': $slots['footer-left'] }]">
+        <slot name="footer-left"></slot>
+        <el-button class="cancel" link size="small" @click="hideDialog">
+          {{ $t('common.cancel') }}
+        </el-button>
+        <el-button class="confirm-button" link :loading="confirmLoading" :disabled="btnDisabled" @click="confirmClick"
+          >{{ confirmBtnText === '' ? $t('common.confirm') : confirmBtnText }}
+        </el-button>
+      </div>
+    </template>
   </el-dialog>
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
+import { defineComponent } from 'vue'
 
-@Component
-export default class MyDialog extends Vue {
-  // The title name to display
-  @Prop({ required: true }) public title!: string
-  // The width of the dialog
-  @Prop({ default: '560px' }) public width!: string
-  // Show dialog
-  @Prop({ default: false }) public visible!: boolean
-  // Confirm button loading
-  @Prop({ default: false }) public confirmLoading!: boolean
-  // Dialog confirm button text
-  @Prop({ default: '' }) public confirmBtnText!: string
-  // Confirm button disabled status
-  @Prop({ default: false }) public btnDisabled!: boolean
-  // Dialog margin-top value
-  @Prop({ default: '15vh' }) public top!: string
-  // Append dialog element directly to document.body (avoids ancestor stacking-context trapping)
-  @Prop({ default: false }) public appendToBody!: boolean
-  // Extra class forwarded to Element UI's el-dialog root element
-  @Prop({ default: '' }) public customClass!: string
-
-  private showDialog: boolean = this.visible
-
-  @Watch('visible')
-  private onVisibleChanged(val: boolean) {
-    this.showDialog = val
-  }
-
-  private confirmClick() {
-    // Confirm event
-    this.$emit('confirm')
-  }
-  private open() {
-    // Open the dialog event
-    this.$emit('open')
-  }
-  private close() {
-    this.$emit('update:visible', false)
-    // Close the dialog event
-    this.$emit('close')
-  }
-  private hideDialog() {
-    // Hide the Dialog event
-    this.$emit('update:visible', false)
-  }
-  private handleEnterEvent() {
-    // Trigger enter event
-    this.$emit('keyupEnter')
-  }
-}
+export default defineComponent({
+  name: 'MyDialog',
+  props: {
+    // The title name to display
+    title: {
+      type: String,
+      required: true,
+    },
+    // The width of the dialog
+    width: {
+      type: String,
+      default: '560px',
+    },
+    // Show dialog
+    visible: {
+      type: Boolean,
+      default: false,
+    },
+    // Confirm button loading
+    confirmLoading: {
+      type: Boolean,
+      default: false,
+    },
+    // Dialog confirm button text
+    confirmBtnText: {
+      type: String,
+      default: '',
+    },
+    // Confirm button disabled status
+    btnDisabled: {
+      type: Boolean,
+      default: false,
+    },
+    // Dialog margin-top value
+    top: {
+      type: String,
+      default: '15vh',
+    },
+    // Append dialog element directly to document.body (avoids ancestor stacking-context trapping)
+    appendToBody: {
+      type: Boolean,
+      default: false,
+    },
+    // Extra class forwarded to Element Plus's el-dialog root element
+    customClass: {
+      type: String,
+      default: '',
+    },
+  },
+  emits: ['confirm', 'open', 'close', 'update:visible', 'keyupEnter'],
+  data() {
+    return {
+      showDialog: this.visible,
+    }
+  },
+  watch: {
+    visible(val: boolean) {
+      this.showDialog = val
+    },
+  },
+  methods: {
+    confirmClick() {
+      // Confirm event
+      this.$emit('confirm')
+    },
+    open() {
+      // Open the dialog event
+      this.$emit('open')
+    },
+    close() {
+      this.$emit('update:visible', false)
+      // Close the dialog event
+      this.$emit('close')
+    },
+    hideDialog() {
+      // Hide the Dialog event
+      this.$emit('update:visible', false)
+    },
+    handleEnterEvent() {
+      // Trigger enter event
+      this.$emit('keyupEnter')
+    },
+  },
+})
 </script>
 
 <style lang="scss">
-@import '~@/assets/scss/variable.scss';
+@import '@/assets/scss/variable.scss';
 
 .my-dialog {
   .dialog-footer.has-footer-left {
@@ -97,6 +133,7 @@ export default class MyDialog extends Vue {
   .el-dialog__footer {
     text-align: right !important;
     padding: 10px 24px;
+    .el-button.is-link,
     .el-button--text {
       font-size: 14px;
       color: var(--color-text-default);

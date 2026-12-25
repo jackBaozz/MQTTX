@@ -23,8 +23,8 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue } from 'vue-property-decorator'
-import { Getter } from 'vuex-class'
+import { defineComponent } from 'vue'
+import { mapGetters } from 'vuex'
 import gaCustomLinks from '@/utils/gaCustomLinks'
 
 interface MenuItem {
@@ -34,55 +34,59 @@ interface MenuItem {
   query?: { [key: string]: string }
 }
 
-@Component
-export default class Leftbar extends Vue {
-  @Getter('currentLang') private getterLang!: Language
-
-  private menuItems: MenuItem[] = [
-    { path: '/recent_connections', icon: 'icon-connections', name: 'Connections' },
-    { path: '/recent_connections/0', icon: 'icon-new', query: { oper: 'create' }, name: 'ConnectionDetails' },
-    { path: '/viewer', icon: 'icon-tree-view' },
-    { path: '/monitor', icon: 'icon-server' },
-    { path: '/log', icon: 'icon-log' },
-  ]
-
-  private bottomItems: MenuItem[] = [
-    { path: '/settings', icon: 'icon-settings' },
-    { path: '/about', icon: 'icon-about' },
-  ]
-
-  get siteLink(): string {
-    return gaCustomLinks(this.getterLang).leftBarLogo
-  }
-
-  get isNewWindow(): boolean {
-    return this.$route.name === 'newWindow'
-  }
-
-  private isActive(item: MenuItem): boolean {
-    if (item.name === 'Connections' || item.name === 'ConnectionDetails') {
-      return (
-        ['Connections', 'ConnectionDetails'].includes(this.$route.name || '') &&
-        (item.name === 'Connections' ? this.$route.query.oper !== 'create' : this.$route.query.oper === 'create')
-      )
+export default defineComponent({
+  name: 'Leftbar',
+  data() {
+    return {
+      menuItems: [
+        { path: '/recent_connections', icon: 'icon-connections', name: 'Connections' },
+        { path: '/recent_connections/0', icon: 'icon-new', query: { oper: 'create' }, name: 'ConnectionDetails' },
+        { path: '/viewer', icon: 'icon-tree-view' },
+        { path: '/monitor', icon: 'icon-server' },
+        { path: '/log', icon: 'icon-log' },
+      ] as MenuItem[],
+      bottomItems: [
+        { path: '/settings', icon: 'icon-settings' },
+        { path: '/about', icon: 'icon-about' },
+      ] as MenuItem[],
     }
-    if (item.path === '/viewer') {
-      return this.$route.path.startsWith('/viewer')
-    }
-    if (item.path === '/monitor') {
-      return this.$route.path.startsWith('/monitor')
-    }
-    return this.$route.path === item.path
-  }
-
-  private routeToPage(path: string, query?: { [key: string]: string }) {
-    this.$router.push({ path, query }).catch(() => {})
-  }
-}
+  },
+  computed: {
+    ...mapGetters({
+      getterLang: 'currentLang',
+    }),
+    siteLink(): string {
+      return gaCustomLinks(this.getterLang).leftBarLogo
+    },
+    isNewWindow(): boolean {
+      return this.$route.name === 'newWindow'
+    },
+  },
+  methods: {
+    isActive(item: MenuItem): boolean {
+      if (item.name === 'Connections' || item.name === 'ConnectionDetails') {
+        return (
+          ['Connections', 'ConnectionDetails'].includes(String(this.$route.name || '')) &&
+          (item.name === 'Connections' ? this.$route.query.oper !== 'create' : this.$route.query.oper === 'create')
+        )
+      }
+      if (item.path === '/viewer') {
+        return this.$route.path.startsWith('/viewer')
+      }
+      if (item.path === '/monitor') {
+        return this.$route.path.startsWith('/monitor')
+      }
+      return this.$route.path === item.path
+    },
+    routeToPage(path: string, query?: { [key: string]: string }) {
+      this.$router.push({ path, query }).catch(() => {})
+    },
+  },
+})
 </script>
 
 <style lang="scss">
-@import '~@/assets/scss/variable.scss';
+@import '@/assets/scss/variable.scss';
 
 .leftbar {
   position: fixed;

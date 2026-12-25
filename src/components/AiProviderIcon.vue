@@ -4,7 +4,7 @@
 </template>
 
 <script lang="ts">
-import { Component, Prop, Vue } from 'vue-property-decorator'
+import { defineComponent } from 'vue'
 import { resolveProviderIcon } from '@/utils/ai/providerIcons'
 
 /**
@@ -14,20 +14,28 @@ import { resolveProviderIcon } from '@/utils/ai/providerIcons'
  * are drawn with a CSS mask filled by `currentColor`, so they follow the surrounding text colour in
  * every theme instead of staying black.
  */
-@Component
-export default class AiProviderIcon extends Vue {
-  @Prop({ default: '' }) private provider!: string
-  @Prop({ default: '' }) private model!: string
-
-  private get asset() {
-    return resolveProviderIcon(this.provider, this.model || undefined)
-  }
-
-  private get monoStyle(): Record<string, string> {
-    const mask = `url(${this.asset?.src})`
-    return { maskImage: mask, WebkitMaskImage: mask }
-  }
-}
+export default defineComponent({
+  name: 'AiProviderIcon',
+  props: {
+    provider: {
+      type: String,
+      default: '',
+    },
+    model: {
+      type: String,
+      default: '',
+    },
+  },
+  computed: {
+    asset() {
+      return resolveProviderIcon(this.provider, this.model || undefined)
+    },
+    monoStyle(): Record<string, string> {
+      const mask = `url(${this.asset?.src})`
+      return { maskImage: mask, WebkitMaskImage: mask }
+    },
+  },
+})
 </script>
 
 <style lang="scss" scoped>

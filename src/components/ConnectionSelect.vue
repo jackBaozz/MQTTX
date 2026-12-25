@@ -1,6 +1,6 @@
 <template>
   <el-select
-    v-model="modelValue"
+    v-model="localValue"
     class="connection-select"
     v-bind="$attrs"
     :style="{ width }"
@@ -9,7 +9,7 @@
     <el-option v-for="conn in connections" :key="conn.id" :label="`${conn.name}@${conn.host}`" :value="conn.id">
       <span style="float: left"> {{ conn.name }}@{{ conn.host }} </span>
       <span style="float: right; color: #8492a6; font-size: 13px; margin-left: 24px">
-        <el-tag size="mini" :type="getConnectionStatus(conn.id) ? '' : 'info'">
+        <el-tag size="small" :type="getConnectionStatus(conn.id) ? 'primary' : 'info'">
           {{ getConnectionStatus(conn.id) ? $t('connections.connected') : $t('connections.noConnection') }}
         </el-tag>
       </span>
@@ -18,62 +18,72 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
-import { Getter } from 'vuex-class'
+import { defineComponent } from 'vue'
+import { mapGetters } from 'vuex'
 import useServices from '@/database/useServices'
 import { isConnectionConnected } from '@/utils/ai/agent/mentions'
 
-@Component
-export default class ConnectionSelect extends Vue {
-  @Prop({ type: String, default: '' }) readonly value!: string
-  @Prop({ default: '300px' }) private width!: string
-  @Getter('activeConnection') private activeConnection!: ActiveConnection
-
-  private connections: ConnectionModel[] = []
-  private modelValue = this.value
-
-  @Watch('value')
-  private onValueChange(newVal: string) {
-    this.modelValue = newVal
-  }
-
-  @Watch('modelValue')
-  private onModelValueChange(newVal: string) {
-    this.$emit('input', newVal)
-    this.$emit('change', newVal)
-  }
-
-  private getConnectionStatus(connectionId: string): boolean {
-    return isConnectionConnected(this.activeConnection, connectionId)
-  }
-
-  private async loadConnections() {
-    const { connectionService } = useServices()
-    try {
-      this.connections = (await connectionService.getAll()) ?? []
-      if (this.connections.length > 0 && !this.modelValue) {
-        await this.setInitialConnection()
-      }
-    } catch (error) {
-      this.$log.error(`ConnectionSelect: load all connections failed: ${error}`)
+export default defineComponent({
+  name: 'ConnectionSelect',
+  props: {
+    modelValue: {
+      type: String,
+      default: '',
+    },
+    width: {
+      type: String,
+      default: '300px',
+    },
+  },
+  emits: ['update:modelValue', 'change'],
+  data() {
+    return {
+      connections: [] as ConnectionModel[],
+      localValue: this.modelValue,
     }
-  }
-
-  private async setInitialConnection() {
-    const urlQueryId = this.$route.query.connectionId
-    if (urlQueryId) {
-      this.modelValue = urlQueryId as string
-    } else {
-      const { connectionService } = useServices()
-      const lastestId: string | undefined = await connectionService.getLeatestId()
-      this.modelValue = lastestId || (this.connections[0].id as string)
-    }
-  }
-
-  private async created() {
+  },
+  computed: {
+    ...mapGetters(['activeConnection']),
+  },
+  watch: {
+    modelValue(newVal: string) {
+      this.localValue = newVal
+    },
+    localValue(newVal: string) {
+      this.$emit('update:modelValue', newVal)
+      this.$emit('change', newVal)
+    },
+  },
+  async created() {
     await this.loadConnections()
-  }
-}
+  },
+  methods: {
+    getConnectionStatus(connectionId: string): boolean {
+      return isConnectionConnected(this.activeConnection, connectionId)
+    },
+    async loadConnections() {
+      const { connectionService } = useServices()
+      try {
+        this.connections = (await connectionService.getAll()) ?? []
+        if (this.connections.length > 0 && !this.localValue) {
+          await this.setInitialConnection()
+        }
+      } catch (error) {
+        this.$log.error(`ConnectionSelect: load all connections failed: ${error}`)
+      }
+    },
+    async setInitialConnection() {
+      const urlQueryId = this.$route.query.connectionId
+      if (urlQueryId) {
+        this.localValue = urlQueryId as string
+      } else {
+        const { connectionService } = useServices()
+        const lastestId: string | undefined = await connectionService.getLeatestId()
+        this.localValue = lastestId || (this.connections[0].id as string)
+      }
+    },
+  },
+})
 </script>
 
 <style lang="scss">

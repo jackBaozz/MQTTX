@@ -1,13 +1,10 @@
 import { expect } from 'chai'
-import { shallowMount, createLocalVue } from '@vue/test-utils'
-import Vuex from 'vuex'
+import { shallowMount } from '@vue/test-utils'
+import { createStore } from 'vuex'
 import EmptyPage from '@/components/EmptyPage.vue'
 
-const localVue = createLocalVue()
-localVue.use(Vuex)
-
 const mount = (showConnectionList: boolean, clickMethod: (value: boolean) => void = () => {}) => {
-  const store = new Vuex.Store({
+  const store = createStore({
     state: { showConnectionList },
     getters: {
       currentLang: () => 'en',
@@ -23,11 +20,16 @@ const mount = (showConnectionList: boolean, clickMethod: (value: boolean) => voi
     },
   })
   const wrapper = shallowMount(EmptyPage, {
-    localVue,
-    store,
-    propsData: { btnTitle: 'New Connection', clickMethod },
-    mocks: { $t: (key: string) => key },
-    stubs: { 'el-tooltip': { template: '<div><slot/></div>' }, ImportData: true },
+    props: { btnTitle: 'New Connection', clickMethod },
+    global: {
+      plugins: [store],
+      mocks: { $t: (key: string) => key },
+      stubs: {
+        'el-tooltip': { template: '<div><slot/></div>' },
+        'i18n-t': { template: '<p><slot name="emqx" /><slot name="cloud" /></p>' },
+        ImportData: true,
+      },
+    },
   })
   return { wrapper, store }
 }
@@ -40,13 +42,13 @@ describe('EmptyPage.vue', () => {
     await button.trigger('click')
     expect(store.state.showConnectionList).to.be.true
     expect(wrapper.find('.show-connections-button').exists()).to.be.false
-    wrapper.destroy()
+    wrapper.unmount()
   })
 
   it('has no show button while the connection list is visible', () => {
     const { wrapper } = mount(true)
     expect(wrapper.find('.show-connections-button').exists()).to.be.false
-    wrapper.destroy()
+    wrapper.unmount()
   })
 
   it('creates a connection from the first card', async () => {
@@ -54,14 +56,14 @@ describe('EmptyPage.vue', () => {
     const { wrapper } = mount(true, (value: boolean) => calls.push(value))
     await wrapper.find('[data-test="new-connection"]').trigger('click')
     expect(calls).to.deep.equal([false])
-    wrapper.destroy()
+    wrapper.unmount()
   })
 
   it('asks the parent to connect to the public broker from the second card', async () => {
     const { wrapper } = mount(true)
     await wrapper.find('[data-test="public-broker"]').trigger('click')
     expect(wrapper.emitted('quick-connect')).to.have.lengthOf(1)
-    wrapper.destroy()
+    wrapper.unmount()
   })
 
   it('opens the import data dialog from the third card', async () => {
@@ -69,7 +71,7 @@ describe('EmptyPage.vue', () => {
     expect(wrapper.vm.$data.showImportData).to.be.false
     await wrapper.find('[data-test="import-data"]').trigger('click')
     expect(wrapper.vm.$data.showImportData).to.be.true
-    wrapper.destroy()
+    wrapper.unmount()
   })
 
   it('renders the logo with decorative orbits only', () => {
@@ -77,6 +79,6 @@ describe('EmptyPage.vue', () => {
     expect(wrapper.find('.empty-page__hero .empty-page__logo').exists()).to.be.true
     expect(wrapper.findAll('svg').length).to.equal(1)
     expect(wrapper.find('svg.empty-page__orbits').attributes('aria-hidden')).to.equal('true')
-    wrapper.destroy()
+    wrapper.unmount()
   })
 })

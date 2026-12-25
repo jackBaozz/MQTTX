@@ -1,33 +1,29 @@
 import '../mocks/browserStorage'
 import { expect } from 'chai'
-import Vue from 'vue'
-import Vuex from 'vuex'
-import VueRouter from 'vue-router'
-import VueI18n from 'vue-i18n'
-import { createLocalVue, shallowMount, Wrapper } from '@vue/test-utils'
+import { h, nextTick } from 'vue'
+import { createStore } from 'vuex'
+import { createRouter, createMemoryHistory, Router } from 'vue-router'
+import { createI18n } from 'vue-i18n'
+import ElementPlus, { ElCheckbox } from 'element-plus'
+import { shallowMount, VueWrapper } from '@vue/test-utils'
 import { Container } from 'typedi'
 import MsgPublish from '@/components/MsgPublish.vue'
 import ConnectionService from '@/database/services/ConnectionService'
 import HistoryMessagePayloadService from '@/database/services/HistoryMessagePayloaderService'
 import HistoryMessageHeaderService from '@/database/services/HistoryMessageHeaderService'
 import messages from '@/lang'
-const ElementUI = require('element-ui')
 
-const localVue = createLocalVue()
-localVue.use(Vuex)
-localVue.use(ElementUI)
-localVue.use(VueRouter)
-localVue.use(VueI18n)
-const i18n = new VueI18n({
+const i18n = createI18n({
+  legacy: true,
   locale: 'en',
-  messages: messages,
+  messages: messages as any,
 })
 const settle = () => new Promise((resolve) => setTimeout(resolve))
-const translate = (key: string, values = {}) => String(i18n.t(key, values))
+const translate = (key: string, values = {}) => String(i18n.global.t(key, values))
 
 describe('MsgPublish per-connection input', () => {
   const originalGet = Container.get
-  let router: VueRouter
+  let router: Router
   let savedMessages: Record<string, PushMessageModel>
   let payloads: HistoryMessagePayloadModel[]
   let headers: HistoryMessageHeaderModel[]
@@ -36,38 +32,54 @@ describe('MsgPublish per-connection input', () => {
   let dialogs: { message: string; options: { confirmButtonText?: string } }[]
   let confirmResult: () => Promise<void>
   let properties: PushPropertiesModel | undefined
-  let wrapper: Wrapper<Vue>
+  let currentT: (key: string, values?: Record<string, unknown>) => string
+  let currentTc: (key: string, count?: number, values?: Record<string, unknown>) => string
+  let wrapper: VueWrapper<any>
   let vm: any
 
   const mount = async () => {
     wrapper = shallowMount(MsgPublish, {
-      localVue,
-      stubs: {
-        Editor: { template: '<div />', methods: { editorLayout: () => undefined } },
-        ElCheckbox: ElementUI.Checkbox,
-      },
-      store: new Vuex.Store({
-        state: { batchPublishEnabled: true },
-        getters: {
-          currentTheme: () => 'light',
-          batchPublishEnabled: (state) => state.batchPublishEnabled,
-          batchMaxItems: () => 100,
-          batchMaxBytes: () => 65536,
+      attachTo: document.body,
+      props: { editorHeight: 180, clientConnected: true },
+      global: {
+        plugins: [
+          ElementPlus,
+          createStore({
+            state: { batchPublishEnabled: true },
+            getters: {
+              currentTheme: () => 'light',
+              batchPublishEnabled: (state) => state.batchPublishEnabled,
+              batchMaxItems: () => 100,
+              batchMaxBytes: () => 65536,
+            },
+          }),
+          router,
+        ],
+        stubs: {
+          Editor: { template: '<div />', methods: { editorLayout: () => undefined } },
+          ElCheckbox,
+          ElBadge: { template: '<div><slot /></div>' },
+          ElTooltip: { template: '<div><slot /></div>' },
+          ElDropdown: { template: '<div><slot /><slot name="dropdown" /></div>' },
+          ElDropdownMenu: { template: '<div><slot /></div>' },
+          ElIcon: { template: '<i><slot /></i>' },
+          'el-icon-collection-tag': true,
+          'el-icon-document-copy': true,
+          'el-icon-set-up': true,
+          'el-icon-close': true,
         },
-      }),
-      propsData: { editorHeight: 180, clientConnected: true },
-      router,
-      mocks: {
-        $t: (key: string) => key,
-        $tc: (key: string, count?: number, values = {}) => (count === undefined ? key : i18n.tc(key, count, values)),
-        $confirm: (message: string, _title: string, options: { confirmButtonText?: string }) => {
-          dialogs.push({ message, options })
-          return confirmResult()
-        },
-        $message: {
-          error: (message: string) => errors.push(message),
-          warning: (message: string) => notices.push(message),
-          info: (message: string) => notices.push(message),
+        mocks: {
+          $t: (key: string, values?: Record<string, unknown>) => currentT(key, values),
+          $tc: (key: string, count?: number, values?: Record<string, unknown>) => currentTc(key, count, values),
+          $confirm: (message: string, _title: string, options: { confirmButtonText?: string }) => {
+            dialogs.push({ message, options })
+            return confirmResult()
+          },
+          $message: {
+            error: (message: string) => errors.push(message),
+            warning: (message: string) => notices.push(message),
+            info: (message: string) => notices.push(message),
+          },
         },
       },
     })
@@ -88,7 +100,10 @@ describe('MsgPublish per-connection input', () => {
     notices = []
     dialogs = []
     confirmResult = () => Promise.resolve()
-    i18n.locale = 'en'
+    i18n.global.locale = 'en'
+    currentT = (key: string) => key
+    currentTc = (key: string, count?: number, values = {}) =>
+      count === undefined ? key : i18n.global.tc(key, count, values)
     properties = undefined
     const byConnection =
       <T extends { connectionId?: string }>(list: T[]) =>
@@ -106,19 +121,22 @@ describe('MsgPublish per-connection input', () => {
       if (type === HistoryMessageHeaderService) return { getAll: byConnection(headers) }
       return {}
     }
-    // A real router, because another spec installs VueRouter globally and $route cannot be mocked.
-    router = new VueRouter({ routes: [{ path: '/recent_connections/:id', component: { render: (h) => h('div') } }] })
+    router = createRouter({
+      history: createMemoryHistory(),
+      routes: [{ path: '/recent_connections/:id', component: { render: () => h('div') } }],
+    })
     await router.push('/recent_connections/a')
+    await router.isReady()
     await mount()
   })
 
   afterEach(() => {
-    wrapper.destroy()
+    wrapper.unmount()
     Container.get = originalGet
   })
 
   it('accepts editor lifecycle and layout calls before the async editor mounts', () => {
-    const methods = (MsgPublish as any).options.methods
+    const methods = (MsgPublish as any).methods
     const pending = { $refs: {} }
     expect(() => methods.editorDestory.call(pending)).not.to.throw()
     expect(() => methods.editorInit.call(pending)).not.to.throw()
@@ -162,7 +180,7 @@ describe('MsgPublish per-connection input', () => {
     vm.msgRecord.payload = 'typed in B'
     await switchTo('a')
     expect(vm.msgRecord).to.deep.equal(inputA)
-    wrapper.destroy()
+    wrapper.unmount()
     await router.push('/recent_connections/b')
     await mount()
     expect(vm.msgRecord.payload).to.equal('typed in B')
@@ -215,7 +233,7 @@ describe('MsgPublish per-connection input', () => {
   it('sends a snapshot and points history at the sent payload', async () => {
     Object.assign(vm.msgRecord, { topic: 'request', payload: 'typed', payloadType: 'Plaintext' })
     await vm.send()
-    const [message, payloadType, afterSend] = wrapper.emitted('handleSend')![0]
+    const [message, payloadType, afterSend] = wrapper.emitted('handleSend')![0] as any[]
     expect(message).to.include({ topic: 'request', payload: 'typed', out: true })
     expect(message).not.to.have.property('payloadType')
     expect(payloadType).to.equal('Plaintext')
@@ -239,7 +257,7 @@ describe('MsgPublish per-connection input', () => {
     vm.MQTT5PropsForm = { payloadFormatIndicator: true }
     vm.MQTT5PropsSend = { payloadFormatIndicator: true }
     vm.handleHeaderChange({ topic: 'demo', qos: 2, retain: true, batch: true })
-    await Vue.nextTick()
+    await nextTick()
     expect(vm.msgRecord).to.include({ qos: 2, retain: true, batch: true })
     expect(vm.MQTT5PropsForm.payloadFormatIndicator).to.equal(true)
     expect(vm.MQTT5PropsSend.payloadFormatIndicator).to.equal(true)
@@ -268,23 +286,23 @@ describe('MsgPublish per-connection input', () => {
   })
 
   it('keeps line input unchanged when choosing a batch payload type and blocks invalid sends', async () => {
-    vm.$t = translate
+    currentT = translate
     Object.assign(vm.msgRecord, { batch: true, topic: 'demo', payload: '41\ninvalid', payloadType: 'Plaintext' })
     await vm.handleTypeChange('Hex')
     expect(vm.msgRecord.payload).to.equal('41\ninvalid')
     expect(notices).to.deep.equal([])
     expect(vm.batchState.error).to.equal('BATCH_LINE_ERROR')
-    await Vue.nextTick()
+    await nextTick()
     expect(wrapper.find('.batch-status').text()).to.include('Line 2').and.include('01 or FF')
     expect(wrapper.find('.batch-status').text()).not.to.include(' B / ')
     expect(wrapper.find('.batch-status').attributes('title')).to.equal(vm.batchError)
     await vm.send()
     expect(wrapper.emitted('handleSend')).to.equal(undefined)
     vm.msgRecord.payload = '41\n42'
-    await Vue.nextTick()
+    await nextTick()
     expect(wrapper.find('.batch-status').text()).to.include('6 B / 65536 B')
     await vm.send()
-    expect(wrapper.emitted('handleSend')![0][0]).to.include({ batch: true, payload: '41\n42' })
+    expect((wrapper.emitted('handleSend')![0] as any[])[0]).to.include({ batch: true, payload: '41\n42' })
   })
 
   it('clears retained Batch with an empty message without Batch markers', async () => {
@@ -293,21 +311,21 @@ describe('MsgPublish per-connection input', () => {
     vm.MQTT5PropsSend = { userProperties: { 'batch-format': 'v1', 'batch-size': '2', other: 'kept' } }
     vm.onClearRetainedMsgPublish()
     await settle()
-    const sent = wrapper.emitted('handleSend')![0][0]
+    const sent = (wrapper.emitted('handleSend')![0] as any[])[0]
     expect(sent).to.include({ batch: false, retain: true, payload: '', topic: 'demo' })
     expect(sent.properties.userProperties).to.deep.equal({ other: 'kept' })
     expect(vm.msgRecord).to.include({ payload: '', retain: true })
     expect(dialogs.map(({ message }) => message)).to.deep.equal(['connections.batchClearRetainedConfirm "demo"'])
   })
   it('shows the item limit in the translated status error', async () => {
-    vm.$t = (key: string, values: Record<string, number> = {}) => `${key} ${JSON.stringify(values)}`
+    currentT = (key: string, values: Record<string, unknown> = {}) => `${key} ${JSON.stringify(values)}`
     Object.assign(vm.msgRecord, { batch: true, topic: 'demo', payload: '\n'.repeat(120), payloadType: 'Plaintext' })
     expect(vm.batchError).to.equal('connections.batchItemsLimit {"count":120,"max":100}')
   })
 
   for (const count of [1, 2]) {
     it(`renders the batch status for ${count}`, async () => {
-      vm.$tc = i18n.tc.bind(i18n)
+      currentTc = i18n.global.tc.bind(i18n.global)
       Object.assign(vm.msgRecord, {
         batch: true,
         topic: 'demo',
@@ -316,8 +334,8 @@ describe('MsgPublish per-connection input', () => {
       })
       const units = { zh: '条', en: count === 1 ? 'item' : 'items', tr: 'öğe', ja: '件', hu: 'elem', ko: '개' }
       for (const [locale, unit] of Object.entries(units)) {
-        i18n.locale = locale
-        await Vue.nextTick()
+        i18n.global.locale = locale
+        await nextTick()
         expect(wrapper.find('.batch-status').text()).to.include(`${count}${locale === 'ko' ? '' : ' '}${unit} ·`)
         expect(wrapper.find('.batch-status').text()).not.to.include('|')
       }
@@ -340,10 +358,10 @@ describe('MsgPublish per-connection input', () => {
     vm.MQTT5PropsSend = { payloadFormatIndicator: false }
     for (const payloadType of ['Plaintext', 'Hex']) {
       vm.msgRecord.payloadType = payloadType
-      wrapper.find('.batch-checkbox').vm.$emit('change', true)
+      wrapper.findComponent('.batch-checkbox').vm.$emit('change', true)
       await settle()
       expect(vm.msgRecord).to.include({ batch: true, payloadType, qos: 1, retain: true })
-      wrapper.find('.batch-checkbox').vm.$emit('change', false)
+      wrapper.findComponent('.batch-checkbox').vm.$emit('change', false)
       await settle()
       expect(vm.msgRecord.batch).to.equal(false)
     }
@@ -352,11 +370,11 @@ describe('MsgPublish per-connection input', () => {
 
   it('confirms JSON and QoS changes before enabling Batch', async () => {
     let confirm!: () => void
-    vm.$t = translate
+    currentT = translate
     confirmResult = () => new Promise<void>((resolve) => (confirm = resolve))
     const payload = '{"a":1}\n{"a":2}'
     Object.assign(vm.msgRecord, { payload, payloadType: 'JSON', qos: 2 })
-    wrapper.find('.batch-checkbox').vm.$emit('change', true)
+    wrapper.findComponent('.batch-checkbox').vm.$emit('change', true)
     expect(dialogs.map(({ message }) => message)).to.deep.equal([
       'Enabling Batch will change these settings: JSON → Plaintext, QoS 2 → 1',
     ])
@@ -375,7 +393,7 @@ describe('MsgPublish per-connection input', () => {
     Object.assign(vm.msgRecord, { payload, payloadType: 'JSON', qos: 2, retain: true })
     vm.MQTT5PropsForm = { payloadFormatIndicator: true }
     vm.MQTT5PropsSend = { payloadFormatIndicator: true }
-    wrapper.find('.batch-checkbox').vm.$emit('change', true)
+    wrapper.findComponent('.batch-checkbox').vm.$emit('change', true)
     await settle()
     expect(vm.msgRecord).to.include({ batch: false, payloadType: 'JSON', payload, qos: 2, retain: true })
     expect(vm.MQTT5PropsForm.payloadFormatIndicator).to.equal(true)
@@ -407,8 +425,8 @@ describe('MsgPublish per-connection input', () => {
   it('lists and confirms turning Retain off for MQTT 3.1.1', async () => {
     await wrapper.setProps({ mqttVersion: '3.1.1' })
     Object.assign(vm.msgRecord, { payloadType: 'Plaintext', retain: true })
-    vm.$t = translate
-    wrapper.find('.batch-checkbox').vm.$emit('change', true)
+    currentT = translate
+    wrapper.findComponent('.batch-checkbox').vm.$emit('change', true)
     await settle()
     expect(dialogs.map(({ message }) => message)).to.deep.equal([
       'Enabling Batch will change these settings: Retain off',
@@ -418,12 +436,12 @@ describe('MsgPublish per-connection input', () => {
 
   it('confirms PFI once and turns it off in both property records', async () => {
     vm.msgRecord.payloadType = 'Plaintext'
-    vm.$t = translate
+    currentT = translate
     for (const source of ['MQTT5PropsForm', 'MQTT5PropsSend']) {
       vm.MQTT5PropsForm = {}
       vm.MQTT5PropsSend = {}
       vm[source] = { payloadFormatIndicator: true }
-      wrapper.find('.batch-checkbox').vm.$emit('change', true)
+      wrapper.findComponent('.batch-checkbox').vm.$emit('change', true)
       await settle()
       expect(dialogs[dialogs.length - 1].message).to.equal(
         'Enabling Batch will change these settings: Payload Format Indicator off',
@@ -431,7 +449,7 @@ describe('MsgPublish per-connection input', () => {
       expect(vm.msgRecord.batch).to.equal(true)
       expect(vm.MQTT5PropsForm.payloadFormatIndicator).to.equal(false)
       expect(vm.MQTT5PropsSend.payloadFormatIndicator).to.equal(false)
-      wrapper.find('.batch-checkbox').vm.$emit('change', false)
+      wrapper.findComponent('.batch-checkbox').vm.$emit('change', false)
       await settle()
     }
     expect(dialogs).to.have.length(2)
@@ -440,9 +458,9 @@ describe('MsgPublish per-connection input', () => {
   it('lists skipped Schema and scripts in the Batch confirmation', async () => {
     await wrapper.setProps({ batchProcessingActive: true })
     vm.msgRecord.payloadType = 'Plaintext'
-    vm.$t = translate
+    currentT = translate
     confirmResult = () => Promise.reject('cancel')
-    wrapper.find('.batch-checkbox').vm.$emit('change', true)
+    wrapper.findComponent('.batch-checkbox').vm.$emit('change', true)
     await settle()
     expect(dialogs.map(({ message }) => message)).to.deep.equal([
       'Enabling Batch will change these settings: Skip Schema and scripts',

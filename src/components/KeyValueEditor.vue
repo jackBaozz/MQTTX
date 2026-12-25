@@ -2,14 +2,14 @@
   <div class="key-value-editor">
     <div class="editor-header">
       <span class="editor-title">{{ title }}</span>
-      <el-button v-if="!disabled" icon="el-icon-plus" class="btn-props-plus" type="text" @click="addItem" />
+      <el-button v-if="!disabled" icon="el-icon-plus" class="btn-props-plus" link @click="addItem" />
     </div>
     <div class="editor-row" :style="{ 'max-height': maxHeight }">
       <div v-for="(item, index) in dataList" class="editor-row" :key="index">
         <el-input
           :ref="`KeyRef${index}`"
           placeholder="Key"
-          size="mini"
+          size="small"
           type="textarea"
           resize="none"
           :autosize="{ minRows: 1, maxRows: 3 }"
@@ -21,7 +21,7 @@
         <el-input
           :ref="`ValueRef${index}`"
           placeholder="Value"
-          size="mini"
+          size="small"
           type="textarea"
           resize="none"
           :autosize="{ minRows: 1, maxRows: 3 }"
@@ -30,15 +30,15 @@
           class="input-prop user-prop-value"
           @input="handleInputChange"
         />
-        <el-button v-if="!disabled" icon="el-icon-delete" class="btn-delete" type="text" @click="deleteItem(index)" />
+        <el-button v-if="!disabled" icon="el-icon-delete" class="btn-delete" link @click="deleteItem(index)" />
       </div>
     </div>
   </div>
 </template>
 
 <script lang="ts">
+import { defineComponent, PropType } from 'vue'
 import { userPropertiesToPairs } from '@/utils/mqtt5Properties'
-import { Component, Model, Prop, Vue, Watch } from 'vue-property-decorator'
 import isEmpty from 'lodash/isEmpty'
 
 interface KeyValueObj {
@@ -46,89 +46,106 @@ interface KeyValueObj {
   value: string
 }
 
-@Component
-export default class KeyValueEditor extends Vue {
-  @Prop({ required: false, default: '' }) private title!: string
-  @Prop({ required: false, default: '100%' }) private maxHeight!: string
-  @Prop({ required: false, default: false }) private disabled!: boolean
-  @Model('change', { type: Object }) private readonly value!: ClientPropertiesModel['userProperties'] | null
-
-  private dataList: KeyValueObj[] = []
-
-  @Watch('value')
-  private handleValueChanged(
-    val: ClientPropertiesModel['userProperties'],
-    oldVal: ClientPropertiesModel['userProperties'],
-  ) {
-    if (oldVal !== val) {
-      this.processObjToArry()
+export default defineComponent({
+  name: 'KeyValueEditor',
+  props: {
+    title: {
+      type: String,
+      required: false,
+      default: '',
+    },
+    maxHeight: {
+      type: String,
+      required: false,
+      default: '100%',
+    },
+    disabled: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
+    modelValue: {
+      type: Object as PropType<ClientPropertiesModel['userProperties'] | null>,
+      default: null,
+    },
+  },
+  emits: ['update:modelValue', 'change'],
+  data() {
+    return {
+      dataList: [] as KeyValueObj[],
     }
-  }
-
-  private handleInputChange() {
-    if (this.dataList.length === 0) {
-      this.$emit('change', null)
-      return
-    }
-    const objData: NonNullable<ClientPropertiesModel['userProperties']> = Object.create(null)
-    this.dataList.forEach(({ key, value }) => {
-      if (key === '') return
-      const objValue = objData[key]
-      objData[key] = objValue === undefined ? value : [...(Array.isArray(objValue) ? objValue : [objValue]), value]
-    })
-    this.$emit('change', objData)
-  }
-
-  private addItem() {
-    this.dataList.push({ key: '', value: '' })
-  }
-  private deleteItem(index: number) {
-    if (this.dataList.length > 1) {
-      this.dataList.splice(index, 1)
-      this.handleInputChange()
-    } else if (this.dataList.length === 1) {
-      this.dataList = [{ key: '', value: '' }]
-      this.$emit('change', null)
-    }
-  }
-
-  private processObjToArry() {
-    if (isEmpty(this.value)) {
-      this.dataList = [{ key: '', value: '' }]
-      return
-    }
-    this.dataList = userPropertiesToPairs(this.value)
-  }
-
-  private resizeInput() {
-    interface ResizeTextarea {
-      resizeTextarea: () => void
-    }
-    this.dataList.forEach((_, i) => {
-      if (this.$refs[`ValueRef${i}`]) {
-        const valueRef = this.$refs[`ValueRef${i}`]
-        if (Array.isArray(valueRef)) {
-          ;(valueRef[0] as unknown as ResizeTextarea).resizeTextarea()
-        }
+  },
+  watch: {
+    modelValue(val: ClientPropertiesModel['userProperties'], oldVal: ClientPropertiesModel['userProperties']) {
+      if (oldVal !== val) {
+        this.processObjToArry()
       }
-      if (this.$refs[`KeyRef${i}`]) {
-        const keyRef = this.$refs[`KeyRef${i}`]
-        if (Array.isArray(keyRef)) {
-          ;(keyRef[0] as unknown as ResizeTextarea).resizeTextarea()
-        }
-      }
-    })
-  }
-
-  private created() {
+    },
+  },
+  created() {
     this.processObjToArry()
     window.addEventListener('resize', this.resizeInput)
-  }
-
-  private beforeDestroy() {
+  },
+  beforeUnmount() {
     window.removeEventListener('resize', this.resizeInput)
-  }
-}
+  },
+  methods: {
+    handleInputChange() {
+      if (this.dataList.length === 0) {
+        this.$emit('update:modelValue', null)
+        this.$emit('change', null)
+        return
+      }
+      const objData: NonNullable<ClientPropertiesModel['userProperties']> = Object.create(null)
+      this.dataList.forEach(({ key, value }) => {
+        if (key === '') return
+        const objValue = objData[key]
+        objData[key] = objValue === undefined ? value : [...(Array.isArray(objValue) ? objValue : [objValue]), value]
+      })
+      this.$emit('update:modelValue', objData)
+      this.$emit('change', objData)
+    },
+    addItem() {
+      this.dataList.push({ key: '', value: '' })
+    },
+    deleteItem(index: number) {
+      if (this.dataList.length > 1) {
+        this.dataList.splice(index, 1)
+        this.handleInputChange()
+      } else if (this.dataList.length === 1) {
+        this.dataList = [{ key: '', value: '' }]
+        this.$emit('update:modelValue', null)
+        this.$emit('change', null)
+      }
+    },
+    processObjToArry() {
+      if (isEmpty(this.modelValue)) {
+        this.dataList = [{ key: '', value: '' }]
+        return
+      }
+      this.dataList = userPropertiesToPairs(this.modelValue)
+    },
+    resizeInput() {
+      interface ResizeTextarea {
+        resizeTextarea: () => void
+      }
+      this.dataList.forEach((_, i) => {
+        if (this.$refs[`ValueRef${i}`]) {
+          const valueRef = this.$refs[`ValueRef${i}`]
+          if (Array.isArray(valueRef)) {
+            ;(valueRef[0] as unknown as ResizeTextarea).resizeTextarea()
+          }
+        }
+        if (this.$refs[`KeyRef${i}`]) {
+          const keyRef = this.$refs[`KeyRef${i}`]
+          if (Array.isArray(keyRef)) {
+            ;(keyRef[0] as unknown as ResizeTextarea).resizeTextarea()
+          }
+        }
+      })
+    },
+  },
+})
 </script>
 
 <style lang="scss">

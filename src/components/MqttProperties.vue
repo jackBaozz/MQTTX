@@ -1,9 +1,8 @@
 <template>
   <div class="mqtt-properties">
-    <template v-for="field in propertyFields">
+    <template v-for="field in propertyFields" :key="field.key">
       <p
         v-if="properties[field.key]"
-        :key="field.key"
         :class="['properties', direction, { 'user-properties': field.key === 'userProperties' }]"
       >
         <template v-if="field.key === 'userProperties'">
@@ -35,34 +34,49 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop } from 'vue-property-decorator'
+import { defineComponent, PropType } from 'vue'
 import { userPropertiesToPairs } from '@/utils/mqtt5Properties'
 
 interface PropertyField {
   key: keyof PushPropertiesModel
 }
 
-@Component
-export default class MqttProperties extends Vue {
-  @Prop({ required: true }) public properties!: PushPropertiesModel
-  @Prop({ default: '' }) public direction!: string
-  @Prop({ default: true }) public showColon!: boolean
-
-  get userProperties(): { key: string; value: string }[] {
-    return userPropertiesToPairs(this.properties.userProperties)
-  }
-
-  private propertyFields: PropertyField[] = [
-    { key: 'subscriptionIdentifier' },
-    { key: 'contentType' },
-    { key: 'payloadFormatIndicator' },
-    { key: 'topicAlias' },
-    { key: 'responseTopic' },
-    { key: 'correlationData' },
-    { key: 'messageExpiryInterval' },
-    { key: 'userProperties' },
-  ]
-}
+export default defineComponent({
+  name: 'MqttProperties',
+  props: {
+    properties: {
+      type: Object as PropType<PushPropertiesModel>,
+      required: true,
+    },
+    direction: {
+      type: String,
+      default: '',
+    },
+    showColon: {
+      type: Boolean,
+      default: true,
+    },
+  },
+  data() {
+    return {
+      propertyFields: [
+        { key: 'subscriptionIdentifier' },
+        { key: 'contentType' },
+        { key: 'payloadFormatIndicator' },
+        { key: 'topicAlias' },
+        { key: 'responseTopic' },
+        { key: 'correlationData' },
+        { key: 'messageExpiryInterval' },
+        { key: 'userProperties' },
+      ] as PropertyField[],
+    }
+  },
+  computed: {
+    userProperties(): { key: string; value: string }[] {
+      return userPropertiesToPairs(this.properties.userProperties)
+    },
+  },
+})
 </script>
 
 <style lang="scss" scoped>

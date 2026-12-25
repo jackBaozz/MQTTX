@@ -3,24 +3,37 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Model } from 'vue-property-decorator'
+import { defineComponent } from 'vue'
 import { trackDrag } from '@/utils/trackDrag'
 
-@Component
-export default class ResizeHeight extends Vue {
-  @Model('change', { type: Number }) private readonly value!: number
-
-  private stopResizing: (() => void) | null = null
-
-  private handleMousedown(event: MouseEvent) {
-    const startValue = this.value
-    this.stopResizing = trackDrag(event, (dx, dy) => this.$emit('change', startValue - dy))
-  }
-
-  private beforeDestroy() {
+export default defineComponent({
+  name: 'ResizeHeight',
+  props: {
+    modelValue: {
+      type: Number,
+      required: true,
+    },
+  },
+  emits: ['update:modelValue', 'change'],
+  data() {
+    return {
+      stopResizing: null as (() => void) | null,
+    }
+  },
+  beforeUnmount() {
     this.stopResizing?.()
-  }
-}
+  },
+  methods: {
+    handleMousedown(event: MouseEvent) {
+      const startValue = this.modelValue
+      this.stopResizing = trackDrag(event, (_dx, dy) => {
+        const nextValue = startValue - dy
+        this.$emit('update:modelValue', nextValue)
+        this.$emit('change', nextValue)
+      })
+    },
+  },
+})
 </script>
 
 <style lang="scss">

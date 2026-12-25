@@ -1,7 +1,7 @@
 <template>
   <my-dialog
     :title="$t('connections.importData')"
-    :visible.sync="showDialog"
+    v-model:visible="showDialog"
     class="import-data"
     width="350px"
     :confirmLoading="confirmLoading"
@@ -32,10 +32,12 @@
         </el-col>
         <el-col :span="22">
           <el-form-item :label="$t('connections.importFile')">
-            <el-tooltip placement="top" :effect="theme !== 'light' ? 'light' : 'dark'" :open-delay="500">
-              <div slot="content" v-html="$t('connections.importConnectionsTip')"></div>
+            <el-tooltip placement="top" :effect="theme !== 'light' ? 'light' : 'dark'" :show-after="500">
+              <template #content>
+                <div v-html="$t('connections.importConnectionsTip')"></div>
+              </template>
               <a href="javascript:;" class="icon-tip">
-                <i class="el-icon-question"></i>
+                <el-icon class="el-icon-question"><el-icon-question /></el-icon>
               </a>
             </el-tooltip>
             <el-input size="small" v-model="record.filePath" @change="handleFilePathChange"></el-input>
@@ -43,7 +45,7 @@
         </el-col>
         <el-col :span="2">
           <a href="javascript:;" class="icon-upload" @click="getFileData">
-            <i class="el-icon-folder-opened"></i>
+            <el-icon class="el-icon-folder-opened"><el-icon-folder-opened /></el-icon>
           </a>
         </el-col>
         <el-collapse-transition>
@@ -55,7 +57,7 @@
             </el-col>
             <el-col :span="2">
               <a href="javascript:;" class="icon-upload icon-file-name">
-                <i class="el-icon-document-checked"></i>
+                <el-icon class="el-icon-document-checked"><el-icon-document-checked /></el-icon>
               </a>
             </el-col>
           </div>
@@ -66,23 +68,21 @@
       width="50%"
       :title="$t('settings.importProgress')"
       :close-on-click-modal="false"
-      :visible.sync="progressVisible"
+      v-model="progressVisible"
       append-to-body
     >
-      <el-progress
-        :percentage="getProgressNumber(this.importMsgsProgress)"
-        color="var(--color-main-green)"
-      ></el-progress>
+      <el-progress :percentage="getProgressNumber(importMsgsProgress)" color="var(--color-main-green)"></el-progress>
     </el-dialog>
   </my-dialog>
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
-import { Getter } from 'vuex-class'
+import { defineComponent } from 'vue'
+import { mapGetters } from 'vuex'
 import fs from 'fs'
 import castArray from 'lodash/castArray'
 import { dialog } from '@electron/remote'
+import type { ElLoading } from 'element-plus'
 import MyDialog from './MyDialog.vue'
 import useServices from '@/database/useServices'
 import {
@@ -91,8 +91,9 @@ import {
   recoverSpecialDataTypesFromString,
   recoverXMLElement,
 } from '@/utils/importExportTypes'
-import { ElLoadingComponent } from 'element-ui/types/loading'
 import { ConnectionBackupRecord, readConnectionBackup } from '@/utils/connectionBackup'
+
+type LoadingInstance = ReturnType<typeof ElLoading.service>
 
 type ImportFormat = 'JSON' | 'YAML' | 'XML' | 'CSV' | 'Excel'
 
@@ -103,334 +104,324 @@ interface ImportForm {
   fileContent: ConnectionBackupRecord[]
 }
 
-@Component({
+export default defineComponent({
+  name: 'ImportData',
   components: {
     MyDialog,
   },
-})
-export default class ImportData extends Vue {
-  @Getter('currentTheme') private theme!: Theme
-
-  @Prop({ default: false }) public visible!: boolean
-
-  private importMsgsProgress = 0
-  private showDialog: boolean = this.visible
-  private confirmLoading = false
-  private progressVisible = false
-  private record: ImportForm = {
-    importFormat: 'JSON',
-    filePath: '',
-    fileName: '',
-    fileContent: [],
-  }
-
-  @Watch('visible')
-  private onVisibleChanged(val: boolean) {
-    this.showDialog = val
-  }
-
-  @Watch('record.importFormat')
-  private onFormatChanged() {
-    this.record.fileContent = []
-    this.record.fileName = ''
-    this.record.filePath = ''
-  }
-
-  private handleFilePathChange(val: string) {
-    if (!val) {
-      return
+  props: {
+    visible: {
+      type: Boolean,
+      default: false,
+    },
+  },
+  emits: ['update:visible'],
+  data() {
+    return {
+      importMsgsProgress: 0,
+      showDialog: this.visible,
+      confirmLoading: false,
+      progressVisible: false,
+      record: {
+        importFormat: 'JSON',
+        filePath: '',
+        fileName: '',
+        fileContent: [],
+      } as ImportForm,
     }
-    this.readFilePath(val, this.getExtensionName())
-  }
-
-  private getExtensionName() {
-    const lowerFormat = this.record.importFormat.toLowerCase()
-    return lowerFormat === 'excel' ? 'xlsx' : lowerFormat
-  }
-
-  private getFileData() {
-    let loading: ElLoadingComponent | undefined = undefined
-    const extensionName = this.getExtensionName()
-    dialog
-      .showOpenDialog({
-        properties: ['openFile'],
-        filters: [{ name: '', extensions: [`${extensionName}`] }],
-      })
-      .then(async (res) => {
-        const { filePaths } = res
-        if (filePaths.length) {
-          loading = this.$loading({
-            target: '.import-data .el-dialog',
-            spinner: 'el-icon-loading',
-          })
-          const filePath = filePaths[0]
-          await this.readFilePath(filePath, extensionName)
-        }
-      })
-      .catch(() => {})
-      .finally(() => {
-        loading?.close()
-      })
-  }
-
-  private async getExcelContentByXlsx(filePath: string) {
-    let ExcelConvert: typeof import('xlsx')
-    let workbook: import('xlsx').WorkBook
-    try {
-      ExcelConvert = (await import('xlsx')).default
-      workbook = ExcelConvert.readFile(filePath, { cellDates: true, dateNF: 'dd/mm/yyyy' })
-    } catch (err) {
-      this.$message.error(`${this.$t('connections.readFileErr')}${(err as Error).message}`)
-      return
-    }
-    const sheets = workbook.Sheets
-    let caughtError = false
-    let content: any[] = []
-    for (const sheet in sheets) {
-      if (sheets.hasOwnProperty(sheet)) {
-        const oneSheetJson = ExcelConvert.utils.sheet_to_json(sheets[sheet])
-        content = content.concat(oneSheetJson)
-      }
-    }
-
-    const parseStringProps = (connection: any): ConnectionModel => {
-      let { messages, subscriptions, properties, will } = connection
-      try {
-        messages = JSON.parse(messages)
-        subscriptions = JSON.parse(subscriptions)
-        properties = JSON.parse(properties)
-        will = JSON.parse(will)
-      } catch (err) {
-        const error = err as unknown as Error
-        this.$message.error(error.toString())
-        caughtError = true
-      }
-      return Object.assign(connection, { messages, subscriptions, properties, will })
-    }
-    const jsonContent = content.map((connection): ConnectionModel => parseStringProps(connection))
-    if (!caughtError) {
-      this.assignValueToRecord(filePath, jsonContent)
-    }
-  }
-
-  private async readFilePath(filePath: string, extensionName: string) {
-    this.record.fileContent = []
-    this.record.fileName = ''
-    this.record.filePath = ''
-    if (extensionName === 'xlsx') {
-      await this.getExcelContentByXlsx(filePath)
-    } else {
-      await this.getFileContentByFs(filePath)
-    }
-  }
-
-  private async getFileContentByFs(filePath: string) {
-    let content: string
-    try {
-      content = await fs.promises.readFile(filePath, 'utf-8')
-    } catch (err) {
-      this.$message.error(`${this.$t('connections.readFileErr')}${(err as Error).message}`)
-      return
-    }
-    try {
-      const fileContent = await this.getDiffFormatData(content)
-      this.assignValueToRecord(filePath, fileContent)
-    } catch (err) {
-      this.$message.error((err as Error).toString())
-    }
-  }
-
-  private assignValueToRecord(filePath: string, fileContent: ConnectionBackupRecord[] | undefined) {
-    if (fileContent) {
-      const res = this.verifyFileContent(fileContent)
-      if (!res) {
-        this.$message.error(this.$tc('connections.fileContentRequired'))
+  },
+  computed: {
+    ...mapGetters({
+      theme: 'currentTheme',
+    }),
+  },
+  watch: {
+    visible(val: boolean) {
+      this.showDialog = val
+    },
+    'record.importFormat'() {
+      this.record.fileContent = []
+      this.record.fileName = ''
+      this.record.filePath = ''
+    },
+  },
+  methods: {
+    handleFilePathChange(val: string) {
+      if (!val) {
         return
       }
-      this.record.filePath = filePath
-      const nameIndex = filePath.split('/').length - 1
-      this.record.fileName = filePath.split('/')[nameIndex]
-      // Shallow freeze skips Vue 2's recursive getter/setter walk across large backups.
-      this.record.fileContent = Object.freeze(fileContent) as ConnectionBackupRecord[]
-    }
-  }
-
-  private verifyFileContent(data: ConnectionBackupRecord[]) {
-    try {
-      const { collections } = readConnectionBackup(data)
-      return !collections.length || this.record.importFormat === 'JSON'
-    } catch (error) {
-      return false
-    }
-  }
-
-  private async getDiffFormatData(content: string): Promise<ConnectionBackupRecord[] | undefined> {
-    switch (this.record.importFormat) {
-      case 'JSON':
-        return this.getJSONData(content)
-        break
-      case 'YAML':
-        return this.getYAMLData(content)
-        break
-      case 'CSV':
-        return this.getCSVData(content)
-        break
-      case 'XML':
-        return this.getXMLData(content)
-        break
-      default:
-        break
-    }
-  }
-
-  private getJSONData(data: string): ConnectionBackupRecord[] {
-    const _data = JSON.parse(data)
-    const fileContent: ConnectionBackupRecord[] = Array.isArray(_data) ? _data : [_data]
-    return fileContent
-  }
-
-  private async getYAMLData(data: string): Promise<ConnectionModel[]> {
-    const { default: YAML } = await import('js-yaml')
-    const fileContent = YAML.load(data) as ConnectionModel[]
-    return fileContent
-  }
-
-  private async getXMLData(data: string): Promise<ConnectionModel[]> {
-    // xml-js can return complete records from a truncated document.
-    const doc = new window.DOMParser().parseFromString(data, 'application/xml')
-    // Chromium inserts an XHTML error element. A user property named parsererror is valid.
-    const errors = doc.getElementsByTagNameNS('http://www.w3.org/1999/xhtml', 'parsererror')
-    if (doc.documentElement.nodeName !== 'root' || errors.length) {
-      throw new Error('Invalid XML backup')
-    }
-    const { default: XMLConvert } = await import('xml-js')
-    const { root } = XMLConvert.xml2js(data, {
-      compact: true,
-      ignoreComment: true,
-      ignoreDeclaration: true,
-      ignoreInstruction: true,
-      ignoreAttributes: true,
-      ignoreDoctype: true,
-    }) as any
-    // { root: { oneConnection: {} or [] } }, or { root: {} } for a single connection
-    const connections = recoverXMLElement('root', root.oneConnection ?? root)
-    return castArray(connections ?? []).map((connection) => ({
-      ...connection,
-      // An empty list is null in older exports, and a list with one item is not an array.
-      messages: castArray(connection.messages ?? []),
-      subscriptions: castArray(connection.subscriptions ?? []),
-    }))
-  }
-
-  private async getCSVData(data: string): Promise<ConnectionModel[]> {
-    const { default: CSVConvert } = await import('csvtojson')
-    const fileContent: ConnectionModel[] = []
-    await CSVConvert()
-      .fromString(data)
-      .subscribe((jsonObj) => {
-        const formatObj = (obj: any) => {
-          if (obj) {
-            const objStr = typeof obj === 'string' ? obj : JSON.stringify(obj)
-            const objStrFormat = recoverSpecialDataTypesFromString(objStr)
-              .replace(/"=\\"(\d+\.(\d+)?0)\\""/g, '"$1"')
-              .replace(/:"true"/g, ':true')
-              .replace(/:"false"/g, ':false')
-            return JSON.parse(objStrFormat)
+      this.readFilePath(val, this.getExtensionName())
+    },
+    getExtensionName() {
+      const lowerFormat = this.record.importFormat.toLowerCase()
+      return lowerFormat === 'excel' ? 'xlsx' : lowerFormat
+    },
+    getFileData() {
+      let loading: LoadingInstance | undefined = undefined
+      const extensionName = this.getExtensionName()
+      dialog
+        .showOpenDialog({
+          properties: ['openFile'],
+          filters: [{ name: '', extensions: [`${extensionName}`] }],
+        })
+        .then(async (res) => {
+          const { filePaths } = res
+          if (filePaths.length) {
+            loading = this.$loading({
+              target: '.import-data .el-dialog',
+            })
+            const filePath = filePaths[0]
+            await this.readFilePath(filePath, extensionName)
           }
-          return obj
+        })
+        .catch(() => {})
+        .finally(() => {
+          loading?.close()
+        })
+    },
+    async getExcelContentByXlsx(filePath: string) {
+      let ExcelConvert: typeof import('xlsx')
+      let workbook: import('xlsx').WorkBook
+      try {
+        ExcelConvert = (await import('xlsx')).default
+        workbook = ExcelConvert.readFile(filePath, { cellDates: true, dateNF: 'dd/mm/yyyy' })
+      } catch (err) {
+        this.$message.error(`${this.$t('connections.readFileErr')}${(err as Error).message}`)
+        return
+      }
+      const sheets = workbook.Sheets
+      let caughtError = false
+      let content: any[] = []
+      for (const sheet in sheets) {
+        if (sheets.hasOwnProperty(sheet)) {
+          const oneSheetJson = ExcelConvert.utils.sheet_to_json(sheets[sheet])
+          content = content.concat(oneSheetJson)
         }
+      }
 
-        let { messages, subscriptions, properties, will, ...otherProps } = jsonObj
-
-        if (messages === emptyArray) messages = []
-        if (subscriptions === emptyArray) subscriptions = []
-
+      const parseStringProps = (connection: any): ConnectionModel => {
+        let { messages, subscriptions, properties, will } = connection
         try {
-          messages = formatObj(messages)
-          subscriptions = formatObj(subscriptions)
-          properties = formatObj(properties)
-          will = formatObj(will)
-          otherProps = formatObj(otherProps)
-          // Convert string number to number
-          Object.keys(otherProps).forEach((item) => {
-            if (typeof otherProps[item] === 'string' && otherProps[item] !== '' && !stringProps.includes(item)) {
-              const numValue = Number(otherProps[item])
-              otherProps[item] = !isNaN(numValue) ? numValue : otherProps[item]
-            }
-          })
-          fileContent.push({ messages, subscriptions, properties, will, ...otherProps })
+          messages = JSON.parse(messages)
+          subscriptions = JSON.parse(subscriptions)
+          properties = JSON.parse(properties)
+          will = JSON.parse(will)
         } catch (err) {
           const error = err as unknown as Error
           this.$message.error(error.toString())
+          caughtError = true
         }
-      })
-    return fileContent
-  }
-
-  private async importData() {
-    this.confirmLoading = true
-    try {
-      const { connectionService } = useServices()
-      const useJsonFileImport =
-        this.record.importFormat === 'JSON' && Boolean(this.record.filePath) && Boolean(this.record.fileName)
-      if (!this.record.fileContent.length && !useJsonFileImport) {
-        this.$message.error(this.$tc('connections.uploadFileTip'))
+        return Object.assign(connection, { messages, subscriptions, properties, will })
+      }
+      const jsonContent = content.map((connection): ConnectionModel => parseStringProps(connection))
+      if (!caughtError) {
+        this.assignValueToRecord(filePath, jsonContent)
+      }
+    },
+    async readFilePath(filePath: string, extensionName: string) {
+      this.record.fileContent = []
+      this.record.fileName = ''
+      this.record.filePath = ''
+      if (extensionName === 'xlsx') {
+        await this.getExcelContentByXlsx(filePath)
+      } else {
+        await this.getFileContentByFs(filePath)
+      }
+    },
+    async getFileContentByFs(filePath: string) {
+      let content: string
+      try {
+        content = await fs.promises.readFile(filePath, 'utf-8')
+      } catch (err) {
+        this.$message.error(`${this.$t('connections.readFileErr')}${(err as Error).message}`)
         return
       }
-      this.progressVisible = true
-      let importDataResult: string
-      if (useJsonFileImport && typeof connectionService.importJsonFile === 'function') {
-        // Release the renderer's parsed array before main reads the file directly from disk.
-        this.record.fileContent = []
-        importDataResult = await connectionService.importJsonFile(this.record.filePath, (progress) => {
-          this.importMsgsProgress = progress
-        })
-      } else {
-        importDataResult = await connectionService.import(this.record.fileContent, (progress) => {
-          this.importMsgsProgress = progress
-        })
+      try {
+        const fileContent = await this.getDiffFormatData(content)
+        this.assignValueToRecord(filePath, fileContent)
+      } catch (err) {
+        this.$message.error((err as Error).toString())
       }
-      if (importDataResult === 'ok') {
-        this.record.fileContent = []
-        this.$message.success(this.$tc('common.importSuccess'))
-        setTimeout(() => {
-          this.resetData()
-          location.reload()
-        }, 2000)
-      } else {
+    },
+    assignValueToRecord(filePath: string, fileContent: ConnectionBackupRecord[] | undefined) {
+      if (fileContent) {
+        const res = this.verifyFileContent(fileContent)
+        if (!res) {
+          this.$message.error(this.$tc('connections.fileContentRequired'))
+          return
+        }
+        this.record.filePath = filePath
+        const nameIndex = filePath.split('/').length - 1
+        this.record.fileName = filePath.split('/')[nameIndex]
+        // Shallow freeze skips Vue's recursive observation walk across large backups.
+        this.record.fileContent = Object.freeze(fileContent) as ConnectionBackupRecord[]
+      }
+    },
+    verifyFileContent(data: ConnectionBackupRecord[]) {
+      try {
+        const { collections } = readConnectionBackup(data)
+        return !collections.length || this.record.importFormat === 'JSON'
+      } catch (error) {
+        return false
+      }
+    },
+    async getDiffFormatData(content: string): Promise<ConnectionBackupRecord[] | undefined> {
+      switch (this.record.importFormat) {
+        case 'JSON':
+          return this.getJSONData(content)
+        case 'YAML':
+          return this.getYAMLData(content)
+        case 'CSV':
+          return this.getCSVData(content)
+        case 'XML':
+          return this.getXMLData(content)
+        default:
+          break
+      }
+    },
+    getJSONData(data: string): ConnectionBackupRecord[] {
+      const _data = JSON.parse(data)
+      const fileContent: ConnectionBackupRecord[] = Array.isArray(_data) ? _data : [_data]
+      return fileContent
+    },
+    async getYAMLData(data: string): Promise<ConnectionModel[]> {
+      const { default: YAML } = await import('js-yaml')
+      const fileContent = YAML.load(data) as ConnectionModel[]
+      return fileContent
+    },
+    async getXMLData(data: string): Promise<ConnectionModel[]> {
+      // xml-js can return complete records from a truncated document.
+      const doc = new window.DOMParser().parseFromString(data, 'application/xml')
+      // Chromium inserts an XHTML error element. A user property named parsererror is valid.
+      const errors = doc.getElementsByTagNameNS('http://www.w3.org/1999/xhtml', 'parsererror')
+      if (doc.documentElement.nodeName !== 'root' || errors.length) {
+        throw new Error('Invalid XML backup')
+      }
+      const { default: XMLConvert } = await import('xml-js')
+      const { root } = XMLConvert.xml2js(data, {
+        compact: true,
+        ignoreComment: true,
+        ignoreDeclaration: true,
+        ignoreInstruction: true,
+        ignoreAttributes: true,
+        ignoreDoctype: true,
+      }) as any
+      // { root: { oneConnection: {} or [] } }, or { root: {} } for a single connection
+      const connections = recoverXMLElement('root', root.oneConnection ?? root)
+      return castArray(connections ?? []).map((connection) => ({
+        ...connection,
+        // An empty list is null in older exports, and a list with one item is not an array.
+        messages: castArray(connection.messages ?? []),
+        subscriptions: castArray(connection.subscriptions ?? []),
+      }))
+    },
+    async getCSVData(data: string): Promise<ConnectionModel[]> {
+      const { default: CSVConvert } = await import('csvtojson')
+      const fileContent: ConnectionModel[] = []
+      await CSVConvert()
+        .fromString(data)
+        .subscribe((jsonObj) => {
+          const formatObj = (obj: any) => {
+            if (obj) {
+              const objStr = typeof obj === 'string' ? obj : JSON.stringify(obj)
+              const objStrFormat = recoverSpecialDataTypesFromString(objStr)
+                .replace(/"=\\"(\d+\.(\d+)?0)\\""/g, '"$1"')
+                .replace(/:"true"/g, ':true')
+                .replace(/:"false"/g, ':false')
+              return JSON.parse(objStrFormat)
+            }
+            return obj
+          }
+
+          let { messages, subscriptions, properties, will, ...otherProps } = jsonObj
+
+          if (messages === emptyArray) messages = []
+          if (subscriptions === emptyArray) subscriptions = []
+
+          try {
+            messages = formatObj(messages)
+            subscriptions = formatObj(subscriptions)
+            properties = formatObj(properties)
+            will = formatObj(will)
+            otherProps = formatObj(otherProps)
+            // Convert string number to number
+            Object.keys(otherProps).forEach((item) => {
+              if (typeof otherProps[item] === 'string' && otherProps[item] !== '' && !stringProps.includes(item)) {
+                const numValue = Number(otherProps[item])
+                otherProps[item] = !isNaN(numValue) ? numValue : otherProps[item]
+              }
+            })
+            fileContent.push({ messages, subscriptions, properties, will, ...otherProps })
+          } catch (err) {
+            const error = err as unknown as Error
+            this.$message.error(error.toString())
+          }
+        })
+      return fileContent
+    },
+    async importData() {
+      this.confirmLoading = true
+      try {
+        const { connectionService } = useServices()
+        const useJsonFileImport =
+          this.record.importFormat === 'JSON' && Boolean(this.record.filePath) && Boolean(this.record.fileName)
+        if (!this.record.fileContent.length && !useJsonFileImport) {
+          this.$message.error(this.$tc('connections.uploadFileTip'))
+          return
+        }
+        this.progressVisible = true
+        let importDataResult: string
+        if (useJsonFileImport && typeof connectionService.importJsonFile === 'function') {
+          // Release the renderer's parsed array before main reads the file directly from disk.
+          this.record.fileContent = []
+          importDataResult = await connectionService.importJsonFile(this.record.filePath, (progress) => {
+            this.importMsgsProgress = progress
+          })
+        } else {
+          importDataResult = await connectionService.import(this.record.fileContent, (progress) => {
+            this.importMsgsProgress = progress
+          })
+        }
+        if (importDataResult === 'ok') {
+          this.record.fileContent = []
+          this.$message.success(this.$tc('common.importSuccess'))
+          setTimeout(() => {
+            this.resetData()
+            location.reload()
+          }, 2000)
+        } else {
+          this.progressVisible = false
+          this.$message.error(importDataResult)
+        }
+      } catch (err) {
         this.progressVisible = false
-        this.$message.error(importDataResult)
+        const error = err as unknown as Error
+        this.$message.error(error.toString())
+      } finally {
+        this.confirmLoading = false
       }
-    } catch (err) {
+    },
+    resetData() {
       this.progressVisible = false
-      const error = err as unknown as Error
-      this.$message.error(error.toString())
-    } finally {
-      this.confirmLoading = false
-    }
-  }
-
-  private resetData() {
-    this.progressVisible = false
-    this.showDialog = false
-    this.$emit('update:visible', false)
-    this.record = {
-      importFormat: 'JSON',
-      filePath: '',
-      fileName: '',
-      fileContent: [],
-    }
-    this.importMsgsProgress = 0
-  }
-
-  private getProgressNumber(progress: number | string) {
-    return Number((typeof progress === 'string' ? Number(progress) * 100 : progress * 100).toFixed(1))
-  }
-}
+      this.showDialog = false
+      this.$emit('update:visible', false)
+      this.record = {
+        importFormat: 'JSON',
+        filePath: '',
+        fileName: '',
+        fileContent: [],
+      }
+      this.importMsgsProgress = 0
+    },
+    getProgressNumber(progress: number | string) {
+      return Number((typeof progress === 'string' ? Number(progress) * 100 : progress * 100).toFixed(1))
+    },
+  },
+})
 </script>
 
 <style lang="scss">
-@import '~@/assets/scss/mixins.scss';
+@import '@/assets/scss/mixins.scss';
 
 .import-data {
   .el-dialog__body {

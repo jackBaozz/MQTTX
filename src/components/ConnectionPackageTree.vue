@@ -3,16 +3,16 @@
     <div class="tree-toolbar">
       <el-input
         v-model="searchKeyword"
-        size="mini"
+        size="small"
         clearable
         prefix-icon="el-icon-search"
         class="tree-search"
         :placeholder="$t('connections.pkgSearchPlaceholder')"
       />
       <div class="tree-actions">
-        <el-button type="text" size="mini" @click="selectAll">{{ $t('connections.pkgSelectAll') }}</el-button>
-        <el-button type="text" size="mini" @click="clearSelection">{{ $t('connections.pkgClearSelection') }}</el-button>
-        <el-button type="text" size="mini" @click="selectGroupsOnly">
+        <el-button link size="small" @click="selectAll">{{ $t('connections.pkgSelectAll') }}</el-button>
+        <el-button link size="small" @click="clearSelection">{{ $t('connections.pkgClearSelection') }}</el-button>
+        <el-button link size="small" @click="selectGroupsOnly">
           {{ $t('connections.pkgSelectGroupsOnly') }}
         </el-button>
       </div>
@@ -37,25 +37,31 @@
         :filter-node-method="filterNode"
         @check="handleCheck"
       >
-        <span slot-scope="{ data }" class="pkg-tree-node">
-          <i v-if="data.isCollection" class="el-icon-folder pkg-node-icon"></i>
-          <i v-else class="iconfont icon-connections pkg-node-icon"></i>
-          <span class="pkg-node-name" :title="data.name">{{ data.name }}</span>
-          <span v-if="!data.isCollection" class="pkg-node-meta">{{ data.host }}:{{ data.port }}</span>
-        </span>
+        <template #default="{ data }">
+          <span class="pkg-tree-node">
+            <el-icon v-if="data.isCollection" class="el-icon-folder pkg-node-icon"><el-icon-folder /></el-icon>
+            <i v-else class="iconfont icon-connections pkg-node-icon"></i>
+            <span class="pkg-node-name" :title="data.name">{{ data.name }}</span>
+            <span v-if="!data.isCollection" class="pkg-node-meta">{{ data.host }}:{{ data.port }}</span>
+          </span>
+        </template>
       </el-tree>
     </div>
   </div>
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
-import { ElTree } from 'element-ui/types/tree'
+import { defineComponent, PropType } from 'vue'
 
 interface FlatIndex {
   parentById: Map<string, string | null>
   collectionIds: string[]
   connectionIds: string[]
+}
+
+interface TreeRef {
+  filter: (value: string) => void
+  setCheckedKeys: (keys: string[]) => void
 }
 
 const buildIndex = (nodes: ConnectionModelTree[]): FlatIndex => {
@@ -93,157 +99,160 @@ const collectAncestors = (id: string, parentById: Map<string, string | null>): s
   return ancestors
 }
 
-@Component
-export default class ConnectionPackageTree extends Vue {
-  @Prop({ default: () => [] }) public treeData!: ConnectionModelTree[]
-  @Prop({ default: () => [] }) public checkedKeys!: string[]
-  @Prop({ default: true }) public defaultExpandAll!: boolean
-
-  private searchKeyword = ''
-  private internalCheckedKeys: string[] = []
-  private filterTimer: ReturnType<typeof setTimeout> | null = null
-  private treeProps = {
-    label: 'name',
-    children: 'children',
-  }
-
-  private get index(): FlatIndex {
-    return buildIndex(this.treeData)
-  }
-
-  private get selectedConnectionCount(): number {
-    const connSet = new Set(this.index.connectionIds)
-    return this.internalCheckedKeys.filter((id) => connSet.has(id)).length
-  }
-
-  private get selectedCollectionCount(): number {
-    const colSet = new Set(this.index.collectionIds)
-    return this.internalCheckedKeys.filter((id) => colSet.has(id)).length
-  }
-
-  @Watch('searchKeyword')
-  private onSearchKeywordChanged(val: string) {
-    if (this.filterTimer !== null) {
-      clearTimeout(this.filterTimer)
+export default defineComponent({
+  name: 'ConnectionPackageTree',
+  props: {
+    treeData: {
+      type: Array as PropType<ConnectionModelTree[]>,
+      default: () => [],
+    },
+    checkedKeys: {
+      type: Array as PropType<string[]>,
+      default: () => [],
+    },
+    defaultExpandAll: {
+      type: Boolean,
+      default: true,
+    },
+  },
+  emits: ['change'],
+  data() {
+    return {
+      searchKeyword: '',
+      internalCheckedKeys: [] as string[],
+      filterTimer: null as ReturnType<typeof setTimeout> | null,
+      treeProps: {
+        label: 'name',
+        children: 'children',
+      },
     }
-    this.filterTimer = setTimeout(() => {
-      const tree = this.$refs.tree as ElTree<string, ConnectionModelTree> | undefined
-      tree?.filter(val)
-    }, 120)
-  }
-
-  @Watch('checkedKeys', { immediate: true })
-  private onCheckedKeysPropChanged(keys: string[]) {
-    const next = this.withAncestors(keys ?? [])
-    this.internalCheckedKeys = next
-    this.$nextTick(() => {
-      const tree = this.$refs.tree as ElTree<string, ConnectionModelTree> | undefined
-      tree?.setCheckedKeys(next)
-    })
-  }
-
-  @Watch('treeData')
-  private onTreeDataChanged() {
-    this.$nextTick(() => {
-      const tree = this.$refs.tree as ElTree<string, ConnectionModelTree> | undefined
-      tree?.setCheckedKeys(this.internalCheckedKeys)
-      if (this.searchKeyword) {
-        tree?.filter(this.searchKeyword)
+  },
+  computed: {
+    index(): FlatIndex {
+      return buildIndex(this.treeData)
+    },
+    selectedConnectionCount(): number {
+      const connSet = new Set(this.index.connectionIds)
+      return this.internalCheckedKeys.filter((id) => connSet.has(id)).length
+    },
+    selectedCollectionCount(): number {
+      const colSet = new Set(this.index.collectionIds)
+      return this.internalCheckedKeys.filter((id) => colSet.has(id)).length
+    },
+  },
+  watch: {
+    searchKeyword(val: string) {
+      if (this.filterTimer !== null) {
+        clearTimeout(this.filterTimer)
       }
-    })
-  }
-
-  private filterNode(value: string, data: ConnectionModelTree): boolean {
-    if (!value) return true
-    const query = value.trim().toLowerCase()
-    if (!query) return true
-    const nameMatch = (data.name ?? '').toLowerCase().includes(query)
-    if (nameMatch) return true
-    if (!data.isCollection) {
-      const endpoint = `${data.host ?? ''}:${data.port ?? ''}`.toLowerCase()
-      return endpoint.includes(query)
-    }
-    return false
-  }
-
-  private withAncestors(keys: string[]): string[] {
-    const connSet = new Set(this.index.connectionIds)
-    const result = new Set<string>(keys)
-    for (const key of keys) {
-      if (connSet.has(key)) {
-        for (const ancestorId of collectAncestors(key, this.index.parentById)) {
-          result.add(ancestorId)
+      this.filterTimer = setTimeout(() => {
+        const tree = this.$refs.tree as TreeRef | undefined
+        tree?.filter(val)
+      }, 120)
+    },
+    checkedKeys: {
+      immediate: true,
+      handler(keys: string[]) {
+        const next = this.withAncestors(keys ?? [])
+        this.internalCheckedKeys = next
+        this.$nextTick(() => {
+          const tree = this.$refs.tree as TreeRef | undefined
+          tree?.setCheckedKeys(next)
+        })
+      },
+    },
+    treeData() {
+      this.$nextTick(() => {
+        const tree = this.$refs.tree as TreeRef | undefined
+        tree?.setCheckedKeys(this.internalCheckedKeys)
+        if (this.searchKeyword) {
+          tree?.filter(this.searchKeyword)
         }
-      }
-    }
-    return Array.from(result)
-  }
-
-  private handleCheck(data: ConnectionModelTree, checkedInfo: { checkedKeys: string[] }) {
-    let nextKeys = checkedInfo.checkedKeys.slice()
-    // Checking a connection pulls in its ancestor groups; checking a group stays strictly on that group.
-    if (data && !data.isCollection && data.id && nextKeys.includes(data.id)) {
-      nextKeys = this.withAncestors(nextKeys)
-      const tree = this.$refs.tree as ElTree<string, ConnectionModelTree> | undefined
-      tree?.setCheckedKeys(nextKeys)
-    }
-    this.internalCheckedKeys = nextKeys
-    this.emitChange()
-  }
-
-  private emitChange() {
-    this.$emit('change', {
-      checkedKeys: this.getCheckedKeys(),
-      connectionIds: this.getCheckedConnectionIds(),
-      collectionIds: this.getCheckedCollectionIds(),
-    })
-  }
-
-  public getCheckedKeys(): string[] {
-    return this.internalCheckedKeys.slice()
-  }
-
-  public getCheckedConnectionIds(): string[] {
-    const connSet = new Set(this.index.connectionIds)
-    return this.internalCheckedKeys.filter((id) => connSet.has(id))
-  }
-
-  public getCheckedCollectionIds(): string[] {
-    const colSet = new Set(this.index.collectionIds)
-    return this.internalCheckedKeys.filter((id) => colSet.has(id))
-  }
-
-  public setCheckedKeys(keys: string[]) {
-    const next = this.withAncestors(keys)
-    this.internalCheckedKeys = next
-    const tree = this.$refs.tree as ElTree<string, ConnectionModelTree> | undefined
-    tree?.setCheckedKeys(next)
-    this.emitChange()
-  }
-
-  public selectAll() {
-    const all = [...this.index.collectionIds, ...this.index.connectionIds]
-    this.setCheckedKeys(all)
-  }
-
-  public clearSelection() {
-    this.internalCheckedKeys = []
-    const tree = this.$refs.tree as ElTree<string, ConnectionModelTree> | undefined
-    tree?.setCheckedKeys([])
-    this.emitChange()
-  }
-
-  public selectGroupsOnly() {
-    this.setCheckedKeys(this.index.collectionIds.slice())
-  }
-
-  private beforeDestroy() {
+      })
+    },
+  },
+  beforeUnmount() {
     if (this.filterTimer !== null) {
       clearTimeout(this.filterTimer)
       this.filterTimer = null
     }
-  }
-}
+  },
+  methods: {
+    filterNode(value: string, data: ConnectionModelTree): boolean {
+      if (!value) return true
+      const query = value.trim().toLowerCase()
+      if (!query) return true
+      const nameMatch = (data.name ?? '').toLowerCase().includes(query)
+      if (nameMatch) return true
+      if (!data.isCollection) {
+        const endpoint = `${data.host ?? ''}:${data.port ?? ''}`.toLowerCase()
+        return endpoint.includes(query)
+      }
+      return false
+    },
+    withAncestors(keys: string[]): string[] {
+      const connSet = new Set(this.index.connectionIds)
+      const result = new Set<string>(keys)
+      for (const key of keys) {
+        if (connSet.has(key)) {
+          for (const ancestorId of collectAncestors(key, this.index.parentById)) {
+            result.add(ancestorId)
+          }
+        }
+      }
+      return Array.from(result)
+    },
+    handleCheck(data: ConnectionModelTree, checkedInfo: { checkedKeys: string[] }) {
+      let nextKeys = checkedInfo.checkedKeys.slice()
+      // Checking a connection pulls in its ancestor groups; checking a group stays strictly on that group.
+      if (data && !data.isCollection && data.id && nextKeys.includes(data.id)) {
+        nextKeys = this.withAncestors(nextKeys)
+        const tree = this.$refs.tree as TreeRef | undefined
+        tree?.setCheckedKeys(nextKeys)
+      }
+      this.internalCheckedKeys = nextKeys
+      this.emitChange()
+    },
+    emitChange() {
+      this.$emit('change', {
+        checkedKeys: this.getCheckedKeys(),
+        connectionIds: this.getCheckedConnectionIds(),
+        collectionIds: this.getCheckedCollectionIds(),
+      })
+    },
+    getCheckedKeys(): string[] {
+      return this.internalCheckedKeys.slice()
+    },
+    getCheckedConnectionIds(): string[] {
+      const connSet = new Set(this.index.connectionIds)
+      return this.internalCheckedKeys.filter((id) => connSet.has(id))
+    },
+    getCheckedCollectionIds(): string[] {
+      const colSet = new Set(this.index.collectionIds)
+      return this.internalCheckedKeys.filter((id) => colSet.has(id))
+    },
+    setCheckedKeys(keys: string[]) {
+      const next = this.withAncestors(keys)
+      this.internalCheckedKeys = next
+      const tree = this.$refs.tree as TreeRef | undefined
+      tree?.setCheckedKeys(next)
+      this.emitChange()
+    },
+    selectAll() {
+      const all = [...this.index.collectionIds, ...this.index.connectionIds]
+      this.setCheckedKeys(all)
+    },
+    clearSelection() {
+      this.internalCheckedKeys = []
+      const tree = this.$refs.tree as TreeRef | undefined
+      tree?.setCheckedKeys([])
+      this.emitChange()
+    },
+    selectGroupsOnly() {
+      this.setCheckedKeys(this.index.collectionIds.slice())
+    },
+  },
+})
 </script>
 
 <style lang="scss" scoped>
@@ -275,11 +284,11 @@ export default class ConnectionPackageTree extends Vue {
     border-radius: 6px;
     padding: 6px 4px;
     background-color: var(--color-bg-normal);
-    ::v-deep .el-tree {
+    :deep(.el-tree) {
       background-color: transparent;
       color: var(--color-text-default);
     }
-    ::v-deep .el-tree-node__content:hover {
+    :deep(.el-tree-node__content:hover) {
       background-color: var(--color-bg-item);
     }
   }

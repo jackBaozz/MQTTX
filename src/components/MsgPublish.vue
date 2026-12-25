@@ -15,18 +15,17 @@
                 </el-col>
                 <el-col :span="24">
                   <el-form-item :label="$t('connections.contentType')" prop="contentType">
-                    <el-input size="mini" v-model="MQTT5PropsForm.contentType"></el-input>
+                    <el-input size="small" v-model="MQTT5PropsForm.contentType"></el-input>
                   </el-form-item>
                 </el-col>
                 <el-col :span="24">
                   <el-form-item :label="$t('connections.payloadFormatIndicator')" prop="payloadFormatIndicator">
                     <el-switch
-                      size="mini"
+                      size="small"
                       v-model="MQTT5PropsForm.payloadFormatIndicator"
                       :disabled="msgRecord.batch"
                       :title="msgRecord.batch ? $t('connections.batchProcessingDisabled') : ''"
-                      active-color="var(--color-action-green)"
-                      inactive-color="#A2A9B0"
+                      style="--el-switch-on-color: var(--color-action-green); --el-switch-off-color: #a2a9b0"
                     ></el-switch>
                   </el-form-item>
                 </el-col>
@@ -37,7 +36,7 @@
                   >
                     <el-input
                       v-model.number="MQTT5PropsForm.messageExpiryInterval"
-                      size="mini"
+                      size="small"
                       :min="0"
                       type="number"
                     />
@@ -45,39 +44,34 @@
                 </el-col>
                 <el-col :span="24">
                   <el-form-item :label="$t('connections.topicAlias')" prop="topicAlias">
-                    <el-input v-model.number="MQTT5PropsForm.topicAlias" size="mini" :min="1" type="number" />
+                    <el-input v-model.number="MQTT5PropsForm.topicAlias" size="small" :min="1" type="number" />
                   </el-form-item>
                 </el-col>
                 <el-col :span="24">
                   <el-form-item :label="$t('connections.responseTopic')" prop="responseTopic">
-                    <el-input size="mini" v-model="MQTT5PropsForm.responseTopic" type="text" />
+                    <el-input size="small" v-model="MQTT5PropsForm.responseTopic" type="text" />
                   </el-form-item>
                 </el-col>
                 <el-col :span="24">
                   <el-form-item :label="$t('connections.correlationData')" prop="correlationData">
-                    <el-input size="mini" v-model="MQTT5PropsForm.correlationData" type="text" />
+                    <el-input size="small" v-model="MQTT5PropsForm.correlationData" type="text" />
                   </el-form-item>
                 </el-col>
                 <el-col :span="24">
                   <el-form-item :label="$t('connections.subscriptionIdentifier')" prop="subscriptionIdentifier">
-                    <el-input size="mini" type="number" v-model.number="MQTT5PropsForm.subscriptionIdentifier">
+                    <el-input size="small" type="number" v-model.number="MQTT5PropsForm.subscriptionIdentifier">
                     </el-input>
                   </el-form-item>
                 </el-col>
               </el-row>
             </el-form>
             <div class="dropdown-btn">
-              <el-button size="mini" class="dropdown-btn-reset" type="text" @click="showMetaCard = false">{{
+              <el-button size="small" class="dropdown-btn-reset" link @click="showMetaCard = false">{{
                 $t('common.cancel')
               }}</el-button>
-              <el-button
-                size="mini"
-                class="dropdown-btn-submit"
-                type="text"
-                :loading="saveMetaLoading"
-                @click="saveMeta"
-                >{{ $t('common.save') }}</el-button
-              >
+              <el-button size="small" class="dropdown-btn-submit" link :loading="saveMetaLoading" @click="saveMeta">{{
+                $t('common.save')
+              }}</el-button>
             </div>
           </el-card>
         </div>
@@ -87,8 +81,8 @@
       <div class="publish-metadata">
         <el-select
           class="payload-select"
-          size="mini"
-          :value="msgRecord.payloadType"
+          size="small"
+          :model-value="msgRecord.payloadType"
           :title="msgRecord.batch ? $t('connections.batchFormatHint') : ''"
           @change="handleTypeChange"
         >
@@ -99,7 +93,7 @@
         </el-select>
         <el-select
           class="qos-select"
-          size="mini"
+          size="small"
           v-model="msgRecord.qos"
           :title="msgRecord.batch ? $t('connections.batchUnsupportedQos') : ''"
         >
@@ -115,16 +109,18 @@
           :title="batchRetainDisabled ? $t('connections.batchRetainDisabled') : ''"
           label="Retain"
           border
-          size="mini"
+          size="small"
         >
           <el-tooltip
             placement="top"
-            :open-delay="500"
+            :show-after="500"
             :tabindex="-1"
             :effect="currentTheme !== 'light' ? 'light' : 'dark'"
             :content="batchRetainDisabled ? $t('connections.batchRetainDisabled') : 'Retain'"
           >
-            <i class="toolbar-icon el-icon-collection-tag" aria-hidden="true"></i>
+            <el-icon class="toolbar-icon el-icon-collection-tag" aria-hidden="true">
+              <el-icon-collection-tag />
+            </el-icon>
           </el-tooltip>
           <span class="toolbar-label">Retain</span>
         </el-checkbox>
@@ -136,77 +132,82 @@
           :title="isMqtt31 ? $t('connections.batchMqttVersion') : ''"
           label="Batch"
           border
-          size="mini"
+          size="small"
           @change="handleBatchToggle"
         >
           <el-tooltip
             placement="top"
-            :open-delay="500"
+            :show-after="500"
             :tabindex="-1"
             :effect="currentTheme !== 'light' ? 'light' : 'dark'"
             :content="isMqtt31 ? $t('connections.batchMqttVersion') : 'Batch'"
           >
-            <i class="toolbar-icon el-icon-document-copy" aria-hidden="true"></i>
+            <el-icon class="toolbar-icon el-icon-document-copy" aria-hidden="true">
+              <el-icon-document-copy />
+            </el-icon>
           </el-tooltip>
           <span class="toolbar-label">Batch</span>
         </el-checkbox>
         <el-tooltip
           placement="top"
           :disabled="mqtt5PropsEnable"
-          :open-delay="500"
+          :show-after="500"
           :effect="currentTheme !== 'light' ? 'light' : 'dark'"
           :content="$t('connections.metaTips')"
         >
           <el-badge :is-dot="hasMqtt5Prop && mqtt5PropsEnable" class="item">
             <el-button
-              type="outline"
               plain
               :disabled="!mqtt5PropsEnable"
-              :class="['dropdown-btn', showMetaCard ? 'dropdown-btn-active' : '']"
+              :class="['el-button--outline', 'dropdown-btn', showMetaCard ? 'dropdown-btn-active' : '']"
               @click="changeVisable"
               label="Meta"
-              size="mini"
+              size="small"
             >
               <el-tooltip
                 placement="top"
-                :open-delay="500"
+                :show-after="500"
                 :tabindex="-1"
                 :disabled="!mqtt5PropsEnable"
                 :effect="currentTheme !== 'light' ? 'light' : 'dark'"
                 content="Meta"
               >
-                <i class="toolbar-icon el-icon-set-up" aria-hidden="true"></i>
+                <el-icon class="toolbar-icon el-icon-set-up" aria-hidden="true">
+                  <el-icon-set-up />
+                </el-icon>
               </el-tooltip>
               <span class="toolbar-label">Meta</span>
             </el-button>
           </el-badge>
         </el-tooltip>
         <el-dropdown class="actions-dropdown" placement="top" trigger="click" @command="handleActionCommand">
-          <el-button class="dropdown-btn actions-btn" type="outline" plain size="mini" icon="el-icon-arrow-up">
+          <el-button class="el-button--outline dropdown-btn actions-btn" plain size="small" icon="el-icon-arrow-up">
           </el-button>
-          <el-dropdown-menu class="connection-oper-item" slot="dropdown">
-            <el-dropdown-item
-              command="clearRetainedMessage"
-              :disabled="!clientConnected || batchClearRetainedDisabled"
-              :title="batchClearRetainedDisabled ? $t('connections.batchClearRetainedDisabled') : ''"
-            >
-              <i class="iconfont icon-delete"></i>{{ $t('connections.clearRetainedMessage') }}
-            </el-dropdown-item>
-            <el-dropdown-item command="timedMessage" :disabled="!clientConnected || sendTimeId !== null">
-              <i class="iconfont icon-timed-message"></i>{{ $t('connections.timedMessage') }}
-            </el-dropdown-item>
-          </el-dropdown-menu>
+          <template #dropdown>
+            <el-dropdown-menu class="connection-oper-item">
+              <el-dropdown-item
+                command="clearRetainedMessage"
+                :disabled="!clientConnected || batchClearRetainedDisabled"
+                :title="batchClearRetainedDisabled ? $t('connections.batchClearRetainedDisabled') : ''"
+              >
+                <i class="iconfont icon-delete"></i>{{ $t('connections.clearRetainedMessage') }}
+              </el-dropdown-item>
+              <el-dropdown-item command="timedMessage" :disabled="!clientConnected || sendTimeId !== null">
+                <i class="iconfont icon-timed-message"></i>{{ $t('connections.timedMessage') }}
+              </el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
         </el-dropdown>
         <div class="history-button-group">
           <el-tooltip
             :content="$t('connections.previousPayload')"
             placement="top"
-            :open-delay="500"
+            :show-after="500"
             :effect="currentTheme !== 'light' ? 'light' : 'dark'"
           >
             <el-button
               :disabled="historyIndex === 0 || payloadsHistory.length === 0"
-              size="mini"
+              size="small"
               icon="el-icon-arrow-left"
               class="history-btn history-btn-left"
               @click="decrease"
@@ -215,22 +216,22 @@
           <el-tooltip
             :content="$t('connections.payloadHistory')"
             placement="top"
-            :open-delay="500"
+            :show-after="500"
             :effect="currentTheme !== 'light' ? 'light' : 'dark'"
           >
-            <el-button size="mini" class="history-btn history-btn-center" @click="back">
+            <el-button size="small" class="history-btn history-btn-center" @click="back">
               <span>{{ historyIndex + 1 }}/{{ payloadsHistory.length }}</span>
             </el-button>
           </el-tooltip>
           <el-tooltip
             :content="$t('connections.nextPayload')"
             placement="top"
-            :open-delay="500"
+            :show-after="500"
             :effect="currentTheme !== 'light' ? 'light' : 'dark'"
           >
             <el-button
               :disabled="historyIndex === payloadsHistory.length - 1 || historyIndex === -1"
-              size="mini"
+              size="small"
               icon="el-icon-arrow-right"
               class="history-btn history-btn-right"
               @click="increase"
@@ -252,7 +253,7 @@
           popper-class="header-select--popper"
           v-model="headerValue"
           placeholder=""
-          size="mini"
+          size="small"
           @change="handleHeaderChange"
         >
           <el-option
@@ -267,11 +268,13 @@
               <span class="header-option-meta">QoS:{{ item.qos }}</span>
               <span class="header-option-meta">retain:{{ item.retain ? '1' : '0' }}</span>
               <span v-if="item.batch" class="header-option-meta">Batch</span>
-              <i
+              <el-icon
                 class="el-icon-close header-option-delete"
                 :title="$t('common.delete')"
                 @click.stop.prevent="handleDeleteHistoryHeader(item)"
-              ></i>
+              >
+                <el-icon-close />
+              </el-icon>
             </div>
           </el-option>
         </el-select>
@@ -318,10 +321,10 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
+import { defineComponent, defineAsyncComponent } from 'vue'
 import { ipcRenderer } from 'electron'
-import { Getter } from 'vuex-class'
-import ClickOutside from 'vue-click-outside'
+import { mapGetters } from 'vuex'
+import ClickOutside from '@/directives/clickOutside'
 import type Editor from '@/components/Editor.vue'
 import KeyValueEditor from '@/components/KeyValueEditor.vue'
 import convertPayload from '@/utils/convertPayload'
@@ -352,547 +355,546 @@ const getMsgPayload = ({ payload, payloadType }: HistoryMessagePayloadModel) => 
   payloadType: payloadType as PayloadType,
 })
 
-@Component({
+type EditorRef = InstanceType<typeof Editor> | undefined
+
+export default defineComponent({
+  name: 'MsgPublish',
   components: {
-    Editor: () => import(/* webpackChunkName: "editor" */ '@/components/Editor.vue'),
+    Editor: defineAsyncComponent(() => import('@/components/Editor.vue')),
     KeyValueEditor,
   },
   directives: {
     ClickOutside,
   },
-})
-export default class MsgPublish extends Vue {
-  @Prop({ required: true }) public editorHeight!: number
-  @Prop({ default: false }) public disabled!: boolean
-  @Prop({ default: false }) public mqtt5PropsEnable!: boolean
-  @Prop({ default: '5.0' }) public mqttVersion!: string
-  @Prop({ default: false }) public batchProcessingActive!: boolean
-  @Prop() public maximumPacketSize?: number
-  @Prop({ default: false }) public clientConnected!: boolean
-  @Prop({ default: null }) public sendTimeId!: number | null
-
-  @Getter('currentTheme') private currentTheme!: Theme
-  @Getter('batchPublishEnabled') private batchPublishEnabled!: boolean
-  @Getter('batchMaxItems') private batchMaxItems!: number
-  @Getter('batchMaxBytes') private batchMaxBytes!: number
-
-  get availablePayloadOptions() {
-    return this.msgRecord.batch
-      ? this.payloadOptions.filter((type) => batchPayloadTypeOptions.includes(type))
-      : this.payloadOptions
-  }
-
-  get batchLimits() {
-    return { maxItems: this.batchMaxItems, maxBytes: this.batchMaxBytes }
-  }
-
-  get batchInput() {
-    return inspectBatchLines(this.msgRecord.payload, this.msgRecord.payloadType)
-  }
-
-  get batchState() {
-    return prepareBatchPublish(
-      this.msgRecord,
-      this.msgRecord.payloadType,
-      mqttVersionDict[this.mqttVersion] ?? 4,
-      this.mqtt5PropsEnable ? setPublishMQTT5Properties(this.MQTT5PropsSend) : undefined,
-      this.batchLimits,
-      this.maximumPacketSize,
-      this.batchInput,
-    )
-  }
-
-  get batchError() {
-    if (!this.msgRecord.batch) return ''
-    return formatBatchPublishError(this.batchState, this.batchLimits, this.maximumPacketSize, (key, values) =>
-      String(this.$t(key, values)),
-    )
-  }
-
-  get batchQosOptions(): QoS[] {
-    return this.msgRecord.batch ? [0, 1] : [0, 1, 2]
-  }
-
-  get batchTopicInvalid(): boolean {
-    return Boolean(
-      this.msgRecord.batch && ['BATCH_LOGICAL_TOPIC', 'INVALID_BATCH_TOPIC'].includes(this.batchState.error || ''),
-    )
-  }
-
-  get isMqtt31(): boolean {
-    return this.mqttVersion === '3.1'
-  }
-
-  get batchRetainDisabled(): boolean {
-    return Boolean(this.msgRecord.batch && this.mqttVersion === '3.1.1')
-  }
-
-  get batchClearRetainedDisabled(): boolean {
-    return Boolean(this.msgRecord.batch && this.mqttVersion !== '5.0')
-  }
-
-  // A writable value lets Element UI reset the native checkbox after cancel.
-  private batchChecked = false
-
-  private async handleBatchToggle(batch: boolean) {
-    if (!batch) {
-      this.msgRecord.batch = false
-      return
+  props: {
+    editorHeight: {
+      type: Number,
+      required: true,
+    },
+    disabled: {
+      type: Boolean,
+      default: false,
+    },
+    mqtt5PropsEnable: {
+      type: Boolean,
+      default: false,
+    },
+    mqttVersion: {
+      type: String,
+      default: '5.0',
+    },
+    batchProcessingActive: {
+      type: Boolean,
+      default: false,
+    },
+    maximumPacketSize: {
+      type: Number,
+      default: undefined,
+    },
+    clientConnected: {
+      type: Boolean,
+      default: false,
+    },
+    sendTimeId: {
+      type: Number,
+      default: null,
+    },
+  },
+  emits: ['batchChange', 'handleSend', 'handleSendTimedMessage'],
+  data() {
+    const initialMsgRecord = getDefaultMsgRecord()
+    return {
+      // A writable value lets Element Plus reset the native checkbox after cancel.
+      batchChecked: false,
+      MQTT5PropsForm: {} as PushPropertiesModel,
+      MQTT5PropsSend: {} as PushPropertiesModel,
+      showMetaCard: false,
+      saveMetaLoading: false,
+      topicRequired: false,
+      hasMqtt5Prop: false,
+      headersHistory: [] as HistoryMessageHeaderModel[],
+      payloadsHistory: [] as HistoryMessagePayloadModel[],
+      // -1 means the editor shows the connection's saved publish area rather than a history entry.
+      historyIndex: -1,
+      msgRecord: initialMsgRecord,
+      connectionId: '',
+      // The last message read from or written to the database, used to skip unchanged saves.
+      savedMsgRecord: { ...initialMsgRecord } as PushMessageModel,
+      saveMsgRecordLater: null as unknown as ReturnType<typeof debounce>,
+      headerValue: getMsgHeader(initialMsgRecord) as HistoryMessageHeaderModel,
+      payloadOptions: payloadTypeOptions as PayloadType[],
     }
-    const changes: string[] = []
-    const settings: Partial<PushMessageModel> = {}
-    if (payloadTypeToEditorLang(this.msgRecord.payloadType) === 'json') {
-      changes.push(this.$t('connections.batchFormatChange', { format: this.msgRecord.payloadType }) as string)
-      settings.payloadType = 'Plaintext'
-    }
-    if (this.msgRecord.qos === 2) {
-      changes.push('QoS 2 → 1')
-      settings.qos = 1
-    }
-    if (this.mqttVersion === '3.1.1' && this.msgRecord.retain) {
-      changes.push(this.$t('connections.batchRetainChange') as string)
-      settings.retain = false
-    }
-    const clearPfi =
-      this.MQTT5PropsForm.payloadFormatIndicator === true || this.MQTT5PropsSend.payloadFormatIndicator === true
-    if (clearPfi) changes.push(this.$t('connections.batchPfiChange') as string)
-    if (this.batchProcessingActive) changes.push(this.$t('connections.batchProcessingChange') as string)
-    if (changes.length) {
-      try {
-        await this.$confirm(
-          this.$t('connections.batchSettingsConfirm', {
-            changes: changes.join(this.$t('connections.batchSettingsSeparator') as string),
-          }) as string,
-          this.$tc('common.warning'),
-          {
-            type: 'warning',
-            confirmButtonText: this.$t('connections.batchSettingsApply') as string,
-            cancelButtonText: this.$t('common.cancel') as string,
-          },
-        )
-      } catch {
-        this.batchChecked = false
-        return
-      }
-    }
-    Object.assign(this.msgRecord, settings)
-    if (clearPfi) {
-      this.$set(this.MQTT5PropsForm, 'payloadFormatIndicator', false)
-      this.$set(this.MQTT5PropsSend, 'payloadFormatIndicator', false)
-    }
-    this.msgRecord.batch = true
-  }
-
-  @Watch('batchPublishEnabled')
-  @Watch('msgRecord.batch')
-  @Watch('mqttVersion')
-  private handleBatchChange() {
-    if (!this.batchPublishEnabled && this.msgRecord.batch) this.$set(this.msgRecord, 'batch', false)
-    this.batchChecked = Boolean(this.msgRecord.batch)
-    this.$nextTick(this.handleLayout)
-    if (this.isMqtt31 && this.msgRecord.batch) {
-      this.$set(this.msgRecord, 'batch', false)
-      this.$message.warning(this.$t('connections.batchDisabledMqtt31') as string)
-    }
-    this.$emit('batchChange', Boolean(this.msgRecord.batch))
-  }
-
-  @Watch('batchProcessingActive')
-  private handleBatchProcessingChanged(active: boolean) {
-    if (active && this.msgRecord.batch) this.$message.info(this.$t('connections.batchProcessingDisabled') as string)
-  }
-
-  private MQTT5PropsForm: PushPropertiesModel = {}
-
-  private MQTT5PropsSend: PushPropertiesModel = {}
-
-  private showMetaCard = false
-
-  private saveMetaLoading = false
-
-  private topicRequired = false
-
-  private isValidProp(value: any) {
-    return value !== null && value !== undefined && value !== false
-  }
-
-  private getHasMqtt5PropState() {
-    return Object.values(this.MQTT5PropsForm).some(this.isValidProp)
-  }
-
-  private async saveMeta() {
-    this.saveMetaLoading = true
-    await this.updatePushProp()
-    this.saveMetaLoading = false
-    this.showMetaCard = false
-    this.hasMqtt5Prop = this.getHasMqtt5PropState()
-  }
-
-  private changeVisable() {
-    this.showMetaCard = !this.showMetaCard
-  }
-
-  get rules() {
-    return {}
-  }
-
-  private hasMqtt5Prop = false
-
-  private headersHistory: HistoryMessageHeaderModel[] | [] = []
-  private payloadsHistory: HistoryMessagePayloadModel[] | [] = []
-  // -1 means the editor shows the connection's saved publish area rather than a history entry.
-  private historyIndex = -1
-  private msgRecord: PushMessageModel = getDefaultMsgRecord()
-  private connectionId = ''
-  // The last message read from or written to the database, used to skip unchanged saves.
-  private savedMsgRecord: PushMessageModel = { ...this.msgRecord }
-  private saveMsgRecordLater = debounce(this.saveMsgRecord, 500)
-  private headerValue: HistoryMessageHeaderModel = getMsgHeader(this.msgRecord)
-  private payloadOptions: PayloadType[] = payloadTypeOptions
-
-  @Watch('editorHeight')
-  @Watch('batchError')
-  private handleHeightChanged() {
-    this.$nextTick(this.handleLayout)
-  }
-  @Watch('msgRecord', { deep: true })
-  private handleMsgRecordChange() {
-    this.saveMsgRecordLater()
-  }
-
-  get payloadLang() {
-    return payloadTypeToEditorLang(this.msgRecord.payloadType)
-  }
-
-  // Restored messages and history entries keep their text; only a user format change converts it.
-  private async handleTypeChange(type: PayloadType) {
-    const { payload, payloadType } = this.msgRecord
-    if (this.msgRecord.batch) {
-      this.msgRecord.payloadType = type
-      return
-    }
-    try {
-      this.msgRecord.payload = payload && (await convertPayload(payload, type, payloadType))
-      this.msgRecord.payloadType = type
-    } catch (error) {
-      this.$message.error((error as Error).toString())
-    }
-  }
-  @Watch('disabled', { immediate: true })
-  private handleDisabledChange(val: boolean) {
-    if (val) {
-      ipcRenderer.removeAllListeners('sendPayload')
-    }
-  }
-  private selectHistory(index: number) {
-    const item = this.payloadsHistory[index]
-    if (item) {
-      this.historyIndex = index
-      Object.assign(this.msgRecord, getMsgPayload(item))
-    }
-  }
-
-  private saveMsgRecord() {
-    this.saveMsgRecordLater.cancel()
-    // Skipping unchanged messages also keeps another window's newer edit for the same connection.
-    if (this.connectionId && !isEqual(this.msgRecord, this.savedMsgRecord)) {
-      this.savedMsgRecord = { ...this.msgRecord }
-      const { connectionService } = useServices()
-      connectionService.updatePushMessage(this.connectionId, this.savedMsgRecord)
-    }
-  }
-
-  /**
-   * Notice:
-   *
-   * When we switch between the `creation page` and `connection page`, the Monaco editor is not initialized or destroyed.
-   * Instead, we use `v-show` to hide the `MsgPublish` component.
-   * Therefore, we need to manually create and destroy the editor by listening to the route.
-   *
-   * Relevant PRs:
-   * - https://github.com/emqx/MQTTX/pull/518
-   * - https://github.com/emqx/MQTTX/pull/446
-   */
-  @Watch('$route.params.id', { immediate: true })
-  private async handleIdChanged(to: string, from: string) {
-    this.saveMsgRecord()
-    this.connectionId = to && to !== '0' ? to : ''
-    this.loadData()
-    const editorRef = this.$refs.payloadEditor as Editor | undefined
-    if (to && from === '0' && to !== '0') {
-      // Initialize the editor when the route jumps from the creation page
-      editorRef?.initEditor()
-    } else if (from && from !== '0' && to === '0') {
-      // Destroy the editor when the route jumps to the creation page
-      editorRef?.destroyEditor()
-    }
-    this.loadProperties()
-  }
-
-  @Watch('mqtt5PropsEnable')
-  private async handleMqtt5Enable(val: boolean) {
-    if (val) {
-      this.loadProperties()
-    }
-  }
-
-  private handleHeaderChange(val: HistoryMessageHeaderModel) {
-    if (val) {
-      Object.assign(this.msgRecord, getMsgHeader(val))
-    }
-  }
-
-  private async handleDeleteHistoryHeader(item: HistoryMessageHeaderModel) {
-    if (!item.id) {
-      return
-    }
-    const { historyMessageHeaderService } = useServices()
-    await historyMessageHeaderService.delete(item.id)
-    if (this.headerValue && this.headerValue.id === item.id) {
-      this.headerValue = getMsgHeader(this.msgRecord)
-    }
-    await this.loadHistoryData()
-  }
-
-  /**
-   * Manually create and destroy the editor for the parent component.
-   * Note: This function destroys the editor instance.
-   */
-  public editorDestory() {
-    const editorRef = this.$refs.payloadEditor as Editor | undefined
-    editorRef?.destroyEditor()
-  }
-
-  public editorInit() {
-    const editorRef = this.$refs.payloadEditor as Editor | undefined
-    editorRef?.initEditor()
-  }
-
-  private async updatePushProp() {
-    this.MQTT5PropsForm = emptyToNull(this.MQTT5PropsForm)
-    this.MQTT5PropsSend = cloneDeep(this.MQTT5PropsForm)
-    const propRecords = Object.entries(this.MQTT5PropsForm).filter(([_, v]) => v !== null && v !== undefined && v !== 0)
-    const props = Object.fromEntries(propRecords)
-    const { connectionService } = useServices()
-    return await connectionService.addPushProp(props, this.$route.params.id)
-  }
-
-  private async send(
-    snapshot = { ...this.msgRecord, properties: this.mqtt5PropsEnable ? this.MQTT5PropsSend : undefined },
-  ) {
-    if (snapshot.batch && this.batchState.error) return
-    const { payloadType, properties, ...record } = snapshot
-    const message: PublishDraft = {
-      ...record,
-      out: true,
-      batch: Boolean(record.batch),
-      properties: cloneDeep(properties),
-    }
-    if (!this.clientConnected) {
-      this.$notify({
-        title: this.$tc('connections.notConnect'),
-        message: '',
-        type: 'error',
-        duration: 1500,
-        offset: 30,
-      })
-      return
-    }
-    if (!message.topic && !message.properties?.topicAlias) {
-      this.topicRequired = true
-      this.$notify({
-        title: this.$tc('connections.topicRequired'),
-        message: '',
-        type: 'warning',
-        duration: 1500,
-        offset: 30,
-      })
-      return
-    }
-    if (message.topic.includes('+') || message.topic.includes('#')) {
-      this.$notify({
-        title: this.$tc('connections.topicCannotContain'),
-        message: '',
-        type: 'warning',
-        duration: 1500,
-        offset: 30,
-      })
-      return
-    }
-    // The sent payload becomes the latest history entry.
-    this.$emit(
-      'handleSend',
-      message,
-      payloadType,
-      () => this.loadHistoryData(true),
-      undefined,
-      message.batch ? this.batchInput : undefined,
-    )
-  }
-
-  private handleInputFocus() {
-    if (this.topicRequired) {
-      this.topicRequired = false
-    }
-    ipcRenderer.on('sendPayload', () => {
-      this.send()
-    })
-  }
-
-  private handleInputBlur() {
-    if (this.topicRequired) {
-      this.topicRequired = false
-    }
-    ipcRenderer.removeAllListeners('sendPayload')
-  }
-
-  private handleLayout() {
-    const editorRef = this.$refs.payloadEditor as Editor | undefined
-    editorRef?.editorLayout()
-  }
-
-  /**
-   * A connection opens with its saved publish area, or otherwise with its latest sent message.
-   */
-  private async loadData() {
-    const connectionId = this.connectionId
-    const { connectionService } = useServices()
-    const [saved] = await Promise.all([
-      connectionId ? connectionService.getPushMessage(connectionId) : undefined,
-      this.loadHistoryData(),
-    ])
-    if (connectionId !== this.connectionId) return
-    const header = last(this.headersHistory)
-    const payload = last(this.payloadsHistory)
-    this.msgRecord = saved
-      ? { ...saved, batch: Boolean(saved.batch) }
-      : {
-          ...getDefaultMsgRecord(),
-          ...(header && getMsgHeader(header)),
-          ...(payload && getMsgPayload(payload)),
-        }
-    this.savedMsgRecord = { ...this.msgRecord }
-    this.historyIndex = saved || !payload ? -1 : this.payloadsHistory.length - 1
-    this.headerValue = getMsgHeader(this.msgRecord)
-  }
-
-  private async loadHistoryData(selectLatest?: boolean) {
-    const connectionId = this.connectionId
-    if (!connectionId) {
-      this.headersHistory = []
-      this.payloadsHistory = []
-      return
-    }
-    const { historyMessageHeaderService, historyMessagePayloadService } = useServices()
-    const [headersHistory, payloadsHistory] = await Promise.all([
-      historyMessageHeaderService.getAll(connectionId),
-      historyMessagePayloadService.getAll(connectionId),
-    ])
-    if (connectionId !== this.connectionId) return
-    this.headersHistory = headersHistory ?? []
-    this.payloadsHistory = payloadsHistory ?? []
-    if (selectLatest) {
-      this.historyIndex = this.payloadsHistory.length - 1
-    }
-  }
-
-  private async loadProperties() {
-    this.MQTT5PropsForm = {}
-    this.MQTT5PropsSend = {}
-    this.hasMqtt5Prop = false
-    if (this.mqtt5PropsEnable) {
-      const { connectionService } = useServices()
-      const pushProps = await connectionService.getPushProp(this.$route.params.id)
-      if (pushProps) {
-        this.MQTT5PropsForm = pushProps
-        this.MQTT5PropsSend = cloneDeep(this.MQTT5PropsForm)
-        this.hasMqtt5Prop = this.getHasMqtt5PropState()
-        this.handleBatchChange()
-      }
-    }
-  }
-
-  private formatJsonValue() {
-    if (this.msgRecord.batch) {
-      this.$message.info(this.$t('connections.batchBeautifySkipped') as string)
-      return
-    }
-    try {
-      let jsonValue: string | undefined = validFormatJson(this.msgRecord.payload)
-      if (jsonValue) {
-        this.msgRecord.payload = jsonValue
-      }
-    } catch (error) {
-      this.$message.error((error as Error).toString())
-    }
-  }
-
-  private decrease() {
-    this.selectHistory(this.historyIndex === -1 ? this.payloadsHistory.length - 1 : this.historyIndex - 1)
-  }
-
-  private back() {
-    this.selectHistory(this.payloadsHistory.length - 1)
-  }
-
-  private increase() {
-    this.selectHistory(this.historyIndex + 1)
-  }
-
-  private handleClickOutSide() {
-    this.showMetaCard = false
-  }
-
-  private handleActionCommand(command: string) {
-    if (command === 'clearRetainedMessage') {
-      this.onClearRetainedMsgPublish()
-    } else if (command === 'timedMessage') {
-      this.$emit('handleSendTimedMessage')
-    }
-  }
-
-  private onClearRetainedMsgPublish() {
-    if (this.batchClearRetainedDisabled) return
-    const clearsBatch = this.msgRecord.batch || hasMarker(this.MQTT5PropsSend.userProperties)
-    this.$confirm(
-      `${this.$tc(
-        clearsBatch ? 'connections.batchClearRetainedConfirm' : 'connections.clearRetainedMessageConfirm',
-      )} "${this.msgRecord.topic}"`,
-      this.$tc('common.warning'),
-      {
-        type: 'warning',
+  },
+  computed: {
+    ...mapGetters(['currentTheme', 'batchPublishEnabled', 'batchMaxItems', 'batchMaxBytes']),
+    availablePayloadOptions() {
+      return this.msgRecord.batch
+        ? this.payloadOptions.filter((type) => batchPayloadTypeOptions.includes(type))
+        : this.payloadOptions
+    },
+    batchLimits() {
+      return { maxItems: this.batchMaxItems, maxBytes: this.batchMaxBytes }
+    },
+    batchInput() {
+      return inspectBatchLines(this.msgRecord.payload, this.msgRecord.payloadType)
+    },
+    batchState() {
+      return prepareBatchPublish(
+        this.msgRecord,
+        this.msgRecord.payloadType,
+        mqttVersionDict[this.mqttVersion] ?? 4,
+        this.mqtt5PropsEnable ? setPublishMQTT5Properties(this.MQTT5PropsSend) : undefined,
+        this.batchLimits,
+        this.maximumPacketSize,
+        this.batchInput,
+      )
+    },
+    batchError() {
+      if (!this.msgRecord.batch) return ''
+      return formatBatchPublishError(this.batchState, this.batchLimits, this.maximumPacketSize, (key, values) =>
+        String(this.$t(key, values)),
+      )
+    },
+    batchQosOptions(): QoS[] {
+      return this.msgRecord.batch ? [0, 1] : [0, 1, 2]
+    },
+    batchTopicInvalid(): boolean {
+      return Boolean(
+        this.msgRecord.batch && ['BATCH_LOGICAL_TOPIC', 'INVALID_BATCH_TOPIC'].includes(this.batchState.error || ''),
+      )
+    },
+    isMqtt31(): boolean {
+      return this.mqttVersion === '3.1'
+    },
+    batchRetainDisabled(): boolean {
+      return Boolean(this.msgRecord.batch && this.mqttVersion === '3.1.1')
+    },
+    batchClearRetainedDisabled(): boolean {
+      return Boolean(this.msgRecord.batch && this.mqttVersion !== '5.0')
+    },
+    rules() {
+      return {}
+    },
+    payloadLang() {
+      return payloadTypeToEditorLang(this.msgRecord.payloadType)
+    },
+  },
+  watch: {
+    batchPublishEnabled() {
+      this.handleBatchChange()
+    },
+    'msgRecord.batch'() {
+      this.handleBatchChange()
+    },
+    mqttVersion() {
+      this.handleBatchChange()
+    },
+    batchProcessingActive(active: boolean) {
+      if (active && this.msgRecord.batch) this.$message.info(this.$t('connections.batchProcessingDisabled') as string)
+    },
+    editorHeight() {
+      this.handleHeightChanged()
+    },
+    batchError() {
+      this.handleHeightChanged()
+    },
+    msgRecord: {
+      deep: true,
+      handler() {
+        this.saveMsgRecordLater?.()
       },
-    )
-      .then(() => {
-        this.msgRecord.payload = ''
-        this.msgRecord.retain = true
-        const properties = this.mqtt5PropsEnable ? cloneDeep(this.MQTT5PropsSend) : undefined
-        if (properties?.userProperties) {
-          delete properties.userProperties['batch-format']
-          delete properties.userProperties['batch-size']
+    },
+    disabled: {
+      immediate: true,
+      handler(val: boolean) {
+        if (val) {
+          ipcRenderer.removeAllListeners('sendPayload')
         }
-        this.send({ ...this.msgRecord, batch: false, properties })
-      })
-      .catch(() => {
-        // The user canceled the action
-      })
-  }
-
-  private mounted() {
+      },
+    },
+    /**
+     * Notice:
+     *
+     * When we switch between the `creation page` and `connection page`, the Monaco editor is not initialized or destroyed.
+     * Instead, we use `v-show` to hide the `MsgPublish` component.
+     * Therefore, we need to manually create and destroy the editor by listening to the route.
+     *
+     * Relevant PRs:
+     * - https://github.com/emqx/MQTTX/pull/518
+     * - https://github.com/emqx/MQTTX/pull/446
+     */
+    '$route.params.id': {
+      immediate: true,
+      async handler(to: string, from: string) {
+        this.saveMsgRecord()
+        this.connectionId = to && to !== '0' ? to : ''
+        this.loadData()
+        const editorRef = this.$refs.payloadEditor as EditorRef
+        if (to && from === '0' && to !== '0') {
+          // Initialize the editor when the route jumps from the creation page
+          editorRef?.initEditor()
+        } else if (from && from !== '0' && to === '0') {
+          // Destroy the editor when the route jumps to the creation page
+          editorRef?.destroyEditor()
+        }
+        this.loadProperties()
+      },
+    },
+    mqtt5PropsEnable(val: boolean) {
+      if (val) {
+        this.loadProperties()
+      }
+    },
+  },
+  created() {
+    this.saveMsgRecordLater = debounce(this.saveMsgRecord, 500)
+  },
+  mounted() {
     window.addEventListener('beforeunload', this.saveMsgRecord)
-  }
-
-  private beforeDestroy() {
+  },
+  beforeUnmount() {
     this.saveMsgRecord()
     window.removeEventListener('beforeunload', this.saveMsgRecord)
     ipcRenderer.removeAllListeners('sendPayload')
-  }
-}
+  },
+  methods: {
+    async handleBatchToggle(batch: boolean | string | number) {
+      if (!batch) {
+        this.msgRecord.batch = false
+        return
+      }
+      const changes: string[] = []
+      const settings: Partial<PushMessageModel> = {}
+      if (payloadTypeToEditorLang(this.msgRecord.payloadType) === 'json') {
+        changes.push(this.$t('connections.batchFormatChange', { format: this.msgRecord.payloadType }) as string)
+        settings.payloadType = 'Plaintext'
+      }
+      if (this.msgRecord.qos === 2) {
+        changes.push('QoS 2 → 1')
+        settings.qos = 1
+      }
+      if (this.mqttVersion === '3.1.1' && this.msgRecord.retain) {
+        changes.push(this.$t('connections.batchRetainChange') as string)
+        settings.retain = false
+      }
+      const clearPfi =
+        this.MQTT5PropsForm.payloadFormatIndicator === true || this.MQTT5PropsSend.payloadFormatIndicator === true
+      if (clearPfi) changes.push(this.$t('connections.batchPfiChange') as string)
+      if (this.batchProcessingActive) changes.push(this.$t('connections.batchProcessingChange') as string)
+      if (changes.length) {
+        try {
+          await this.$confirm(
+            this.$t('connections.batchSettingsConfirm', {
+              changes: changes.join(this.$t('connections.batchSettingsSeparator') as string),
+            }) as string,
+            this.$tc('common.warning'),
+            {
+              type: 'warning',
+              confirmButtonText: this.$t('connections.batchSettingsApply') as string,
+              cancelButtonText: this.$t('common.cancel') as string,
+            },
+          )
+        } catch {
+          this.batchChecked = false
+          return
+        }
+      }
+      Object.assign(this.msgRecord, settings)
+      if (clearPfi) {
+        this.MQTT5PropsForm.payloadFormatIndicator = false
+        this.MQTT5PropsSend.payloadFormatIndicator = false
+      }
+      this.msgRecord.batch = true
+    },
+    handleBatchChange() {
+      if (!this.batchPublishEnabled && this.msgRecord.batch) this.msgRecord.batch = false
+      this.batchChecked = Boolean(this.msgRecord.batch)
+      this.$nextTick(this.handleLayout)
+      if (this.isMqtt31 && this.msgRecord.batch) {
+        this.msgRecord.batch = false
+        this.$message.warning(this.$t('connections.batchDisabledMqtt31') as string)
+      }
+      this.$emit('batchChange', Boolean(this.msgRecord.batch))
+    },
+    isValidProp(value: any) {
+      return value !== null && value !== undefined && value !== false
+    },
+    getHasMqtt5PropState() {
+      return Object.values(this.MQTT5PropsForm).some(this.isValidProp)
+    },
+    async saveMeta() {
+      this.saveMetaLoading = true
+      await this.updatePushProp()
+      this.saveMetaLoading = false
+      this.showMetaCard = false
+      this.hasMqtt5Prop = this.getHasMqtt5PropState()
+    },
+    changeVisable() {
+      this.showMetaCard = !this.showMetaCard
+    },
+    handleHeightChanged() {
+      this.$nextTick(this.handleLayout)
+    },
+    // Restored messages and history entries keep their text; only a user format change converts it.
+    async handleTypeChange(type: PayloadType) {
+      const { payload, payloadType } = this.msgRecord
+      if (this.msgRecord.batch) {
+        this.msgRecord.payloadType = type
+        return
+      }
+      try {
+        this.msgRecord.payload = payload && (await convertPayload(payload, type, payloadType))
+        this.msgRecord.payloadType = type
+      } catch (error) {
+        this.$message.error((error as Error).toString())
+      }
+    },
+    selectHistory(index: number) {
+      const item = this.payloadsHistory[index]
+      if (item) {
+        this.historyIndex = index
+        Object.assign(this.msgRecord, getMsgPayload(item))
+      }
+    },
+    saveMsgRecord() {
+      this.saveMsgRecordLater?.cancel()
+      // Skipping unchanged messages also keeps another window's newer edit for the same connection.
+      if (this.connectionId && !isEqual(this.msgRecord, this.savedMsgRecord)) {
+        this.savedMsgRecord = { ...this.msgRecord }
+        const { connectionService } = useServices()
+        connectionService.updatePushMessage(this.connectionId, this.savedMsgRecord)
+      }
+    },
+    handleHeaderChange(val: HistoryMessageHeaderModel) {
+      if (val) {
+        Object.assign(this.msgRecord, getMsgHeader(val))
+      }
+    },
+    async handleDeleteHistoryHeader(item: HistoryMessageHeaderModel) {
+      if (!item.id) {
+        return
+      }
+      const { historyMessageHeaderService } = useServices()
+      await historyMessageHeaderService.delete(item.id)
+      if (this.headerValue && this.headerValue.id === item.id) {
+        this.headerValue = getMsgHeader(this.msgRecord)
+      }
+      await this.loadHistoryData()
+    },
+    /**
+     * Manually create and destroy the editor for the parent component.
+     * Note: This function destroys the editor instance.
+     */
+    editorDestory() {
+      const editorRef = this.$refs.payloadEditor as EditorRef
+      editorRef?.destroyEditor()
+    },
+    editorInit() {
+      const editorRef = this.$refs.payloadEditor as EditorRef
+      editorRef?.initEditor()
+    },
+    async updatePushProp() {
+      this.MQTT5PropsForm = emptyToNull(this.MQTT5PropsForm)
+      this.MQTT5PropsSend = cloneDeep(this.MQTT5PropsForm)
+      const propRecords = Object.entries(this.MQTT5PropsForm).filter(
+        ([_, v]) => v !== null && v !== undefined && v !== 0,
+      )
+      const props = Object.fromEntries(propRecords)
+      const { connectionService } = useServices()
+      return await connectionService.addPushProp(props, this.$route.params.id as string)
+    },
+    async send(snapshot = { ...this.msgRecord, properties: this.mqtt5PropsEnable ? this.MQTT5PropsSend : undefined }) {
+      if (snapshot.batch && this.batchState.error) return
+      const { payloadType, properties, ...record } = snapshot
+      const message: PublishDraft = {
+        ...record,
+        out: true,
+        batch: Boolean(record.batch),
+        properties: cloneDeep(properties),
+      }
+      if (!this.clientConnected) {
+        this.$notify({
+          title: this.$tc('connections.notConnect'),
+          message: '',
+          type: 'error',
+          duration: 1500,
+          offset: 30,
+        })
+        return
+      }
+      if (!message.topic && !message.properties?.topicAlias) {
+        this.topicRequired = true
+        this.$notify({
+          title: this.$tc('connections.topicRequired'),
+          message: '',
+          type: 'warning',
+          duration: 1500,
+          offset: 30,
+        })
+        return
+      }
+      if (message.topic.includes('+') || message.topic.includes('#')) {
+        this.$notify({
+          title: this.$tc('connections.topicCannotContain'),
+          message: '',
+          type: 'warning',
+          duration: 1500,
+          offset: 30,
+        })
+        return
+      }
+      // The sent payload becomes the latest history entry.
+      this.$emit(
+        'handleSend',
+        message,
+        payloadType,
+        () => this.loadHistoryData(true),
+        undefined,
+        message.batch ? this.batchInput : undefined,
+      )
+    },
+    handleInputFocus() {
+      if (this.topicRequired) {
+        this.topicRequired = false
+      }
+      ipcRenderer.on('sendPayload', () => {
+        this.send()
+      })
+    },
+    handleInputBlur() {
+      if (this.topicRequired) {
+        this.topicRequired = false
+      }
+      ipcRenderer.removeAllListeners('sendPayload')
+    },
+    handleLayout() {
+      const editorRef = this.$refs.payloadEditor as EditorRef
+      editorRef?.editorLayout()
+    },
+    /**
+     * A connection opens with its saved publish area, or otherwise with its latest sent message.
+     */
+    async loadData() {
+      const connectionId = this.connectionId
+      const { connectionService } = useServices()
+      const [saved] = await Promise.all([
+        connectionId ? connectionService.getPushMessage(connectionId) : undefined,
+        this.loadHistoryData(),
+      ])
+      if (connectionId !== this.connectionId) return
+      const header = last(this.headersHistory)
+      const payload = last(this.payloadsHistory)
+      this.msgRecord = saved
+        ? { ...saved, batch: Boolean(saved.batch) }
+        : {
+            ...getDefaultMsgRecord(),
+            ...(header && getMsgHeader(header)),
+            ...(payload && getMsgPayload(payload)),
+          }
+      this.savedMsgRecord = { ...this.msgRecord }
+      this.historyIndex = saved || !payload ? -1 : this.payloadsHistory.length - 1
+      this.headerValue = getMsgHeader(this.msgRecord)
+    },
+    async loadHistoryData(selectLatest?: boolean) {
+      const connectionId = this.connectionId
+      if (!connectionId) {
+        this.headersHistory = []
+        this.payloadsHistory = []
+        return
+      }
+      const { historyMessageHeaderService, historyMessagePayloadService } = useServices()
+      const [headersHistory, payloadsHistory] = await Promise.all([
+        historyMessageHeaderService.getAll(connectionId),
+        historyMessagePayloadService.getAll(connectionId),
+      ])
+      if (connectionId !== this.connectionId) return
+      this.headersHistory = headersHistory ?? []
+      this.payloadsHistory = payloadsHistory ?? []
+      if (selectLatest) {
+        this.historyIndex = this.payloadsHistory.length - 1
+      }
+    },
+    async loadProperties() {
+      this.MQTT5PropsForm = {}
+      this.MQTT5PropsSend = {}
+      this.hasMqtt5Prop = false
+      if (this.mqtt5PropsEnable) {
+        const { connectionService } = useServices()
+        const pushProps = await connectionService.getPushProp(this.$route.params.id as string)
+        if (pushProps) {
+          this.MQTT5PropsForm = pushProps
+          this.MQTT5PropsSend = cloneDeep(this.MQTT5PropsForm)
+          this.hasMqtt5Prop = this.getHasMqtt5PropState()
+          this.handleBatchChange()
+        }
+      }
+    },
+    formatJsonValue() {
+      if (this.msgRecord.batch) {
+        this.$message.info(this.$t('connections.batchBeautifySkipped') as string)
+        return
+      }
+      try {
+        const jsonValue: string | undefined = validFormatJson(this.msgRecord.payload)
+        if (jsonValue) {
+          this.msgRecord.payload = jsonValue
+        }
+      } catch (error) {
+        this.$message.error((error as Error).toString())
+      }
+    },
+    decrease() {
+      this.selectHistory(this.historyIndex === -1 ? this.payloadsHistory.length - 1 : this.historyIndex - 1)
+    },
+    back() {
+      this.selectHistory(this.payloadsHistory.length - 1)
+    },
+    increase() {
+      this.selectHistory(this.historyIndex + 1)
+    },
+    handleClickOutSide() {
+      this.showMetaCard = false
+    },
+    handleActionCommand(command: string) {
+      if (command === 'clearRetainedMessage') {
+        this.onClearRetainedMsgPublish()
+      } else if (command === 'timedMessage') {
+        this.$emit('handleSendTimedMessage')
+      }
+    },
+    onClearRetainedMsgPublish() {
+      if (this.batchClearRetainedDisabled) return
+      const clearsBatch = this.msgRecord.batch || hasMarker(this.MQTT5PropsSend.userProperties)
+      this.$confirm(
+        `${this.$tc(
+          clearsBatch ? 'connections.batchClearRetainedConfirm' : 'connections.clearRetainedMessageConfirm',
+        )} "${this.msgRecord.topic}"`,
+        this.$tc('common.warning'),
+        {
+          type: 'warning',
+        },
+      )
+        .then(() => {
+          this.msgRecord.payload = ''
+          this.msgRecord.retain = true
+          const properties = this.mqtt5PropsEnable ? cloneDeep(this.MQTT5PropsSend) : undefined
+          if (properties?.userProperties) {
+            delete properties.userProperties['batch-format']
+            delete properties.userProperties['batch-size']
+          }
+          this.send({ ...this.msgRecord, batch: false, properties })
+        })
+        .catch(() => {
+          // The user canceled the action
+        })
+    },
+  },
+})
 </script>
 
 <style lang="scss">
-@import '~@/assets/scss/variable.scss';
-@import '~@/assets/scss/mixins.scss';
+@import '@/assets/scss/variable.scss';
+@import '@/assets/scss/mixins.scss';
 
 .msg-publish {
   position: relative;
@@ -1149,6 +1151,7 @@ export default class MsgPublish extends Vue {
         color: var(--color-text-historybtn_disabled);
       }
       .toolbar-icon,
+      .actions-btn > .el-icon,
       .actions-btn > i {
         display: inline-flex;
         align-items: center;

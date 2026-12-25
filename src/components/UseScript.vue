@@ -1,7 +1,7 @@
 <template>
   <my-dialog
     :title="$t('script.script')"
-    :visible.sync="showDialog"
+    v-model:visible="showDialog"
     class="use-script"
     width="400px"
     @close="resetData"
@@ -50,7 +50,7 @@
 
         <el-col :span="24" v-if="currentSchemaId && currentSchemaType == 'protobuf'">
           <el-form-item :label="$t('script.protoName')" prop="currentProtoName">
-            <el-input v-model.trim="currentProtoName" size="mini"></el-input>
+            <el-input v-model.trim="currentProtoName" size="small"></el-input>
           </el-form-item>
         </el-col>
       </el-row>
@@ -59,112 +59,119 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
+import { defineComponent } from 'vue'
 import MyDialog from './MyDialog.vue'
 import useServices from '@/database/useServices'
 
-@Component({
+export default defineComponent({
+  name: 'UseScript',
   components: {
     MyDialog,
   },
+  props: {
+    visible: {
+      type: Boolean,
+      default: false,
+    },
+  },
+  emits: ['update:visible', 'setScript'],
+  data() {
+    return {
+      showDialog: this.visible,
+      schemaList: [
+        { label: 'Protobuf', value: 'protobuf' },
+        { label: 'Avro', value: 'avro' },
+      ] as SchemaList[],
+      functions: [] as ScriptModel[],
+      schemas: [] as ScriptModel[],
+      currentFunctionId: '',
+      currentSchemaType: null as SchemaType | null,
+      currentSchemaId: '',
+      currentProtoName: '',
+      scriptApply: 'all' as MessageType,
+      defaultSchemaTypes: {
+        protobuf: {
+          extension: 'proto',
+        },
+        avro: {
+          extension: 'avsc',
+        },
+      } as const,
+    }
+  },
+  computed: {
+    applyOption() {
+      return [
+        {
+          label: this.$t('connections.all'),
+          value: 'all',
+        },
+        {
+          label: this.$t('connections.received'),
+          value: 'received',
+        },
+        {
+          label: this.$t('connections.published'),
+          value: 'publish',
+        },
+      ]
+    },
+  },
+  watch: {
+    visible(val: boolean) {
+      this.showDialog = val
+    },
+  },
+  created() {
+    this.loadData()
+  },
+  methods: {
+    async loadData() {
+      const { scriptService } = useServices()
+      const functions: ScriptModel[] | [] = (await scriptService.getAllFunction()) ?? []
+      const schemas: ScriptModel[] | [] = (await scriptService.getAllSchema()) ?? []
+      this.functions = functions
+
+      this.schemas =
+        this.currentSchemaType === null
+          ? []
+          : schemas.filter((s) => s.name.endsWith(this.defaultSchemaTypes[this.currentSchemaType!].extension))
+    },
+    resetData() {
+      this.$emit('update:visible', false)
+    },
+    handleFunctionChange() {
+      this.loadData()
+    },
+    handleSchemaTypeChange(schemaType: SchemaType) {
+      this.currentSchemaType = schemaType
+      this.currentSchemaId = ''
+      this.loadData()
+    },
+    async save() {
+      if (!(this.currentFunctionId || this.currentSchemaId)) {
+        this.$message.warning(this.$tc('script.mustSelect'))
+        return
+      }
+      if (this.currentSchemaType && !this.currentSchemaId) {
+        this.$message.warning(this.$tc('script.mustSelect'))
+        return
+      }
+      if (this.currentSchemaType === 'protobuf' && !this.currentProtoName) {
+        // TODO:modify warning content
+        this.$message.warning(this.$tc('script.mustProtoName'))
+        return
+      }
+      const { scriptService } = useServices()
+      const currentFunction = await scriptService.get(this.currentFunctionId)
+      const currentSchema = await scriptService.get(this.currentSchemaId)
+      if (currentFunction || currentSchema) {
+        this.$emit('setScript', currentFunction, currentSchema, { name: this.currentProtoName }, this.scriptApply)
+        this.resetData()
+      }
+    },
+  },
 })
-export default class UseScript extends Vue {
-  @Prop({ default: false }) public visible!: boolean
-
-  private showDialog: boolean = this.visible
-  private schemaList: SchemaList[] = [
-    { label: 'Protobuf', value: 'protobuf' },
-    { label: 'Avro', value: 'avro' },
-  ]
-  private functions: ScriptModel[] = []
-  private schemas: ScriptModel[] = []
-  private currentFunctionId = ''
-  private currentSchemaType: SchemaType | null = null
-  private currentSchemaId = ''
-  private currentProtoName = ''
-  private scriptApply: MessageType = 'all'
-  private applyOption = [
-    {
-      label: this.$t('connections.all'),
-      value: 'all',
-    },
-    {
-      label: this.$t('connections.received'),
-      value: 'received',
-    },
-    {
-      label: this.$t('connections.published'),
-      value: 'publish',
-    },
-  ]
-
-  @Watch('visible')
-  private onVisibleChanged(val: boolean) {
-    this.showDialog = val
-  }
-
-  private created() {
-    this.loadData()
-  }
-
-  private readonly defaultSchemaTypes = {
-    protobuf: {
-      extension: 'proto',
-    },
-    avro: {
-      extension: 'avsc',
-    },
-  }
-
-  private async loadData() {
-    const { scriptService } = useServices()
-    const functions: ScriptModel[] | [] = (await scriptService.getAllFunction()) ?? []
-    const schemas: ScriptModel[] | [] = (await scriptService.getAllSchema()) ?? []
-    this.functions = functions
-
-    this.schemas =
-      this.currentSchemaType === null
-        ? []
-        : schemas.filter((s) => s.name.endsWith(this.defaultSchemaTypes[this.currentSchemaType!].extension))
-  }
-
-  private resetData() {
-    this.$emit('update:visible', false)
-  }
-
-  private handleFunctionChange() {
-    this.loadData()
-  }
-
-  private handleSchemaTypeChange(schemaType: SchemaType) {
-    this.currentSchemaType = schemaType
-    this.currentSchemaId = ''
-    this.loadData()
-  }
-
-  private async save() {
-    if (!(this.currentFunctionId || this.currentSchemaId)) {
-      this.$message.warning(this.$tc('script.mustSelect'))
-      return
-    }
-    if (this.currentSchemaType && !this.currentSchemaId) {
-      this.$message.warning(this.$tc('script.mustSelect'))
-      return
-    }
-    if (this.currentSchemaType === 'protobuf' && !this.currentProtoName) {
-      // TODO:modify warning content
-      this.$message.warning(this.$tc('script.mustProtoName'))
-      return
-    }
-    const { scriptService } = useServices()
-    const currentFunction = await scriptService.get(this.currentFunctionId)
-    const currentSchema = await scriptService.get(this.currentSchemaId)
-    if (currentFunction || currentSchema) {
-      this.$emit('setScript', currentFunction, currentSchema, { name: this.currentProtoName }, this.scriptApply)
-      this.resetData()
-    }
-  }
-}
 </script>
 
 <style lang="scss">

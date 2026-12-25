@@ -1,16 +1,16 @@
 <template>
   <div class="msg-type-tabs">
-    <a :class="['msg-type-item', { active: value === 'all' }]" href="javascript:;" @click="changeValue('all')">{{
+    <a :class="['msg-type-item', { active: modelValue === 'all' }]" href="javascript:;" @click="changeValue('all')">{{
       $t('connections.all')
     }}</a>
     <a
-      :class="['msg-type-item', { active: value === 'received' }]"
+      :class="['msg-type-item', { active: modelValue === 'received' }]"
       href="javascript:;"
       @click="changeValue('received')"
       >{{ $t('connections.received') }}</a
     >
     <a
-      :class="['msg-type-item', { active: value === 'publish' }]"
+      :class="['msg-type-item', { active: modelValue === 'publish' }]"
       href="javascript:;"
       @click="changeValue('publish')"
       >{{ $t('connections.published') }}</a
@@ -19,16 +19,24 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Model } from 'vue-property-decorator'
+import { defineComponent, PropType } from 'vue'
 
-@Component
-export default class ResizeHeight extends Vue {
-  @Model('change', { type: String }) private readonly value!: MessageType
-
-  private changeValue(val: MessageType) {
-    this.$emit('change', val)
-  }
-}
+export default defineComponent({
+  name: 'MsgTypeTabs',
+  props: {
+    modelValue: {
+      type: String as PropType<MessageType>,
+      default: 'all',
+    },
+  },
+  emits: ['update:modelValue', 'change'],
+  methods: {
+    changeValue(val: MessageType) {
+      this.$emit('update:modelValue', val)
+      this.$emit('change', val)
+    },
+  },
+})
 </script>
 
 <style lang="scss">

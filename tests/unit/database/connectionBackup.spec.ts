@@ -453,7 +453,7 @@ describe('Desktop connection backup (native SQLite)', () => {
         .save(MessageService.modelToEntity(model, index % 2 ? 'second' : 'first') as MessageEntity)
     }
 
-    const records = await (ImportData as any).options.methods.getXMLData(await exportBackup('XML'))
+    const records = await (ImportData as any).methods.getXMLData(await exportBackup('XML'))
     expect(await targetService.import(records)).to.equal('ok')
 
     const read = async (database: Connection) => {
@@ -487,7 +487,7 @@ describe('Desktop connection backup (native SQLite)', () => {
         ) as MessageEntity[],
       )
 
-    const records = await (ImportData as any).options.methods.getXMLData(await exportBackup('XML'))
+    const records = await (ImportData as any).methods.getXMLData(await exportBackup('XML'))
     expect(await targetService.import(records)).to.equal('ok')
 
     const restored = await target.getRepository(MessageEntity).find({ order: { id: 'ASC' } })

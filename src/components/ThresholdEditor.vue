@@ -12,7 +12,7 @@
           <el-option :label="$t('viewer.absolute')" value="Absolute" />
           <el-option :label="$t('viewer.percentage')" value="Percentage" />
         </el-select>
-        <el-button icon="el-icon-plus" class="btn-props-plus" type="text" @click="addThreshold"></el-button>
+        <el-button icon="el-icon-plus" class="btn-props-plus" link @click="addThreshold"></el-button>
       </div>
     </div>
     <div class="editor-rows">
@@ -32,57 +32,76 @@
           class="threshold-color"
           @change="onThresholdChange"
         />
-        <el-button icon="el-icon-delete" class="btn-delete" type="text" @click="removeThreshold(index)" />
+        <el-button icon="el-icon-delete" class="btn-delete" link @click="removeThreshold(index)" />
       </div>
     </div>
   </div>
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
+import { defineComponent, PropType } from 'vue'
 
-@Component
-export default class ThresholdEditor extends Vue {
-  @Prop({ type: Array, default: () => [] }) readonly value!: Array<{ value: number; color: string }>
-  @Prop({ type: String, default: 'Absolute' }) readonly thresholdsType!: 'Absolute' | 'Percentage'
-
-  private localThresholds: Array<{ value: number; color: string }> = []
-  private localThresholdsType: 'Absolute' | 'Percentage' = 'Absolute'
-
-  @Watch('value', { deep: true, immediate: true })
-  onValueChange(newValue: Array<{ value: number; color: string }>) {
-    if (JSON.stringify(this.localThresholds) !== JSON.stringify(newValue)) {
-      this.localThresholds = [...(newValue || [])]
-    }
-  }
-
-  @Watch('thresholdsType', { immediate: true })
-  onThresholdsTypeChange(newType: 'Absolute' | 'Percentage') {
-    this.localThresholdsType = newType
-  }
-
-  private addThreshold() {
-    this.localThresholds.push({ value: 0, color: '#FF0000' })
-    this.emitChange()
-  }
-
-  private removeThreshold(index: number) {
-    this.localThresholds.splice(index, 1)
-    this.emitChange()
-  }
-
-  private onThresholdChange() {
-    this.emitChange()
-  }
-
-  private emitThresholdsTypeChange() {
-    this.$emit('update:thresholdsType', this.localThresholdsType)
-  }
-
-  private emitChange() {
-    this.$emit('input', [...this.localThresholds])
-  }
+interface ThresholdItem {
+  value: number
+  color: string
 }
+
+export default defineComponent({
+  name: 'ThresholdEditor',
+  props: {
+    modelValue: {
+      type: Array as PropType<ThresholdItem[]>,
+      default: () => [],
+    },
+    thresholdsType: {
+      type: String as PropType<'Absolute' | 'Percentage'>,
+      default: 'Absolute',
+    },
+  },
+  emits: ['update:modelValue', 'update:thresholdsType'],
+  data() {
+    return {
+      localThresholds: [] as ThresholdItem[],
+      localThresholdsType: 'Absolute' as 'Absolute' | 'Percentage',
+    }
+  },
+  watch: {
+    modelValue: {
+      deep: true,
+      immediate: true,
+      handler(newValue: ThresholdItem[]) {
+        if (JSON.stringify(this.localThresholds) !== JSON.stringify(newValue)) {
+          this.localThresholds = [...(newValue || [])]
+        }
+      },
+    },
+    thresholdsType: {
+      immediate: true,
+      handler(newType: 'Absolute' | 'Percentage') {
+        this.localThresholdsType = newType
+      },
+    },
+  },
+  methods: {
+    addThreshold() {
+      this.localThresholds.push({ value: 0, color: '#FF0000' })
+      this.emitChange()
+    },
+    removeThreshold(index: number) {
+      this.localThresholds.splice(index, 1)
+      this.emitChange()
+    },
+    onThresholdChange() {
+      this.emitChange()
+    },
+    emitThresholdsTypeChange() {
+      this.$emit('update:thresholdsType', this.localThresholdsType)
+    },
+    emitChange() {
+      this.$emit('update:modelValue', [...this.localThresholds])
+    },
+  },
+})
 </script>
 
 <style lang="scss" scoped>

@@ -17,7 +17,7 @@
       class="see-more-btn"
       type="info"
       plain
-      size="mini"
+      size="small"
       @click="$emit('view-all')"
     >
       {{ $t('common.seeMore') }}
@@ -26,7 +26,7 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop } from 'vue-property-decorator'
+import { defineComponent, PropType } from 'vue'
 import {
   BATCH_PREVIEW_ITEMS,
   BATCH_SUMMARY_BYTES,
@@ -36,20 +36,39 @@ import {
 } from '@/utils/batchPayload'
 import { formatBytes } from '@/utils/formatter'
 
-@Component
-export default class BatchItems extends Vue {
-  @Prop({ required: true }) public items!: StoredBatchItem[]
-  @Prop({ required: true }) public count!: number
-  @Prop({ default: false }) public summary!: boolean
-  @Prop({ default: 'left' }) public direction!: string
-
-  get previewItems(): BatchItemDisplay[] {
-    return this.items.slice(0, BATCH_PREVIEW_ITEMS).map(getBatchItemDisplay)
-  }
-
-  private formatBytes = formatBytes
-  private summaryBytes = BATCH_SUMMARY_BYTES
-}
+export default defineComponent({
+  name: 'BatchItems',
+  props: {
+    items: {
+      type: Array as PropType<StoredBatchItem[]>,
+      required: true,
+    },
+    count: {
+      type: Number,
+      required: true,
+    },
+    summary: {
+      type: Boolean,
+      default: false,
+    },
+    direction: {
+      type: String,
+      default: 'left',
+    },
+  },
+  emits: ['view-all'],
+  data() {
+    return {
+      formatBytes,
+      summaryBytes: BATCH_SUMMARY_BYTES,
+    }
+  },
+  computed: {
+    previewItems(): BatchItemDisplay[] {
+      return this.items.slice(0, BATCH_PREVIEW_ITEMS).map(getBatchItemDisplay)
+    },
+  },
+})
 </script>
 
 <style lang="scss">

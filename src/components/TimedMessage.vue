@@ -1,7 +1,7 @@
 <template>
   <my-dialog
     :title="$t('connections.timedMessage')"
-    :visible.sync="showDialog"
+    v-model:visible="showDialog"
     class="timed-message"
     width="340px"
     @confirm="publishTimedMsg"
@@ -20,45 +20,53 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
+import { defineComponent } from 'vue'
 import MyDialog from './MyDialog.vue'
 
 interface TimedForm {
   sendFrequency: number | undefined
 }
 
-@Component({
+export default defineComponent({
+  name: 'TimedMessage',
   components: {
     MyDialog,
   },
-})
-export default class TimedMessage extends Vue {
-  @Prop({ default: false }) public visible!: boolean
-
-  private showDialog: boolean = this.visible
-  public record: TimedForm = {
-    sendFrequency: undefined,
-  }
-
-  @Watch('visible')
-  private onVisibleChanged(val: boolean) {
-    this.showDialog = val
-  }
-
-  private publishTimedMsg() {
-    const { sendFrequency } = this.record
-    if (sendFrequency) {
-      this.$emit('setTimerSuccess', sendFrequency)
-      this.$message.success(this.$tc('connections.setTimerSuccess'))
+  props: {
+    visible: {
+      type: Boolean,
+      default: false,
+    },
+  },
+  emits: ['setTimerSuccess', 'update:visible'],
+  data() {
+    return {
+      showDialog: this.visible,
+      record: {
+        sendFrequency: undefined,
+      } as TimedForm,
     }
-    this.resetData()
-  }
-
-  private resetData() {
-    this.showDialog = false
-    this.$emit('update:visible', false)
-  }
-}
+  },
+  watch: {
+    visible(val: boolean) {
+      this.showDialog = val
+    },
+  },
+  methods: {
+    publishTimedMsg() {
+      const { sendFrequency } = this.record
+      if (sendFrequency) {
+        this.$emit('setTimerSuccess', sendFrequency)
+        this.$message.success(this.$tc('connections.setTimerSuccess'))
+      }
+      this.resetData()
+    },
+    resetData() {
+      this.showDialog = false
+      this.$emit('update:visible', false)
+    },
+  },
+})
 </script>
 
 <style lang="scss">

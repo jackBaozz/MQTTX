@@ -8,7 +8,7 @@
     <el-tooltip
       placement="bottom"
       :effect="theme !== 'light' ? 'light' : 'dark'"
-      :open-delay="500"
+      :show-after="500"
       :content="$t('connections.showConnections')"
     >
       <a
@@ -40,71 +40,90 @@
       <p class="empty-page__desc">{{ $t('connections.emptyDesc') }}</p>
       <div class="empty-page__cards">
         <button type="button" class="empty-page__card" data-test="new-connection" @click="clickMethod(false)">
-          <span class="empty-page__card-icon"><i class="el-icon-plus"></i></span>
+          <span class="empty-page__card-icon">
+            <el-icon class="el-icon-plus"><el-icon-plus /></el-icon>
+          </span>
           <span class="empty-page__card-title">{{ btnTitle }}</span>
           <span class="empty-page__card-desc">{{ $t('connections.emptyNewDesc') }}</span>
         </button>
         <button type="button" class="empty-page__card" data-test="public-broker" @click="$emit('quick-connect')">
-          <span class="empty-page__card-icon"><i class="el-icon-lightning"></i></span>
+          <span class="empty-page__card-icon">
+            <el-icon class="el-icon-lightning"><el-icon-lightning /></el-icon>
+          </span>
           <span class="empty-page__card-title">{{ $t('connections.emptyPublicTitle') }}</span>
           <span class="empty-page__card-desc">broker.emqx.io</span>
         </button>
         <button type="button" class="empty-page__card" data-test="import-data" @click="showImportData = true">
-          <span class="empty-page__card-icon"><i class="el-icon-upload2"></i></span>
+          <span class="empty-page__card-icon">
+            <el-icon class="el-icon-upload2"><el-icon-upload2 /></el-icon>
+          </span>
           <span class="empty-page__card-title">{{ $t('connections.importData') }}</span>
           <span class="empty-page__card-desc">{{ $t('connections.emptyImportDesc') }}</span>
         </button>
       </div>
     </div>
-    <i18n path="connections.emptyBroker" tag="p" class="empty-page__broker-note">
+    <i18n-t keypath="connections.emptyBroker" tag="p" class="empty-page__broker-note">
       <template #emqx>
         <a :href="emqxWebsite" target="_blank" rel="noopener noreferrer">{{ $t('connections.emqxEnterprise') }}</a>
       </template>
       <template #cloud>
         <a :href="emqxCloudWebsite" target="_blank" rel="noopener noreferrer">EMQX Cloud</a>
       </template>
-    </i18n>
-    <ImportData :visible.sync="showImportData" />
+    </i18n-t>
+    <ImportData v-model:visible="showImportData" />
   </div>
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop } from 'vue-property-decorator'
-import { Action, Getter } from 'vuex-class'
+import { defineComponent, PropType } from 'vue'
+import { mapActions, mapGetters } from 'vuex'
 import gaCustomLinks from '@/utils/gaCustomLinks'
 import { LeftValues } from '@/utils/styles'
 import ImportData from './ImportData.vue'
 
-@Component({
+export default defineComponent({
+  name: 'EmptyPage',
   components: {
     ImportData,
   },
+  props: {
+    btnTitle: {
+      type: String,
+      required: true,
+    },
+    clickMethod: {
+      type: Function as PropType<(show?: boolean) => unknown>,
+      default: () => undefined,
+    },
+  },
+  emits: ['quick-connect'],
+  data() {
+    return {
+      showImportData: false,
+    }
+  },
+  computed: {
+    ...mapGetters({
+      getterLang: 'currentLang',
+      showConnectionList: 'showConnectionList',
+      theme: 'currentTheme',
+    }),
+    emqxCloudWebsite(): string {
+      return gaCustomLinks(this.getterLang).empty.EMQXCloud
+    },
+    emqxWebsite(): string {
+      return gaCustomLinks(this.getterLang).empty.EMQX
+    },
+    leftValue(): string {
+      return this.showConnectionList ? LeftValues.Show : LeftValues.Hide
+    },
+  },
+  methods: {
+    ...mapActions({
+      toggleShowConnectionList: 'TOGGLE_SHOW_CONNECTION_LIST',
+    }),
+  },
 })
-export default class EmptyPage extends Vue {
-  @Prop({ required: true }) public btnTitle!: 'connections'
-  @Prop() public clickMethod!: <T>() => T | void
-
-  @Getter('currentLang') private getterLang!: Language
-  @Getter('showConnectionList') private showConnectionList!: boolean
-  @Getter('currentTheme') private theme!: Theme
-  @Action('TOGGLE_SHOW_CONNECTION_LIST') private toggleShowConnectionList!: (payload: {
-    showConnectionList: boolean
-  }) => void
-
-  private showImportData = false
-
-  get emqxCloudWebsite(): string {
-    return gaCustomLinks(this.getterLang).empty.EMQXCloud
-  }
-
-  get emqxWebsite(): string {
-    return gaCustomLinks(this.getterLang).empty.EMQX
-  }
-
-  get leftValue(): string {
-    return this.showConnectionList ? LeftValues.Show : LeftValues.Hide
-  }
-}
 </script>
 
 <style lang="scss" scoped>

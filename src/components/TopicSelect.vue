@@ -1,6 +1,6 @@
 <template>
   <el-select
-    v-model="modelValue"
+    v-model="localValue"
     class="topic-select"
     v-bind="$attrs"
     :style="{ width }"
@@ -17,59 +17,70 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop, Watch } from 'vue-property-decorator'
+import { defineComponent } from 'vue'
 import useServices from '@/database/useServices'
 
-@Component
-export default class TopicSelect extends Vue {
-  @Prop({ type: String, default: '' }) readonly value!: string
-  @Prop({ default: '300px' }) private width!: string
-  @Prop({ type: String, required: true }) private connectionId!: string
-
-  private topics: string[] = []
-  private modelValue = this.value
-
-  @Watch('value')
-  private onValueChange(newVal: string) {
-    this.modelValue = newVal
-  }
-
-  @Watch('modelValue')
-  private onModelValueChange(newVal: string) {
-    this.$emit('input', newVal)
-    this.$emit('change', newVal)
-  }
-
-  @Watch('connectionId')
-  private async onConnectionIdChange(newVal: string) {
-    if (newVal) {
-      await this.loadTopics()
-    } else {
-      this.topics = []
+export default defineComponent({
+  name: 'TopicSelect',
+  props: {
+    modelValue: {
+      type: String,
+      default: '',
+    },
+    width: {
+      type: String,
+      default: '300px',
+    },
+    connectionId: {
+      type: String,
+      required: true,
+    },
+  },
+  emits: ['update:modelValue', 'change'],
+  data() {
+    return {
+      topics: [] as string[],
+      localValue: this.modelValue,
     }
-  }
-
-  private async loadTopics() {
-    if (!this.connectionId) {
-      this.topics = []
-      return
-    }
-
-    const { messageService } = useServices()
-    try {
-      this.topics = (await messageService.getAllTopicsFromConnection(this.connectionId)) ?? []
-    } catch (error) {
-      this.$log.error(`TopicSelect: load topics failed: ${error}`)
-      this.topics = []
-    }
-  }
-
-  private async created() {
+  },
+  watch: {
+    modelValue(newVal: string) {
+      this.localValue = newVal
+    },
+    localValue(newVal: string) {
+      this.$emit('update:modelValue', newVal)
+      this.$emit('change', newVal)
+    },
+    async connectionId(newVal: string) {
+      if (newVal) {
+        await this.loadTopics()
+      } else {
+        this.topics = []
+      }
+    },
+  },
+  async created() {
     if (this.connectionId) {
       await this.loadTopics()
     }
-  }
-}
+  },
+  methods: {
+    async loadTopics() {
+      if (!this.connectionId) {
+        this.topics = []
+        return
+      }
+
+      const { messageService } = useServices()
+      try {
+        this.topics = (await messageService.getAllTopicsFromConnection(this.connectionId)) ?? []
+      } catch (error) {
+        this.$log.error(`TopicSelect: load topics failed: ${error}`)
+        this.topics = []
+      }
+    },
+  },
+})
 </script>
 
 <style lang="scss">

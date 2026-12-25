@@ -1,27 +1,26 @@
 import { expect } from 'chai'
-import { shallowMount, Wrapper } from '@vue/test-utils'
+import { nextTick } from 'vue'
+import { shallowMount, VueWrapper } from '@vue/test-utils'
 import ResizeHeight from '@/components/ResizeHeight.vue'
-import { Vue } from 'vue-property-decorator'
 
 describe('ResizeHeight.vue', () => {
-  let wrapper: Wrapper<Vue>
+  let wrapper: VueWrapper<any>
 
   beforeEach(() => {
     wrapper = shallowMount(ResizeHeight, {
-      propsData: {
-        value: 100,
+      props: {
+        modelValue: 100,
       },
     })
   })
 
   afterEach(() => {
-    wrapper.destroy()
+    wrapper.unmount()
     document.body.classList.remove('select-none')
   })
 
   const startDrag = (clientY = 100) => {
-    const vm = wrapper.vm as any
-    vm.handleMousedown({ clientX: 0, clientY } as MouseEvent)
+    wrapper.vm.handleMousedown({ clientX: 0, clientY } as MouseEvent)
   }
 
   const moveTo = (clientY: number) => {
@@ -36,10 +35,11 @@ describe('ResizeHeight.vue', () => {
     startDrag(100)
     moveTo(150)
 
-    await Vue.nextTick()
+    await nextTick()
 
     const emitted = wrapper.emitted('change')
     expect(emitted).to.exist
     expect(emitted![0][0]).to.equal(50)
+    expect(wrapper.emitted('update:modelValue')![0][0]).to.equal(50)
   })
 })

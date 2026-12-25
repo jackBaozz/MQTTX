@@ -1,7 +1,7 @@
 <template>
   <div class="msg-right-item">
     <div v-if="functionName || schemaName">
-      <el-tag size="mini">
+      <el-tag size="small">
         <span>&nbsp;{{ $t('connections.usedScript') }}</span>
         <span v-if="functionName"
           >&nbsp;<b>{{ functionName }}</b
@@ -21,7 +21,7 @@
           ><template v-else>{{ topic }}</template></span
         >
         <span class="qos">QoS: {{ qos }}</span>
-        <el-tag v-if="batch" class="batch-tag" type="info" size="mini">Batch × {{ batch.count }}</el-tag>
+        <el-tag v-if="batch" class="batch-tag" type="info" size="small">Batch × {{ batch.count }}</el-tag>
       </p>
       <MqttProperties v-if="hasProperties" class="meta" :properties="properties" direction="right" />
       <BatchItems
@@ -38,10 +38,10 @@
         <el-tooltip
           placement="bottom"
           :effect="theme !== 'light' ? 'light' : 'dark'"
-          :open-delay="500"
+          :show-after="500"
           :content="$t('connections.messageTooLargeToHide')"
         >
-          <el-button type="info" plain size="mini" class="see-more-btn" @click="showFullMsg = true">{{
+          <el-button type="info" plain size="small" class="see-more-btn" @click="showFullMsg = true">{{
             $t('common.seeMore')
           }}</el-button>
         </el-tooltip>
@@ -52,7 +52,7 @@
     <p class="right-time time">{{ createAt }}</p>
     <FullMsgDialog
       v-if="showFullMsg"
-      :visible.sync="showFullMsg"
+      v-model:visible="showFullMsg"
       :batch-items="batchItems"
       :export-text="payload"
       export-format="txt"
@@ -61,8 +61,8 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Prop } from 'vue-property-decorator'
-import { Getter } from 'vuex-class'
+import { defineComponent, PropType } from 'vue'
+import { mapGetters } from 'vuex'
 import MqttProperties from './MqttProperties.vue'
 import BatchItems from './BatchItems.vue'
 import FullMsgDialog from './FullMsgDialog.vue'
@@ -70,96 +70,116 @@ import { getPublishedBatchItems, StoredBatchItem } from '@/utils/batchPayload'
 import { highlightSearchTerm, escapeHtml } from '@/utils/highlightSearch'
 import { SHOW_MAX_LENGTH, normalizeMaxPayloadDisplaySize } from '@/utils/data'
 
-@Component({
+export default defineComponent({
+  name: 'MsgRightItem',
   components: {
     MqttProperties,
     BatchItems,
     FullMsgDialog,
   },
+  props: {
+    topic: {
+      type: String,
+      required: true,
+    },
+    qos: {
+      type: Number,
+      required: true,
+    },
+    payload: {
+      type: String,
+      required: true,
+    },
+    createAt: {
+      type: String,
+      required: true,
+    },
+    meta: {
+      type: String,
+      required: false,
+      default: undefined,
+    },
+    properties: {
+      type: Object as PropType<PushPropertiesModel>,
+      required: false,
+      default: () => ({}),
+    },
+    searchParams: {
+      type: Object as PropType<{ topic: string; payload: string }>,
+      required: false,
+      default: () => ({ topic: '', payload: '' }),
+    },
+  },
+  emits: ['showmenu'],
+  data() {
+    return {
+      showFullMsg: false,
+    }
+  },
+  computed: {
+    ...mapGetters({
+      theme: 'currentTheme',
+      maxPayloadDisplaySize: 'maxPayloadDisplaySize',
+    }),
+    // Published bubbles fold the same way received ones do, judged at render time
+    // so rows stored before a threshold change are still covered.
+    isLargeMsg(): boolean {
+      return (
+        Boolean(this.meta && this.parsedMeta?.isLargeData) ||
+        this.payload.length >= normalizeMaxPayloadDisplaySize(this.maxPayloadDisplaySize)
+      )
+    },
+    highlightedPayloadPreview(): string {
+      const preview = this.payload.slice(0, SHOW_MAX_LENGTH)
+      if (this.searchParams.payload) {
+        return highlightSearchTerm(preview, this.searchParams.payload, 'search-highlight')
+      }
+      return escapeHtml(preview)
+    },
+    batchItems(): StoredBatchItem[] {
+      return getPublishedBatchItems(this.payload, this.batch.payloadType || 'Plaintext')
+    },
+    highlightedTopic(): string {
+      if (this.searchParams.topic) {
+        return highlightSearchTerm(this.topic, this.searchParams.topic, 'search-highlight')
+      }
+      return escapeHtml(this.topic)
+    },
+    highlightedPayload(): string {
+      if (this.searchParams.payload) {
+        return highlightSearchTerm(this.payload, this.searchParams.payload, 'search-highlight')
+      }
+      return this.payload
+    },
+    parsedMeta() {
+      return this.meta ? JSON.parse(this.meta) : undefined
+    },
+    batch() {
+      return this.parsedMeta?.batch
+    },
+    functionName() {
+      return this.parsedMeta?.functionName ?? null
+    },
+    schemaName() {
+      return this.parsedMeta?.schemaName ?? null
+    },
+    // Most messages carry no MQTT 5 properties: skip mounting the child component.
+    hasProperties(): boolean {
+      if (!this.properties) return false
+      const props = this.properties as { [key: string]: unknown }
+      return Object.keys(props).some((key) => props[key] != null)
+    },
+  },
+  methods: {
+    customMenu(event: MouseEvent) {
+      this.$emit('showmenu', this.payload, event)
+    },
+  },
 })
-export default class MsgRightItem extends Vue {
-  @Prop({ required: true }) public topic!: string
-  @Prop({ required: true }) public qos!: number
-  @Prop({ required: true }) public payload!: string
-  @Prop({ required: true }) public createAt!: string
-  @Prop({ required: false }) public meta?: string
-  @Prop({ required: false, default: () => ({}) }) public properties!: PushPropertiesModel
-  @Prop({ required: false, default: () => ({ topic: '', payload: '' }) }) public searchParams!: {
-    topic: string
-    payload: string
-  }
-
-  @Getter('currentTheme') private theme!: Theme
-  @Getter('maxPayloadDisplaySize') private maxPayloadDisplaySize!: number
-
-  private showFullMsg = false
-
-  // Published bubbles fold the same way received ones do, judged at render time
-  // so rows stored before a threshold change are still covered.
-  get isLargeMsg(): boolean {
-    return (
-      Boolean(this.meta && this.parsedMeta?.isLargeData) ||
-      this.payload.length >= normalizeMaxPayloadDisplaySize(this.maxPayloadDisplaySize)
-    )
-  }
-
-  get highlightedPayloadPreview(): string {
-    const preview = this.payload.slice(0, SHOW_MAX_LENGTH)
-    if (this.searchParams.payload) {
-      return highlightSearchTerm(preview, this.searchParams.payload, 'search-highlight')
-    }
-    return escapeHtml(preview)
-  }
-
-  get batchItems(): StoredBatchItem[] {
-    return getPublishedBatchItems(this.payload, this.batch.payloadType || 'Plaintext')
-  }
-
-  get highlightedTopic(): string {
-    if (this.searchParams.topic) {
-      return highlightSearchTerm(this.topic, this.searchParams.topic, 'search-highlight')
-    }
-    return escapeHtml(this.topic)
-  }
-
-  get highlightedPayload(): string {
-    if (this.searchParams.payload) {
-      return highlightSearchTerm(this.payload, this.searchParams.payload, 'search-highlight')
-    }
-    return this.payload
-  }
-
-  public customMenu(event: MouseEvent) {
-    this.$emit('showmenu', this.payload, event)
-  }
-
-  get parsedMeta() {
-    return this.meta ? JSON.parse(this.meta) : undefined
-  }
-
-  get batch() {
-    return this.parsedMeta?.batch
-  }
-
-  get functionName() {
-    return this.parsedMeta?.functionName ?? null
-  }
-
-  get schemaName() {
-    return this.parsedMeta?.schemaName ?? null
-  }
-
-  // Most messages carry no MQTT 5 properties: skip mounting the child component.
-  get hasProperties(): boolean {
-    if (!this.properties) return false
-    const props = this.properties as { [key: string]: unknown }
-    return Object.keys(props).some((key) => props[key] != null)
-  }
-}
 </script>
 
 <style lang="scss">
-@import '~@/assets/scss/mixins.scss';
+@import '@/assets/scss/mixins.scss';
 
 .msg-right-item {
   text-align: right;
