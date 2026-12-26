@@ -250,10 +250,13 @@ export default defineComponent({
   .select-row {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     .conn-dropdown {
       flex: 1;
       min-width: 140px;
+    }
+    .el-button + .el-button {
+      margin-left: 0;
     }
   }
   .status-hint {
