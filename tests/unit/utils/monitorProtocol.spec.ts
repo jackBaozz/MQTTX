@@ -1,7 +1,10 @@
 import { expect } from 'chai'
 import {
   DEFAULT_INTERVAL_SEC,
+  DEFAULT_MONITOR_SUBSCRIBE_TOPIC,
   DEFAULT_MONITOR_TOPIC_PREFIX,
+  MAX_INTERVAL_SEC,
+  MIN_INTERVAL_SEC,
   MONITOR_SCHEMA_VERSION,
   buildMetricTopic,
   buildStatusTopic,
@@ -9,6 +12,9 @@ import {
   computeNodeStatus,
   getDefaultConsumerConfig,
   isValidNodeId,
+  normalizeConsumerTopicFilter,
+  normalizeConsumerTopicFilters,
+  normalizeCustomTopicList,
   normalizeTopicPrefix,
   parseMonitorTopic,
   sanitizeNodeId,
@@ -17,11 +23,16 @@ import {
 } from '@/utils/monitorProtocol'
 
 describe('monitorProtocol', () => {
-  it('uses updated telemetry/nodes prefix and 3s default interval', () => {
+  it('uses updated telemetry/nodes prefix, wildcard consumer default, and 3s default interval', () => {
     expect(DEFAULT_MONITOR_TOPIC_PREFIX).to.equal('telemetry/nodes')
+    expect(DEFAULT_MONITOR_SUBSCRIBE_TOPIC).to.equal('telemetry/nodes/*/metrics')
     expect(DEFAULT_INTERVAL_SEC).to.equal(3)
+    expect(MIN_INTERVAL_SEC).to.equal(1)
+    expect(MAX_INTERVAL_SEC).to.equal(999)
     const defaults = getDefaultConsumerConfig()
-    expect(defaults.topicPrefix).to.equal('telemetry/nodes')
+    expect(defaults.topicPrefix).to.equal('telemetry/nodes/*/metrics')
+    expect(defaults.subscribeTopics).to.deep.equal(['telemetry/nodes/*/metrics'])
+    expect(defaults.customTopics).to.deep.equal([])
     expect(defaults.decryptEnabled).to.equal(false)
     expect(defaults.decryptKey).to.equal('')
   })
@@ -47,14 +58,131 @@ describe('monitorProtocol', () => {
   })
 
   describe('topic helpers', () => {
-    it('normalizes topic prefixes and rejects MQTT wildcards', () => {
+    it('normalizes topic prefixes and rejects wildcards for producers', () => {
       expect(normalizeTopicPrefix('')).to.equal('telemetry/nodes')
       expect(normalizeTopicPrefix('///factory//edge///')).to.equal('factory/edge')
       expect(() => normalizeTopicPrefix('telemetry/+/nodes')).to.throw(/wildcard/i)
       expect(() => normalizeTopicPrefix('telemetry/#')).to.throw(/wildcard/i)
+      expect(() => normalizeTopicPrefix('telemetry/*/nodes')).to.throw(/wildcard/i)
     })
 
-    it('builds metric, status, and subscribe topics', () => {
+    it('normalizes consumer topic filters and rejects invalid wildcard placements', () => {
+      expect(normalizeConsumerTopicFilter('')).to.equal('telemetry/nodes/*/metrics')
+      expect(normalizeConsumerTopicFilter('///telemetry//nodes/*/metrics///')).to.equal('telemetry/nodes/*/metrics')
+      expect(normalizeConsumerTopicFilter('telemetry/nodes/prod-*/metrics')).to.equal('telemetry/nodes/prod-*/metrics')
+      expect(normalizeConsumerTopicFilter('telemetry/nodes/#')).to.equal('telemetry/nodes/#')
+      expect(normalizeConsumerTopicFilter('telemetry/nodes/**')).to.equal('telemetry/nodes/**')
+      expect(() => normalizeConsumerTopicFilter('telemetry/#/metrics')).to.throw(/wildcard/i)
+      expect(() => normalizeConsumerTopicFilter('telemetry/foo+/metrics')).to.throw(/wildcard/i)
+      expect(() => normalizeConsumerTopicFilter('telemetry/**/metrics')).to.throw(/wildcard/i)
+    })
+
+    it('normalizes multiple consumer topic filters, deduplicates, defaults when empty, and validates wildcards', () => {
+      expect(normalizeConsumerTopicFilters()).to.deep.equal(['telemetry/nodes/*/metrics'])
+      expect(normalizeConsumerTopicFilters('')).to.deep.equal(['telemetry/nodes/*/metrics'])
+      expect(normalizeConsumerTopicFilters('  , ; \n ')).to.deep.equal(['telemetry/nodes/*/metrics'])
+      expect(normalizeConsumerTopicFilters([])).to.deep.equal(['telemetry/nodes/*/metrics'])
+      expect(normalizeConsumerTopicFilters(['', '   '])).to.deep.equal(['telemetry/nodes/*/metrics'])
+      expect(
+        normalizeConsumerTopicFilters(
+          '///telemetry/nodes/a/metrics///, telemetry/nodes/b/metrics; telemetry/nodes/a/metrics\nfactory/edge/#',
+        ),
+      ).to.deep.equal(['telemetry/nodes/a/metrics', 'telemetry/nodes/b/metrics', 'factory/edge/#'])
+      expect(
+        normalizeConsumerTopicFilters([
+          ' telemetry/nodes/a/metrics , telemetry/nodes/b/metrics ',
+          'telemetry/nodes/b/metrics;factory/edge/#\n///ops/nodes/prod-*/metrics///',
+        ]),
+      ).to.deep.equal([
+        'telemetry/nodes/a/metrics',
+        'telemetry/nodes/b/metrics',
+        'factory/edge/#',
+        'ops/nodes/prod-*/metrics',
+      ])
+      expect(() => normalizeConsumerTopicFilters('telemetry/nodes/a/metrics, telemetry/#/metrics')).to.throw(
+        /wildcard/i,
+      )
+      expect(() => normalizeConsumerTopicFilters(['telemetry/nodes/a/metrics', 'telemetry/foo+/metrics'])).to.throw(
+        /wildcard/i,
+      )
+    })
+
+    it('normalizes custom topic lists returning empty array when blank and validating wildcards', () => {
+      expect(normalizeCustomTopicList()).to.deep.equal([])
+      expect(normalizeCustomTopicList('')).to.deep.equal([])
+      expect(normalizeCustomTopicList('  , ; \n ')).to.deep.equal([])
+      expect(normalizeCustomTopicList([])).to.deep.equal([])
+      expect(normalizeCustomTopicList(['', '   '])).to.deep.equal([])
+      expect(normalizeCustomTopicList('///a/b/metrics///, c/d/#; a/b/metrics\n ops/prod-*/metrics')).to.deep.equal([
+        'a/b/metrics',
+        'c/d/#',
+        'ops/prod-*/metrics',
+      ])
+      expect(normalizeCustomTopicList([' a/b/metrics , c/d/# ', 'c/d/#;ops/prod-*/metrics'])).to.deep.equal([
+        'a/b/metrics',
+        'c/d/#',
+        'ops/prod-*/metrics',
+      ])
+      expect(() => normalizeCustomTopicList('a/b/metrics, telemetry/#/metrics')).to.throw(/wildcard/i)
+      expect(() => normalizeCustomTopicList(['telemetry/foo+/metrics'])).to.throw(/wildcard/i)
+    })
+
+    it('builds deduplicated subscribe topics across multiple full and wildcard filters', () => {
+      expect(
+        buildSubscribeTopics([
+          'telemetry/nodes/mac-01/metrics',
+          'telemetry/nodes/mac-01/status',
+          'telemetry/nodes/prod-*/metrics',
+          'telemetry/nodes/*/metrics',
+          'factory/edge/#',
+          'factory/edge/**',
+        ]),
+      ).to.deep.equal([
+        'telemetry/nodes/mac-01/metrics',
+        'telemetry/nodes/mac-01/status',
+        'telemetry/nodes/+/metrics',
+        'telemetry/nodes/+/status',
+        'factory/edge/#',
+      ])
+      expect(buildSubscribeTopics('ops/node-a/metrics, ops/node-b/metrics; ops/node-a/status')).to.deep.equal([
+        'ops/node-a/metrics',
+        'ops/node-a/status',
+        'ops/node-b/metrics',
+        'ops/node-b/status',
+      ])
+    })
+
+    it('parses topics against string[] and comma-separated filter lists', () => {
+      const filters = ['telemetry/nodes/mac-01/metrics', 'factory/east/nodes/prod-*/metrics', 'ops/edge/#']
+      expect(parseMonitorTopic('telemetry/nodes/mac-01/metrics', filters)).to.deep.equal({
+        nodeId: 'mac-01',
+        kind: 'metrics',
+      })
+      expect(parseMonitorTopic('factory/east/nodes/prod-9/status', filters)).to.deep.equal({
+        nodeId: 'prod-9',
+        kind: 'status',
+      })
+      expect(parseMonitorTopic('ops/edge/rack-1/box-2/metrics', filters)).to.deep.equal({
+        nodeId: 'box-2',
+        kind: 'metrics',
+      })
+      expect(parseMonitorTopic('factory/east/nodes/dev-9/metrics', filters)).to.equal(null)
+      expect(parseMonitorTopic('telemetry/nodes/mac-02/metrics', filters)).to.equal(null)
+      expect(parseMonitorTopic('ops/edge/box-1/metrics', 'telemetry/nodes/mac-01/metrics, ops/edge/#')).to.deep.equal({
+        nodeId: 'box-1',
+        kind: 'metrics',
+      })
+      expect(parseMonitorTopic('other/box-1/metrics', 'telemetry/nodes/mac-01/metrics, ops/edge/#')).to.equal(null)
+      expect(parseMonitorTopic('telemetry/nodes/node-01/metrics', ['telemetry/#/metrics'])).to.equal(null)
+      expect(parseMonitorTopic('telemetry/nodes/node-01/metrics', [])).to.equal(null)
+      expect(parseMonitorTopic('telemetry/nodes/node-01/metrics', ['  '])).to.equal(null)
+      expect(parseMonitorTopic('telemetry/nodes/node-01/metrics', undefined)).to.deep.equal({
+        nodeId: 'node-01',
+        kind: 'metrics',
+      })
+    })
+
+    it('builds metric, status, and subscribe topics across full, wildcard, glob, and prefix modes', () => {
       expect(buildMetricTopic('telemetry/nodes/', 'node-01')).to.equal('telemetry/nodes/node-01/metrics')
       expect(buildStatusTopic('/custom/prefix/', 'node-01')).to.equal('custom/prefix/node-01/status')
       expect(buildSubscribeTopics('custom/prefix')).to.deep.equal(['custom/prefix/+/metrics', 'custom/prefix/+/status'])
@@ -66,11 +194,42 @@ describe('monitorProtocol', () => {
         'telemetry/nodes/mac-01/metrics',
         'telemetry/nodes/mac-01/status',
       ])
+      expect(buildSubscribeTopics('telemetry/nodes/*/metrics')).to.deep.equal([
+        'telemetry/nodes/+/metrics',
+        'telemetry/nodes/+/status',
+      ])
+      expect(buildSubscribeTopics('telemetry/nodes/prod-*/metrics')).to.deep.equal([
+        'telemetry/nodes/+/metrics',
+        'telemetry/nodes/+/status',
+      ])
+      expect(buildSubscribeTopics('telemetry/nodes/+/metrics')).to.deep.equal([
+        'telemetry/nodes/+/metrics',
+        'telemetry/nodes/+/status',
+      ])
+      expect(buildSubscribeTopics('telemetry/nodes/*')).to.deep.equal([
+        'telemetry/nodes/+/metrics',
+        'telemetry/nodes/+/status',
+      ])
+      expect(buildSubscribeTopics('telemetry/nodes/prod-*')).to.deep.equal([
+        'telemetry/nodes/+/metrics',
+        'telemetry/nodes/+/status',
+      ])
+      expect(buildSubscribeTopics('*/metrics')).to.deep.equal(['+/metrics', '+/status'])
+      expect(buildSubscribeTopics('*')).to.deep.equal(['+/metrics', '+/status'])
+      expect(buildSubscribeTopics('telemetry/nodes/#')).to.deep.equal(['telemetry/nodes/#'])
+      expect(buildSubscribeTopics('telemetry/nodes/**')).to.deep.equal(['telemetry/nodes/#'])
+      expect(buildSubscribeTopics('#')).to.deep.equal(['#'])
+      expect(buildSubscribeTopics('**')).to.deep.equal(['#'])
+      expect(buildSubscribeTopics('telemetry/prod-*/#')).to.deep.equal(['telemetry/+/#'])
+      expect(buildSubscribeTopics('factory/*/nodes')).to.deep.equal([
+        'factory/+/nodes/+/metrics',
+        'factory/+/nodes/+/status',
+      ])
       expect(() => buildMetricTopic('telemetry/nodes', 'bad/node')).to.throw(/Invalid nodeId/)
       expect(() => buildStatusTopic('telemetry/nodes', 'bad+node')).to.throw(/Invalid nodeId/)
     })
 
-    it('parses metric and status topics including multi-level prefixes and single-node filters', () => {
+    it('parses metric and status topics including full topics, *, partial globs, +, #, **, and prefixes', () => {
       expect(parseMonitorTopic('telemetry/nodes/node-01/metrics', 'telemetry/nodes')).to.deep.equal({
         nodeId: 'node-01',
         kind: 'metrics',
@@ -84,6 +243,55 @@ describe('monitorProtocol', () => {
         kind: 'status',
       })
       expect(parseMonitorTopic('telemetry/nodes/other-02/metrics', 'telemetry/nodes/mac-01/metrics')).to.equal(null)
+      expect(parseMonitorTopic('telemetry/nodes/prod-01/metrics', 'telemetry/nodes/*/metrics')).to.deep.equal({
+        nodeId: 'prod-01',
+        kind: 'metrics',
+      })
+      expect(parseMonitorTopic('telemetry/nodes/prod-01/metrics', 'telemetry/nodes/prod-*/metrics')).to.deep.equal({
+        nodeId: 'prod-01',
+        kind: 'metrics',
+      })
+      expect(parseMonitorTopic('telemetry/nodes/dev-01/metrics', 'telemetry/nodes/prod-*/metrics')).to.equal(null)
+      expect(parseMonitorTopic('telemetry/nodes/prod-01/status', 'telemetry/nodes/prod-*')).to.deep.equal({
+        nodeId: 'prod-01',
+        kind: 'status',
+      })
+      expect(parseMonitorTopic('telemetry/nodes/dev-01/status', 'telemetry/nodes/prod-*')).to.equal(null)
+      expect(parseMonitorTopic('telemetry/nodes/edge-mac/metrics', 'telemetry/nodes/*-mac/metrics')).to.deep.equal({
+        nodeId: 'edge-mac',
+        kind: 'metrics',
+      })
+      expect(parseMonitorTopic('telemetry/nodes/edge-win/metrics', 'telemetry/nodes/*-mac/metrics')).to.equal(null)
+      expect(parseMonitorTopic('telemetry/nodes/mac-01/metrics', 'telemetry/nodes/+/metrics')).to.deep.equal({
+        nodeId: 'mac-01',
+        kind: 'metrics',
+      })
+      expect(parseMonitorTopic('factory/a/b/node_2/status', 'telemetry/nodes/#')).to.equal(null)
+      expect(parseMonitorTopic('telemetry/nodes/a/node_2/status', 'telemetry/nodes/#')).to.deep.equal({
+        nodeId: 'node_2',
+        kind: 'status',
+      })
+      expect(parseMonitorTopic('telemetry/nodes/a/node_2/metrics', 'telemetry/nodes/**')).to.deep.equal({
+        nodeId: 'node_2',
+        kind: 'metrics',
+      })
+      expect(parseMonitorTopic('any/deep/node_2/metrics', '#')).to.deep.equal({
+        nodeId: 'node_2',
+        kind: 'metrics',
+      })
+      expect(parseMonitorTopic('factory/east/nodes/prod-9/metrics', 'factory/*/nodes/prod-*/metrics')).to.deep.equal({
+        nodeId: 'prod-9',
+        kind: 'metrics',
+      })
+      expect(parseMonitorTopic('factory/east/nodes/dev-9/metrics', 'factory/*/nodes/prod-*/metrics')).to.equal(null)
+      expect(parseMonitorTopic('mac-01/metrics', '*/metrics')).to.deep.equal({
+        nodeId: 'mac-01',
+        kind: 'metrics',
+      })
+      expect(parseMonitorTopic('mac-01/status', '*')).to.deep.equal({
+        nodeId: 'mac-01',
+        kind: 'status',
+      })
       expect(parseMonitorTopic('factory/a/b/node_2/status', 'factory/a/b')).to.deep.equal({
         nodeId: 'node_2',
         kind: 'status',
@@ -95,6 +303,7 @@ describe('monitorProtocol', () => {
       expect(parseMonitorTopic('other/prefix/node-01/metrics', 'telemetry/nodes')).to.equal(null)
       expect(parseMonitorTopic('telemetry/nodes/bad+id/metrics', 'telemetry/nodes')).to.equal(null)
       expect(parseMonitorTopic('telemetry/nodes/node-01/unknown', 'telemetry/nodes')).to.equal(null)
+      expect(parseMonitorTopic('telemetry/nodes/node-01/metrics', 'telemetry/#/metrics')).to.equal(null)
       expect(parseMonitorTopic('onlyone', 'onlyone')).to.equal(null)
     })
   })

@@ -3,6 +3,7 @@ import {
   MAX_HISTORY_POINTS,
   MonitorMetricsPayload,
   MonitorStatusPayload,
+  MonitorTimelineMessage,
   MonitorWindowMinutes,
   NodeDecryptState,
   NodeHistoryPoint,
@@ -14,7 +15,10 @@ import {
   validateStatusPayload,
 } from '@/utils/monitorProtocol'
 
-const MAX_RAW_MESSAGES_PER_NODE = 30
+const MAX_RAW_MESSAGES_PER_NODE = 300
+const MAX_NODE_MESSAGES_VIEW = 100
+const MAX_WINDOW_MESSAGES = 600
+const REALTIME_WINDOW_MESSAGES = 60
 const REALTIME_HISTORY_POINTS = 60
 
 export interface RawPayloadMeta {
@@ -105,7 +109,29 @@ export class MonitorRingBuffer {
   public getNodeMessages(nodeId: string): NodeRawMessage[] {
     const entry = this.entries.get(nodeId)
     if (!entry) return []
-    return entry.messages.slice().reverse()
+    return entry.messages.slice(-MAX_NODE_MESSAGES_VIEW).reverse()
+  }
+
+  public getWindowMessages(windowMinutes: MonitorWindowMinutes, now: number = Date.now()): MonitorTimelineMessage[] {
+    const cutoff = windowMinutes > 0 ? now - windowMinutes * 60 * 1000 : -Infinity
+    const collected: MonitorTimelineMessage[] = []
+    for (const [nodeId, entry] of this.entries.entries()) {
+      const hostname = entry.snapshot.hostname || nodeId
+      for (let i = 0; i < entry.messages.length; i += 1) {
+        const msg = entry.messages[i]
+        if (windowMinutes > 0 && msg.ts < cutoff) continue
+        collected.push({
+          ...msg,
+          id: `${nodeId}-${msg.ts}-${i}`,
+          nodeId,
+          hostname,
+          sizeBytes: Buffer.byteLength(msg.rawPayload || '', 'utf8'),
+        })
+      }
+    }
+    collected.sort((a, b) => a.ts - b.ts || a.id.localeCompare(b.id))
+    const cap = windowMinutes === 0 ? REALTIME_WINDOW_MESSAGES : MAX_WINDOW_MESSAGES
+    return collected.length > cap ? collected.slice(-cap) : collected
   }
 
   public upsertMetrics(

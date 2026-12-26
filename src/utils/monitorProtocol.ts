@@ -1,8 +1,9 @@
 export const MONITOR_SCHEMA_VERSION = 1 as const
 export const DEFAULT_MONITOR_TOPIC_PREFIX = 'telemetry/nodes'
+export const DEFAULT_MONITOR_SUBSCRIBE_TOPIC = 'telemetry/nodes/*/metrics'
 export const DEFAULT_INTERVAL_SEC = 3
-export const MIN_INTERVAL_SEC = 2
-export const MAX_INTERVAL_SEC = 300
+export const MIN_INTERVAL_SEC = 1
+export const MAX_INTERVAL_SEC = 999
 export const MAX_HISTORY_POINTS = 720
 export const MIN_STALE_TIMEOUT_SEC = 30
 
@@ -162,6 +163,13 @@ export interface NodeRawMessage {
   decryptError?: string
 }
 
+export interface MonitorTimelineMessage extends NodeRawMessage {
+  id: string
+  nodeId: string
+  hostname: string
+  sizeBytes: number
+}
+
 export interface MonitorStatusPayload {
   schemaVersion: typeof MONITOR_SCHEMA_VERSION
   ts: number
@@ -259,6 +267,8 @@ export interface ProducerLogEntry {
 export interface ConsumerConfig {
   connectionId: string
   topicPrefix: string
+  subscribeTopics?: string[]
+  customTopics?: string[]
   windowMinutes: MonitorWindowMinutes
   thresholds: MonitorThresholds
   decryptEnabled?: boolean
@@ -327,11 +337,132 @@ export const sanitizeNodeId = (raw: string): string => {
 export const normalizeTopicPrefix = (raw?: string): string => {
   const input = (raw ?? '').trim()
   if (!input) return DEFAULT_MONITOR_TOPIC_PREFIX
-  if (input.includes('+') || input.includes('#')) {
-    throw new Error('Topic prefix must not contain MQTT wildcards (+ or #)')
+  if (input.includes('+') || input.includes('#') || input.includes('*')) {
+    throw new Error('Topic prefix must not contain wildcards (+, #, or *)')
   }
   const normalized = input.replace(/^\/+|\/+$/g, '').replace(/\/{2,}/g, '/')
   return normalized || DEFAULT_MONITOR_TOPIC_PREFIX
+}
+
+export const normalizeConsumerTopicFilter = (raw?: string): string => {
+  const input = (raw ?? '').trim()
+  if (!input) return DEFAULT_MONITOR_SUBSCRIBE_TOPIC
+  const normalized = input.replace(/^\/+|\/+$/g, '').replace(/\/{2,}/g, '/')
+  if (!normalized) return DEFAULT_MONITOR_SUBSCRIBE_TOPIC
+  const segments = normalized.split('/')
+  for (let i = 0; i < segments.length; i += 1) {
+    const seg = segments[i]
+    if (seg.includes('#')) {
+      if (seg !== '#' || i !== segments.length - 1) {
+        throw new Error('MQTT multi-level wildcard (#) must be the last segment on its own')
+      }
+    } else if (seg.includes('+')) {
+      if (seg !== '+') {
+        throw new Error('MQTT single-level wildcard (+) must occupy an entire topic level')
+      }
+    } else if (seg === '**' && i !== segments.length - 1) {
+      throw new Error('Multi-level wildcard (**) must be the last segment')
+    }
+  }
+  return normalized
+}
+
+export const normalizeCustomTopicList = (raw?: string | string[]): string[] => {
+  const candidates = Array.isArray(raw) ? raw : typeof raw === 'string' ? [raw] : []
+  const result: string[] = []
+  const seen = new Set<string>()
+  for (const entry of candidates) {
+    if (typeof entry !== 'string') continue
+    for (const part of entry.split(/[\n,;]+/)) {
+      const trimmed = part.trim()
+      if (!trimmed) continue
+      const normalized = normalizeConsumerTopicFilter(trimmed)
+      if (!seen.has(normalized)) {
+        seen.add(normalized)
+        result.push(normalized)
+      }
+    }
+  }
+  return result
+}
+
+export const normalizeConsumerTopicFilters = (raw?: string | string[]): string[] => {
+  const result = normalizeCustomTopicList(raw)
+  return result.length > 0 ? result : [DEFAULT_MONITOR_SUBSCRIBE_TOPIC]
+}
+
+const segToMqttWildcard = (seg: string): string => (seg === '+' || seg.includes('*') ? '+' : seg)
+
+const escapeRegex = (str: string): string => str.replace(/[.+?^${}()|[\]\\]/g, '\\$&')
+
+const segmentMatches = (pattern: string, value: string): boolean => {
+  if (pattern === '+' || pattern === '*') return true
+  if (!pattern.includes('*')) return pattern === value
+  const regex = new RegExp(`^${escapeRegex(pattern).replace(/\*/g, '.*')}$`)
+  return regex.test(value)
+}
+
+const isValidNodePattern = (seg: string): boolean =>
+  seg === '+' || (seg.includes('*') && /^[a-zA-Z0-9._*-]+$/.test(seg)) || isValidNodeId(seg)
+
+interface ParsedConsumerFilter {
+  mode: 'multi' | 'full' | 'node' | 'prefix'
+  baseSegments: string[]
+  nodePattern?: string
+  totalLength?: number
+  subscribeTopics: string[]
+}
+
+const parseConsumerTopicFilter = (raw: string): ParsedConsumerFilter => {
+  const normalized = normalizeConsumerTopicFilter(raw)
+  const segments = normalized.split('/')
+  const last = segments[segments.length - 1]
+
+  if (last === '#' || last === '**') {
+    const prefixSegments = segments.slice(0, -1)
+    const subTopic = [...prefixSegments.map(segToMqttWildcard), '#'].join('/')
+    return {
+      mode: 'multi',
+      baseSegments: prefixSegments,
+      subscribeTopics: [subTopic],
+    }
+  }
+
+  if (
+    segments.length >= 2 &&
+    (last === 'metrics' || last === 'status') &&
+    isValidNodePattern(segments[segments.length - 2])
+  ) {
+    const baseSegments = segments.slice(0, -2)
+    const nodePattern = segments[segments.length - 2]
+    const mqttBase = [...baseSegments.map(segToMqttWildcard), segToMqttWildcard(nodePattern)].join('/')
+    return {
+      mode: 'full',
+      baseSegments,
+      nodePattern,
+      totalLength: segments.length,
+      subscribeTopics: [`${mqttBase}/metrics`, `${mqttBase}/status`],
+    }
+  }
+
+  if (last === '+' || last.includes('*')) {
+    const baseSegments = segments.slice(0, -1)
+    const nodePattern = last
+    const mqttBase = [...baseSegments.map(segToMqttWildcard), segToMqttWildcard(nodePattern)].join('/')
+    return {
+      mode: 'node',
+      baseSegments,
+      nodePattern,
+      subscribeTopics: [`${mqttBase}/metrics`, `${mqttBase}/status`],
+    }
+  }
+
+  const mqttBase = segments.map(segToMqttWildcard).join('/')
+  return {
+    mode: 'prefix',
+    baseSegments: segments,
+    subscribeTopics: [`${mqttBase}/+/metrics`, `${mqttBase}/+/status`],
+  }
 }
 
 export const buildMetricTopic = (prefix: string, nodeId: string): string => {
@@ -365,18 +496,53 @@ export const parseSingleNodeTopicFilter = (raw: string): { basePrefix: string; n
   }
 }
 
-export const buildSubscribeTopics = (prefix: string): [string, string] => {
-  const normPrefix = normalizeTopicPrefix(prefix)
-  const single = parseSingleNodeTopicFilter(normPrefix)
-  if (single) {
-    return [`${single.basePrefix}/${single.nodeId}/metrics`, `${single.basePrefix}/${single.nodeId}/status`]
+export const buildSubscribeTopics = (filter: string | string[]): string[] => {
+  const filters = normalizeConsumerTopicFilters(filter)
+  const topics: string[] = []
+  const seen = new Set<string>()
+  for (const item of filters) {
+    for (const topic of parseConsumerTopicFilter(item).subscribeTopics) {
+      if (!seen.has(topic)) {
+        seen.add(topic)
+        topics.push(topic)
+      }
+    }
   }
-  return [`${normPrefix}/+/metrics`, `${normPrefix}/+/status`]
+  return topics
+}
+
+const matchesParsedConsumerFilter = (parsed: ParsedConsumerFilter, segments: string[], nodeId: string): boolean => {
+  if (parsed.mode === 'multi') {
+    return (
+      segments.length >= parsed.baseSegments.length + 2 &&
+      parsed.baseSegments.every((pat, idx) => segmentMatches(pat, segments[idx]))
+    )
+  }
+  if (parsed.mode === 'full') {
+    return (
+      segments.length === parsed.totalLength &&
+      parsed.baseSegments.every((pat, idx) => segmentMatches(pat, segments[idx])) &&
+      Boolean(parsed.nodePattern) &&
+      segmentMatches(parsed.nodePattern as string, nodeId)
+    )
+  }
+  if (parsed.mode === 'node') {
+    return (
+      segments.length === parsed.baseSegments.length + 2 &&
+      parsed.baseSegments.every((pat, idx) => segmentMatches(pat, segments[idx])) &&
+      Boolean(parsed.nodePattern) &&
+      segmentMatches(parsed.nodePattern as string, nodeId)
+    )
+  }
+  return (
+    segments.length >= parsed.baseSegments.length + 2 &&
+    parsed.baseSegments.every((pat, idx) => segmentMatches(pat, segments[idx]))
+  )
 }
 
 export const parseMonitorTopic = (
   topic: string,
-  prefix?: string,
+  filter?: string | string[],
 ): { nodeId: string; kind: 'metrics' | 'status' } | null => {
   if (typeof topic !== 'string' || !topic) return null
   const cleanTopic = topic.replace(/^\/+|\/+$/g, '')
@@ -386,16 +552,25 @@ export const parseMonitorTopic = (
   const nodeId = segments[segments.length - 2]
   if (kind !== 'metrics' && kind !== 'status') return null
   if (!isValidNodeId(nodeId)) return null
-  if (prefix !== undefined) {
-    const cleanPrefix = prefix.trim().replace(/^\/+|\/+$/g, '')
-    const single = cleanPrefix ? parseSingleNodeTopicFilter(cleanPrefix) : null
-    if (single) {
-      if (cleanTopic !== `${single.basePrefix}/${single.nodeId}/${kind}`) {
-        return null
-      }
-    } else if (cleanPrefix && !cleanTopic.startsWith(`${cleanPrefix}/`)) {
+  let hasFilter = false
+  if (Array.isArray(filter)) {
+    const nonEmpty = filter.filter((item) => typeof item === 'string' && item.trim() !== '')
+    if (nonEmpty.length === 0) return null
+    hasFilter = true
+  } else if (typeof filter === 'string' && filter.trim() !== '') {
+    hasFilter = true
+  }
+  if (hasFilter) {
+    let filters: string[]
+    try {
+      filters = normalizeConsumerTopicFilters(filter)
+    } catch {
       return null
     }
+    const matched = filters.some((item) =>
+      matchesParsedConsumerFilter(parseConsumerTopicFilter(item), segments, nodeId),
+    )
+    if (!matched) return null
   }
   return { nodeId, kind }
 }
@@ -409,8 +584,8 @@ const normalizeDiskMetric = (item: unknown): MonitorDiskMetric | null => {
     typeof item.usagePercent === 'number' && Number.isFinite(item.usagePercent)
       ? item.usagePercent
       : item.totalBytes > 0
-      ? (item.usedBytes / item.totalBytes) * 100
-      : 0
+        ? (item.usedBytes / item.totalBytes) * 100
+        : 0
   const metric: MonitorDiskMetric = {
     mount: item.mount,
     totalBytes: item.totalBytes,
@@ -519,8 +694,8 @@ const normalizeFileDescriptorMetric = (value: unknown): MonitorFileDescriptorMet
     typeof value.usagePercent === 'number' && Number.isFinite(value.usagePercent)
       ? value.usagePercent
       : value.maximum > 0
-      ? (value.allocated / value.maximum) * 100
-      : 0
+        ? (value.allocated / value.maximum) * 100
+        : 0
   return {
     allocated: Math.floor(value.allocated),
     maximum: Math.floor(value.maximum),
@@ -599,8 +774,8 @@ export const validateMetricsPayload = (input: unknown): MonitorMetricsPayload | 
       typeof input.memory.usagePercent === 'number' && Number.isFinite(input.memory.usagePercent)
         ? input.memory.usagePercent
         : input.memory.totalBytes > 0
-        ? (input.memory.usedBytes / input.memory.totalBytes) * 100
-        : 0
+          ? (input.memory.usedBytes / input.memory.totalBytes) * 100
+          : 0
     const memory: MonitorMemoryMetric = {
       totalBytes: input.memory.totalBytes,
       usedBytes: input.memory.usedBytes,
@@ -684,7 +859,9 @@ export const computeNodeStatus = (
 
 export const getDefaultConsumerConfig = (): ConsumerConfig => ({
   connectionId: '',
-  topicPrefix: DEFAULT_MONITOR_TOPIC_PREFIX,
+  topicPrefix: DEFAULT_MONITOR_SUBSCRIBE_TOPIC,
+  subscribeTopics: [DEFAULT_MONITOR_SUBSCRIBE_TOPIC],
+  customTopics: [],
   windowMinutes: 15,
   thresholds: { ...DEFAULT_THRESHOLDS },
   decryptEnabled: false,

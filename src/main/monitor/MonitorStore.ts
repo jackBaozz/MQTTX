@@ -12,6 +12,8 @@ import {
   MonitorWindowMinutes,
   ProducerTaskConfig,
   getDefaultConsumerConfig,
+  normalizeConsumerTopicFilters,
+  normalizeCustomTopicList,
   normalizeTopicPrefix,
   sanitizeNodeId,
 } from '@/utils/monitorProtocol'
@@ -128,17 +130,39 @@ export class MonitorStore {
     const defaults = getDefaultConsumerConfig()
     const raw = this.store.get<Partial<StoredConsumerConfig> | undefined>(CONSUMER_KEY, undefined)
     if (!raw || typeof raw !== 'object') return defaults
-    let topicPrefix = defaults.topicPrefix
-    try {
-      topicPrefix = normalizeTopicPrefix(raw.topicPrefix)
-    } catch {
-      topicPrefix = defaults.topicPrefix
+    let subscribeTopics: string[]
+    if (Array.isArray(raw.subscribeTopics)) {
+      if (raw.subscribeTopics.length === 0) {
+        subscribeTopics = []
+      } else {
+        try {
+          subscribeTopics = normalizeCustomTopicList(raw.subscribeTopics)
+        } catch {
+          subscribeTopics = [defaults.topicPrefix]
+        }
+      }
+    } else {
+      try {
+        subscribeTopics = normalizeConsumerTopicFilters(raw.topicPrefix)
+      } catch {
+        subscribeTopics = [defaults.topicPrefix]
+      }
+    }
+    let customTopics: string[] = []
+    if (Array.isArray(raw.customTopics)) {
+      try {
+        customTopics = normalizeCustomTopicList(raw.customTopics)
+      } catch {
+        customTopics = []
+      }
     }
     const decryptKey =
       typeof raw.decryptKeyEnc === 'string' && raw.decryptKeyEnc ? this.codec.decrypt(raw.decryptKeyEnc) : ''
     return {
       connectionId: typeof raw.connectionId === 'string' ? raw.connectionId : '',
-      topicPrefix,
+      topicPrefix: subscribeTopics[0] || '',
+      subscribeTopics,
+      customTopics,
       windowMinutes: normalizeWindowMinutes(raw.windowMinutes),
       thresholds: normalizeThresholds(raw.thresholds),
       decryptEnabled: raw.decryptEnabled === true,
@@ -148,11 +172,24 @@ export class MonitorStore {
 
   public saveConsumerConfig(partial: Partial<ConsumerConfig>): ConsumerConfig {
     const current = this.getConsumerConfig()
-    const topicPrefix =
-      partial.topicPrefix !== undefined ? normalizeTopicPrefix(partial.topicPrefix) : current.topicPrefix
+    const subscribeTopics =
+      partial.subscribeTopics !== undefined
+        ? normalizeCustomTopicList(partial.subscribeTopics)
+        : partial.topicPrefix !== undefined
+          ? normalizeConsumerTopicFilters(partial.topicPrefix)
+          : Array.isArray(current.subscribeTopics)
+            ? current.subscribeTopics
+            : [current.topicPrefix]
+    const topicPrefix = subscribeTopics[0] || ''
+    const customTopics =
+      partial.customTopics !== undefined
+        ? normalizeCustomTopicList(partial.customTopics)
+        : Array.isArray(current.customTopics)
+          ? current.customTopics
+          : []
     const decryptEnabled =
       partial.decryptEnabled !== undefined ? partial.decryptEnabled === true : current.decryptEnabled === true
-    const decryptKey = partial.decryptKey !== undefined ? String(partial.decryptKey) : current.decryptKey ?? ''
+    const decryptKey = partial.decryptKey !== undefined ? String(partial.decryptKey) : (current.decryptKey ?? '')
     if (decryptEnabled) {
       const err = validateMonitorPassphrase(decryptKey)
       if (err) throw new Error(err)
@@ -160,6 +197,8 @@ export class MonitorStore {
     const next: ConsumerConfig = {
       connectionId: typeof partial.connectionId === 'string' ? partial.connectionId.trim() : current.connectionId,
       topicPrefix,
+      subscribeTopics,
+      customTopics,
       windowMinutes:
         partial.windowMinutes !== undefined ? normalizeWindowMinutes(partial.windowMinutes) : current.windowMinutes,
       thresholds:
@@ -172,6 +211,8 @@ export class MonitorStore {
     const stored: StoredConsumerConfig = {
       connectionId: next.connectionId,
       topicPrefix: next.topicPrefix,
+      subscribeTopics: next.subscribeTopics,
+      customTopics: next.customTopics,
       windowMinutes: next.windowMinutes,
       thresholds: next.thresholds,
       decryptEnabled: next.decryptEnabled,

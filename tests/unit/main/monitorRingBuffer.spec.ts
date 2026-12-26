@@ -153,6 +153,74 @@ describe('MonitorRingBuffer', () => {
     expect(relocked.cpuPercent).to.equal(null)
     expect(buffer.getHistory('enc-node', 5, now)).to.have.lengthOf(0)
   })
+
+  it('aggregates cross-node window messages sorted ascending with sizeBytes and caps', () => {
+    const buffer = new MonitorRingBuffer(100)
+    const now = 60 * 60 * 1000
+    const rawA = JSON.stringify({ cpu: 10, note: '中文' })
+    const rawB = JSON.stringify({ status: 'online' })
+
+    buffer.recordMessage('node-a', {
+      ts: now - 20 * 60 * 1000,
+      topic: 'telemetry/nodes/node-a/metrics',
+      kind: 'metrics',
+      encrypted: false,
+      decryptState: 'plaintext',
+      rawPayload: rawA,
+    })
+    buffer.recordMessage('node-b', {
+      ts: now - 3 * 60 * 1000,
+      topic: 'telemetry/nodes/node-b/status',
+      kind: 'status',
+      encrypted: false,
+      decryptState: 'plaintext',
+      rawPayload: rawB,
+    })
+    buffer.recordMessage('node-a', {
+      ts: now - 30 * 1000,
+      topic: 'telemetry/nodes/node-a/metrics',
+      kind: 'metrics',
+      encrypted: true,
+      decryptState: 'locked',
+      rawPayload: '{"enc":true}',
+    })
+    buffer.recordMessage('node-b', {
+      ts: now - 10 * 1000,
+      topic: 'telemetry/nodes/node-b/metrics',
+      kind: 'metrics',
+      encrypted: false,
+      decryptState: 'plaintext',
+      rawPayload: rawA,
+    })
+
+    expect(buffer.getWindowMessages(1, now)).to.have.lengthOf(2)
+    expect(buffer.getWindowMessages(5, now)).to.have.lengthOf(3)
+    expect(buffer.getWindowMessages(15, now)).to.have.lengthOf(3)
+    const all = buffer.getWindowMessages(60, now)
+    expect(all).to.have.lengthOf(4)
+    expect(all.map((m) => m.nodeId)).to.deep.equal(['node-a', 'node-b', 'node-a', 'node-b'])
+    expect(all[0].sizeBytes).to.equal(Buffer.byteLength(rawA, 'utf8'))
+    expect(all[2].decryptState).to.equal('locked')
+    expect(buffer.getWindowMessages(0, now)).to.have.lengthOf(4)
+  })
+
+  it('keeps up to 300 messages per node, caps getNodeMessages at 100, and caps realtime window at 60', () => {
+    const buffer = new MonitorRingBuffer(50)
+    const now = 60 * 60 * 1000
+    for (let i = 0; i < 320; i += 1) {
+      buffer.recordMessage('node-a', {
+        ts: now - (320 - i) * 1000,
+        topic: 'telemetry/nodes/node-a/metrics',
+        kind: 'metrics',
+        encrypted: false,
+        decryptState: 'plaintext',
+        rawPayload: `{"i":${i}}`,
+      })
+    }
+    expect(buffer.getNodeMessages('node-a')).to.have.lengthOf(100)
+    expect(buffer.getWindowMessages(60, now)).to.have.lengthOf(300)
+    expect(buffer.getWindowMessages(0, now)).to.have.lengthOf(60)
+  })
 })
 
 describe('MonitorStore', () => {
@@ -161,7 +229,9 @@ describe('MonitorStore', () => {
     const store = new MonitorStore(kv, fakeCodec)
 
     const defaults = store.getConsumerConfig()
-    expect(defaults.topicPrefix).to.equal('telemetry/nodes')
+    expect(defaults.topicPrefix).to.equal('telemetry/nodes/*/metrics')
+    expect(defaults.subscribeTopics).to.deep.equal(['telemetry/nodes/*/metrics'])
+    expect(defaults.customTopics).to.deep.equal([])
 
     const savedConsumer = store.saveConsumerConfig({
       connectionId: 'conn-1',
@@ -172,6 +242,66 @@ describe('MonitorStore', () => {
       thresholds: { cpuWarn: 80, cpuDanger: 70, memWarn: 75, memDanger: 90, diskWarn: 75, diskDanger: 95 },
     })
     expect(savedConsumer.topicPrefix).to.equal('ops/monitor')
+    expect(savedConsumer.subscribeTopics).to.deep.equal(['ops/monitor'])
+    expect(store.saveConsumerConfig({ topicPrefix: 'telemetry/nodes/prod-*/metrics' }).topicPrefix).to.equal(
+      'telemetry/nodes/prod-*/metrics',
+    )
+    expect(store.saveConsumerConfig({ topicPrefix: 'telemetry/nodes/#' }).topicPrefix).to.equal('telemetry/nodes/#')
+    expect(store.getConsumerConfig().subscribeTopics).to.deep.equal(['telemetry/nodes/#'])
+
+    const multiSaved = store.saveConsumerConfig({
+      subscribeTopics: [
+        ' ///telemetry/nodes/mac-01/metrics/// ',
+        'factory/edge/#, telemetry/nodes/mac-01/metrics',
+        'ops/prod-*/metrics',
+      ],
+    })
+    expect(multiSaved.subscribeTopics).to.deep.equal([
+      'telemetry/nodes/mac-01/metrics',
+      'factory/edge/#',
+      'ops/prod-*/metrics',
+    ])
+    expect(multiSaved.topicPrefix).to.equal('telemetry/nodes/mac-01/metrics')
+    const reloadedMulti = store.getConsumerConfig()
+    expect(reloadedMulti.subscribeTopics).to.deep.equal([
+      'telemetry/nodes/mac-01/metrics',
+      'factory/edge/#',
+      'ops/prod-*/metrics',
+    ])
+    expect(reloadedMulti.topicPrefix).to.equal('telemetry/nodes/mac-01/metrics')
+    const afterWindowUpdate = store.saveConsumerConfig({ windowMinutes: 5 })
+    expect(afterWindowUpdate.subscribeTopics).to.deep.equal([
+      'telemetry/nodes/mac-01/metrics',
+      'factory/edge/#',
+      'ops/prod-*/metrics',
+    ])
+    expect(afterWindowUpdate.topicPrefix).to.equal('telemetry/nodes/mac-01/metrics')
+    expect(() => store.saveConsumerConfig({ subscribeTopics: ['telemetry/#/metrics'] })).to.throw(/wildcard/i)
+
+    const commaSaved = store.saveConsumerConfig({ topicPrefix: 'team/a/metrics, team/b/metrics; team/a/metrics' })
+    expect(commaSaved.subscribeTopics).to.deep.equal(['team/a/metrics', 'team/b/metrics'])
+    expect(commaSaved.topicPrefix).to.equal('team/a/metrics')
+
+    const legacyKv = createMemoryStore()
+    legacyKv.set('monitor.consumer', {
+      connectionId: 'legacy-conn',
+      topicPrefix: 'legacy/nodes/*/metrics',
+      windowMinutes: 15,
+    })
+    const legacyStore = new MonitorStore(legacyKv, fakeCodec)
+    const legacyLoaded = legacyStore.getConsumerConfig()
+    expect(legacyLoaded.topicPrefix).to.equal('legacy/nodes/*/metrics')
+    expect(legacyLoaded.subscribeTopics).to.deep.equal(['legacy/nodes/*/metrics'])
+
+    legacyKv.set('monitor.consumer', {
+      connectionId: 'bad-conn',
+      subscribeTopics: ['telemetry/#/metrics'],
+      topicPrefix: 'legacy/nodes/*/metrics',
+      windowMinutes: 15,
+    })
+    const fallbackLoaded = legacyStore.getConsumerConfig()
+    expect(fallbackLoaded.topicPrefix).to.equal('telemetry/nodes/*/metrics')
+    expect(fallbackLoaded.subscribeTopics).to.deep.equal(['telemetry/nodes/*/metrics'])
     expect(savedConsumer.thresholds.cpuDanger).to.equal(80)
     expect(savedConsumer.decryptKey).to.equal('consumerSecret')
     expect(store.saveConsumerConfig({ windowMinutes: 0 }).windowMinutes).to.equal(0)
@@ -184,14 +314,18 @@ describe('MonitorStore', () => {
       connectionId: 'conn-1',
       topicPrefix: 'ops/monitor',
       nodeId: 'mac dev 01',
-      intervalSec: 1,
+      intervalSec: 0,
       encryptionEnabled: true,
       encryptionKey: 'producerSecret',
       metrics: { cpu: true, memory: true, disks: false, network: true },
     }
     const savedTask = store.saveProducer(task)
     expect(savedTask.nodeId).to.equal('mac-dev-01')
-    expect(savedTask.intervalSec).to.equal(2)
+    expect(savedTask.intervalSec).to.equal(1)
+    expect(store.saveProducer({ ...task, id: 'task-min-1', intervalSec: 1 }).intervalSec).to.equal(1)
+    expect(store.saveProducer({ ...task, id: 'task-max-999', intervalSec: 1200 }).intervalSec).to.equal(999)
+    store.deleteProducer('task-min-1')
+    store.deleteProducer('task-max-999')
 
     const dumped = JSON.stringify(kv.dump())
     expect(dumped).to.not.include('password')
@@ -234,6 +368,14 @@ describe('MonitorStore', () => {
     expect(() =>
       store.saveProducer({
         ...task,
+        id: 'task-bad-star-prefix',
+        topicPrefix: 'ops/*/monitor',
+      }),
+    ).to.throw(/wildcard/i)
+
+    expect(() =>
+      store.saveProducer({
+        ...task,
         id: 'task-bad-url',
         source: 'prometheus',
         scrapeUrl: 'file:///etc/passwd',
@@ -243,5 +385,42 @@ describe('MonitorStore', () => {
     expect(store.deleteProducer('task-1')).to.equal(true)
     expect(store.deleteProducer('task-1')).to.equal(false)
     expect(store.getProducers()).to.have.lengthOf(0)
+  })
+
+  it('persists empty subscribeTopics and customTopics with validation and fallback', () => {
+    const kv = createMemoryStore()
+    const store = new MonitorStore(kv, fakeCodec)
+
+    const emptySaved = store.saveConsumerConfig({ subscribeTopics: [] })
+    expect(emptySaved.subscribeTopics).to.deep.equal([])
+    expect(emptySaved.topicPrefix).to.equal('')
+
+    const emptyReloaded = store.getConsumerConfig()
+    expect(emptyReloaded.subscribeTopics).to.deep.equal([])
+    expect(emptyReloaded.topicPrefix).to.equal('')
+
+    const afterWindow = store.saveConsumerConfig({ windowMinutes: 5 })
+    expect(afterWindow.subscribeTopics).to.deep.equal([])
+    expect(afterWindow.topicPrefix).to.equal('')
+
+    const customSaved = store.saveConsumerConfig({
+      customTopics: [' ///ops/a/metrics/// ', 'ops/b/#, ops/a/metrics'],
+    })
+    expect(customSaved.customTopics).to.deep.equal(['ops/a/metrics', 'ops/b/#'])
+    expect(store.getConsumerConfig().customTopics).to.deep.equal(['ops/a/metrics', 'ops/b/#'])
+    expect(store.getConsumerConfig().subscribeTopics).to.deep.equal([])
+
+    expect(() => store.saveConsumerConfig({ customTopics: ['telemetry/#/metrics'] })).to.throw(/wildcard/i)
+
+    kv.set('monitor.consumer', {
+      connectionId: 'conn-bad-custom',
+      subscribeTopics: [],
+      customTopics: ['telemetry/#/metrics'],
+      windowMinutes: 15,
+    })
+    const corrupted = store.getConsumerConfig()
+    expect(corrupted.subscribeTopics).to.deep.equal([])
+    expect(corrupted.topicPrefix).to.equal('')
+    expect(corrupted.customTopics).to.deep.equal([])
   })
 })

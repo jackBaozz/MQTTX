@@ -87,18 +87,32 @@
           </el-tooltip>
         </template>
       </el-table-column>
-      <el-table-column key="col-topic" :label="$t('monitor.publishTopic')" min-width="210">
+      <el-table-column key="col-topic" :label="$t('monitor.publishTopic')" min-width="240">
         <template #default="{ row }">
-          <el-tooltip
-            placement="top"
-            :show-after="200"
-            :content="`${metricTopicOf(row)} (${$t('monitor.clickToCopy')})`"
-          >
-            <span class="copyable-cell" @click="copyText(metricTopicOf(row))">
-              <span class="copyable-text">{{ metricTopicOf(row) }}</span>
-              <el-icon class="el-icon-document-copy copy-icon"><el-icon-document-copy /></el-icon>
-            </span>
-          </el-tooltip>
+          <div class="topic-stack">
+            <el-tooltip
+              placement="top"
+              :show-after="200"
+              :content="`${metricTopicOf(row)} (${$t('monitor.clickToCopy')})`"
+            >
+              <span class="copyable-cell topic-stack-row" @click="copyText(metricTopicOf(row))">
+                <span class="topic-kind-tag">{{ $t('monitor.logKindMetrics') }}</span>
+                <span class="copyable-text">{{ metricTopicOf(row) }}</span>
+                <el-icon class="el-icon-document-copy copy-icon"><el-icon-document-copy /></el-icon>
+              </span>
+            </el-tooltip>
+            <el-tooltip
+              placement="top"
+              :show-after="200"
+              :content="`${statusTopicOf(row)} (${$t('monitor.clickToCopy')})`"
+            >
+              <span class="copyable-cell topic-stack-row" @click="copyText(statusTopicOf(row))">
+                <span class="topic-kind-tag">{{ $t('monitor.logKindStatus') }}</span>
+                <span class="copyable-text">{{ statusTopicOf(row) }}</span>
+                <el-icon class="el-icon-document-copy copy-icon"><el-icon-document-copy /></el-icon>
+              </span>
+            </el-tooltip>
+          </div>
         </template>
       </el-table-column>
       <el-table-column key="col-interval" :label="$t('monitor.intervalSec')" width="112" align="center">
@@ -406,6 +420,9 @@ export default defineComponent({
     metricTopicOf(row: ProducerTaskConfig): string {
       return `${row.topicPrefix}/${row.nodeId}/metrics`
     },
+    statusTopicOf(row: ProducerTaskConfig): string {
+      return `${row.topicPrefix}/${row.nodeId}/status`
+    },
     async copyText(text: string) {
       if (!text) return
       try {
@@ -648,6 +665,30 @@ export default defineComponent({
       font-size: 36px;
       opacity: 0.5;
     }
+  }
+  .topic-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    width: 100%;
+    min-width: 0;
+  }
+  .topic-stack-row {
+    width: 100%;
+    .copyable-text {
+      flex: 1;
+      min-width: 0;
+    }
+  }
+  .topic-kind-tag {
+    flex-shrink: 0;
+    padding: 0 5px;
+    border-radius: 3px;
+    font-size: 11px;
+    line-height: 16px;
+    color: var(--color-text-light);
+    background: var(--color-bg-tags);
+    border: 1px solid var(--color-border-default);
   }
   .copyable-cell {
     display: inline-flex;

@@ -58,6 +58,9 @@ export const registerMonitorIpc = (): void => {
     if (typeof nodeId !== 'string' || !nodeId) return []
     return monitorManager.getNodeMessages(nodeId)
   })
+  ipcMain.handle('monitor:getWindowMessages', (_event, windowMinutes?: MonitorWindowMinutes) =>
+    monitorManager.getWindowMessages(windowMinutes),
+  )
   ipcMain.handle('monitor:getProducerLogs', (_event, taskId: unknown, limit?: unknown) => {
     if (typeof taskId !== 'string' || !taskId) return []
     const parsedLimit = typeof limit === 'number' && Number.isFinite(limit) ? limit : undefined

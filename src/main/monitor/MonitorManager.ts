@@ -16,6 +16,7 @@ import {
   MonitorMetricsPayload,
   MonitorStatePayload,
   MonitorStatusPayload,
+  MonitorTimelineMessage,
   MonitorUpdateEvent,
   MonitorWindowMinutes,
   NodeHistoryPoint,
@@ -28,7 +29,8 @@ import {
   buildMetricTopic,
   buildStatusTopic,
   buildSubscribeTopics,
-  normalizeTopicPrefix,
+  normalizeConsumerTopicFilters,
+  normalizeCustomTopicList,
   parseMonitorTopic,
   validateMetricsPayload,
   validateStatusPayload,
@@ -230,7 +232,7 @@ export class MonitorManager {
       const active = this.producers.get(task.id)
       producerRuntimes[task.id] = active
         ? { ...active.runtime }
-        : this.lastProducerRuntimes.get(task.id) ?? createStoppedProducerRuntime(task.id)
+        : (this.lastProducerRuntimes.get(task.id) ?? createStoppedProducerRuntime(task.id))
     }
     return {
       consumerConfig: this.store.getConsumerConfig(),
@@ -248,6 +250,11 @@ export class MonitorManager {
 
   public getNodeMessages(nodeId: string): NodeRawMessage[] {
     return this.ringBuffer.getNodeMessages(nodeId)
+  }
+
+  public getWindowMessages(windowMinutes?: MonitorWindowMinutes): MonitorTimelineMessage[] {
+    const minutes = windowMinutes ?? this.store.getConsumerConfig().windowMinutes
+    return this.ringBuffer.getWindowMessages(minutes)
   }
 
   public getProducerLogs(taskId: string, limit = DEFAULT_PRODUCER_LOG_LIMIT): ProducerLogEntry[] {
@@ -694,6 +701,13 @@ export class MonitorManager {
     if (!config.connectionId) {
       throw new Error('MQTT connection is required')
     }
+    const filters =
+      config.subscribeTopics !== undefined
+        ? normalizeCustomTopicList(config.subscribeTopics)
+        : normalizeConsumerTopicFilters(config.topicPrefix)
+    if (filters.length === 0) {
+      throw new Error('At least one subscribe topic is required')
+    }
     if (this.consumer) {
       await this.stopConsumer()
     }
@@ -704,8 +718,7 @@ export class MonitorManager {
       throw new Error('Selected MQTT connection does not exist')
     }
 
-    const prefix = normalizeTopicPrefix(config.topicPrefix)
-    const topics = buildSubscribeTopics(prefix)
+    const topics = buildSubscribeTopics(filters)
     const { client } = connectMonitorClient(record, {
       role: 'sub',
       taskKey: config.connectionId,
@@ -722,7 +735,7 @@ export class MonitorManager {
     this.consumerRuntime = runtime
     const runner: ConsumerRunner = {
       client,
-      config: { ...config, topicPrefix: prefix },
+      config: { ...config, topicPrefix: filters[0], subscribeTopics: filters },
       runtime,
       sweepTimer: setInterval(() => {
         if (this.ringBuffer.refreshOnlineStates()) {
@@ -754,9 +767,14 @@ export class MonitorManager {
 
     client.on('message', (topic, message) => {
       if (this.consumer !== runner) return
-      const parsedTopic = parseMonitorTopic(topic, runner.config.topicPrefix)
-      if (!parsedTopic) {
+      const markIgnored = () => {
         runner.runtime.ignoredCount += 1
+        this.dirtyConsumer = true
+        this.scheduleBroadcast()
+      }
+      const parsedTopic = parseMonitorTopic(topic, runner.config.subscribeTopics)
+      if (!parsedTopic) {
+        markIgnored()
         return
       }
       const rawPayload = message.toString('utf8')
@@ -764,7 +782,7 @@ export class MonitorManager {
       try {
         json = JSON.parse(rawPayload)
       } catch {
-        runner.runtime.ignoredCount += 1
+        markIgnored()
         return
       }
       const now = Date.now()
@@ -831,7 +849,7 @@ export class MonitorManager {
         if (parsedTopic.kind === 'metrics') {
           const metrics = validateMetricsPayload(decryptedJson)
           if (!metrics) {
-            runner.runtime.ignoredCount += 1
+            markIgnored()
             return
           }
           this.ringBuffer.recordMessage(parsedTopic.nodeId, {
@@ -847,7 +865,7 @@ export class MonitorManager {
         } else {
           const status = validateStatusPayload(decryptedJson)
           if (!status) {
-            runner.runtime.ignoredCount += 1
+            markIgnored()
             return
           }
           this.ringBuffer.recordMessage(parsedTopic.nodeId, {
@@ -871,7 +889,7 @@ export class MonitorManager {
         if (parsedTopic.kind === 'metrics') {
           const metrics = validateMetricsPayload(json)
           if (!metrics) {
-            runner.runtime.ignoredCount += 1
+            markIgnored()
             return
           }
           this.ringBuffer.recordMessage(parsedTopic.nodeId, {
@@ -887,7 +905,7 @@ export class MonitorManager {
         } else {
           const status = validateStatusPayload(json)
           if (!status) {
-            runner.runtime.ignoredCount += 1
+            markIgnored()
             return
           }
           this.ringBuffer.recordMessage(parsedTopic.nodeId, {
@@ -1070,7 +1088,7 @@ export class MonitorManager {
         const active = this.producers.get(task.id)
         runtimes[task.id] = active
           ? { ...active.runtime }
-          : this.lastProducerRuntimes.get(task.id) ?? createStoppedProducerRuntime(task.id)
+          : (this.lastProducerRuntimes.get(task.id) ?? createStoppedProducerRuntime(task.id))
       }
       payload.producerRuntimes = runtimes
       this.dirtyProducers = false

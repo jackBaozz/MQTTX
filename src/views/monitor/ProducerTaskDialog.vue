@@ -57,11 +57,36 @@
           </div>
         </div>
       </el-form-item>
-      <el-form-item :label="$t('monitor.intervalSec')">
-        <el-input-number v-model="form.intervalSec" :min="2" :max="300" />
-      </el-form-item>
-      <el-form-item :label="$t('monitor.encryptionEnabled')">
-        <el-switch v-model="form.encryptionEnabled" />
+      <el-form-item :label="$t('monitor.intervalSec')" class="interval-inline-item">
+        <div class="interval-inline-row">
+          <el-input-number
+            v-model="form.intervalSec"
+            :min="minIntervalSec"
+            :max="maxIntervalSec"
+            :step="1"
+            :precision="0"
+            step-strictly
+            :value-on-clear="minIntervalSec"
+            class="interval-input-number"
+            @keydown="handleIntervalKeydown"
+            @change="normalizeIntervalSec"
+            @blur="normalizeIntervalSec"
+          />
+          <div class="inline-encrypt-field">
+            <span class="inline-field-label">{{ $t('monitor.encryptionEnabled') }}</span>
+            <el-switch v-model="form.encryptionEnabled" />
+          </div>
+          <el-button
+            size="small"
+            icon="el-icon-refresh"
+            class="test-collect-btn"
+            :loading="testing"
+            :disabled="Boolean(encryptionKeyError)"
+            @click="handleTestCollect"
+          >
+            {{ $t('monitor.testCollect') }}
+          </el-button>
+        </div>
         <div v-if="form.encryptionEnabled" class="encrypt-hint">{{ $t('monitor.encryptionOnHint') }}</div>
       </el-form-item>
       <el-form-item v-if="form.encryptionEnabled" :label="$t('monitor.encryptionKey')" required>
@@ -83,17 +108,8 @@
       </el-form-item>
     </el-form>
 
-    <div class="test-collect-bar">
+    <div v-if="testStatus || (testPreviewWireJson && form.encryptionEnabled)" class="test-collect-bar">
       <div class="test-collect-left">
-        <el-button
-          size="small"
-          icon="el-icon-refresh"
-          :loading="testing"
-          :disabled="Boolean(encryptionKeyError)"
-          @click="handleTestCollect"
-        >
-          {{ $t('monitor.testCollect') }}
-        </el-button>
         <span v-if="testStatus" :class="['test-status', { 'is-error': testError }]">{{ testStatus }}</span>
       </div>
       <el-radio-group
@@ -120,6 +136,8 @@ import { generateRandomMonitorKey, validateMonitorPassphrase } from '@/utils/mon
 import {
   DEFAULT_INTERVAL_SEC,
   DEFAULT_MONITOR_TOPIC_PREFIX,
+  MAX_INTERVAL_SEC,
+  MIN_INTERVAL_SEC,
   MonitorRunStatus,
   ProducerTaskConfig,
   isValidNodeId,
@@ -170,6 +188,8 @@ export default defineComponent({
   data() {
     return {
       showDialog: this.visible,
+      minIntervalSec: MIN_INTERVAL_SEC,
+      maxIntervalSec: MAX_INTERVAL_SEC,
       form: createDefaultTaskForm((key, values) => String(this.$t(key, values || {}))),
       saving: false,
       testing: false,
@@ -247,6 +267,21 @@ export default defineComponent({
     onConnectionVerifiedChange(verified: boolean) {
       this.connectionVerified = verified
     },
+    handleIntervalKeydown(e: KeyboardEvent) {
+      if (['.', ',', 'e', 'E', '+', '-'].includes(e.key)) {
+        e.preventDefault()
+      }
+    },
+    normalizeIntervalSec(raw?: unknown) {
+      const candidate = typeof raw === 'number' || typeof raw === 'string' ? raw : this.form.intervalSec
+      const text = String(candidate ?? '').trim()
+      const parsed = typeof candidate === 'number' ? candidate : Number(text)
+      if (!text || !Number.isFinite(parsed)) {
+        this.form.intervalSec = MIN_INTERVAL_SEC
+        return
+      }
+      this.form.intervalSec = Math.min(MAX_INTERVAL_SEC, Math.max(MIN_INTERVAL_SEC, Math.round(parsed)))
+    },
     onVisibleChanged(val: boolean) {
       this.showDialog = val
       if (val) {
@@ -267,6 +302,7 @@ export default defineComponent({
         } else {
           this.form = this.createDefaultForm()
         }
+        this.normalizeIntervalSec()
         this.$nextTick(() => {
           const sel = this.$refs.connSelect as { refresh?: () => Promise<void> } | undefined
           if (sel && sel.refresh) {
@@ -276,6 +312,7 @@ export default defineComponent({
       }
     },
     async handleTestCollect() {
+      this.normalizeIntervalSec()
       if (this.form.encryptionEnabled && validateMonitorPassphrase(this.form.encryptionKey)) {
         this.$message.warning(this.$t('monitor.encryptionKeyInvalid') as string)
         return
@@ -340,13 +377,27 @@ export default defineComponent({
         this.$message.warning(this.$t('monitor.encryptionKeyInvalid') as string)
         return
       }
+      this.normalizeIntervalSec()
+      if (
+        !Number.isInteger(this.form.intervalSec) ||
+        this.form.intervalSec < MIN_INTERVAL_SEC ||
+        this.form.intervalSec > MAX_INTERVAL_SEC
+      ) {
+        this.$message.warning(
+          this.$t('monitor.intervalRangeInvalid', { min: MIN_INTERVAL_SEC, max: MAX_INTERVAL_SEC }) as string,
+        )
+        return
+      }
 
       this.form.source = 'local'
       this.form.metrics = { cpu: true, memory: true, disks: true, network: true }
 
       this.saving = true
       try {
-        const saved: ProducerTaskConfig = await ipcRenderer.invoke('monitor:saveProducerTask', this.form)
+        const saved: ProducerTaskConfig = await ipcRenderer.invoke(
+          'monitor:saveProducerTask',
+          JSON.parse(JSON.stringify(this.form)),
+        )
         this.$message.success(this.$t('common.saveSuccess') as string)
         this.$emit('saved', saved)
         this.handleClose()
@@ -406,6 +457,35 @@ export default defineComponent({
     &:hover {
       color: var(--color-main-green);
     }
+  }
+}
+.interval-inline-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  width: 100%;
+  .interval-input-number {
+    width: 112px;
+    flex-shrink: 0;
+    :deep(.el-input .el-input__inner) {
+      text-align: center;
+    }
+  }
+  .inline-encrypt-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .inline-field-label {
+    font-size: 13px;
+    color: var(--color-text-default);
+    white-space: nowrap;
+  }
+  .test-collect-btn {
+    margin-left: auto;
+    flex-shrink: 0;
   }
 }
 .key-input-row {
