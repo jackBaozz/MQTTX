@@ -1,5 +1,5 @@
 <template>
-  <div :id="id" :style="{ width, height }"></div>
+  <div ref="chartContainer" :id="id" :style="{ width, height }"></div>
 </template>
 
 <script lang="ts">
@@ -16,6 +16,9 @@ echarts.use([TooltipComponent, LegendComponent, DataZoomComponent, TreeChart, Ca
 
 interface ChartInstanceHost {
   chart?: echarts.ECharts | null
+  resizeObserver?: ResizeObserver | null
+  initRaf?: number | null
+  initTimer?: ReturnType<typeof setTimeout> | null
 }
 
 export default defineComponent({
@@ -84,6 +87,9 @@ export default defineComponent({
     enableZoom() {
       this.updateChart()
     },
+    theme() {
+      this.updateChart()
+    },
   },
   mounted() {
     this.initChart()
@@ -91,6 +97,18 @@ export default defineComponent({
   },
   beforeUnmount() {
     const host = this as unknown as ChartInstanceHost
+    if (host.initRaf != null) {
+      cancelAnimationFrame(host.initRaf)
+      host.initRaf = null
+    }
+    if (host.initTimer) {
+      clearTimeout(host.initTimer)
+      host.initTimer = null
+    }
+    if (host.resizeObserver) {
+      host.resizeObserver.disconnect()
+      host.resizeObserver = null
+    }
     if (host.chart) {
       host.chart.dispose()
       host.chart = null
@@ -122,10 +140,17 @@ export default defineComponent({
           triggerOn: 'mousemove',
           formatter: this.tooltipFormatter,
           confine: true,
+          backgroundColor: isLightTheme ? '#ffffff' : this.theme === 'dark' ? '#303133' : '#31333f',
+          borderColor: isLightTheme ? '#e6e8f1' : this.theme === 'dark' ? '#4c4d4f' : '#4f5367',
+          textStyle: {
+            color: isLightTheme ? '#222b3b' : '#e6e8f1',
+          },
         },
         series: [
           {
             ...baseSeries,
+            roam: true,
+            scaleLimit: { min: 0.2, max: 3 },
             itemStyle: {
               color: '#53daa2',
               borderColor: '#53daa2',
@@ -160,10 +185,10 @@ export default defineComponent({
                 color: '#53daa2',
               },
             },
-            left: '130px',
-            right: '130px',
-            top: 0,
-            bottom: 0,
+            left: '14%',
+            right: '18%',
+            top: '24px',
+            bottom: '24px',
           },
         ],
       }
@@ -264,10 +289,20 @@ export default defineComponent({
     },
     initChart() {
       const host = this as unknown as ChartInstanceHost
-      const chartDom = document.getElementById(this.id)
+      const chartDom = (this.$refs.chartContainer as HTMLElement | undefined) || document.getElementById(this.id)
       if (!chartDom) return
       // Keep the ECharts instance raw and outside reactive data() so Vue 3 never proxies it.
       host.chart = markRaw(echarts.init(chartDom, this.theme !== 'light' ? 'dark' : 'light'))
+
+      if (typeof ResizeObserver !== 'undefined') {
+        host.resizeObserver = new ResizeObserver((entries) => {
+          const rect = entries[0]?.contentRect
+          if (rect && rect.width > 0 && rect.height > 0) {
+            this.handleResize()
+          }
+        })
+        host.resizeObserver.observe(chartDom)
+      }
 
       // Only register context menu for JSON mode
       if (this.isJsonMode) {
@@ -289,6 +324,14 @@ export default defineComponent({
         })
       }
       this.updateChart()
+      host.initRaf = requestAnimationFrame(() => {
+        host.initRaf = null
+        this.handleResize()
+      })
+      host.initTimer = setTimeout(() => {
+        host.initTimer = null
+        this.handleResize()
+      }, 150)
     },
     updateChart() {
       const host = this as unknown as ChartInstanceHost

@@ -140,7 +140,7 @@ export default defineComponent({
       }
     },
     fullTopicPath(): string {
-      return findFullTopicPath(this.treeData, this.node.id) || this.node.label
+      return this.node.message?.topic || findFullTopicPath(this.treeData, this.node.id) || this.node.label
     },
     subTopics(): TopicTreeNode[] {
       return this.node.children ?? []

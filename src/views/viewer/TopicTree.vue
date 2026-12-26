@@ -25,7 +25,7 @@ import { defineComponent } from 'vue'
 import { globalEventBus } from '@/utils/globalEventBus'
 import { AGENT_DATA_CHANGED, AgentDataChangedPayload } from '@/utils/ai/agent/agentEvents'
 import TreeView from '@/widgets/TreeView.vue'
-import { updateSubTopicCounts, updateTopicTreeNode } from '@/utils/topicTree'
+import { normalizeEmptyLabelNodes, updateSubTopicCounts, updateTopicTreeNode } from '@/utils/topicTree'
 import { Packet } from 'mqtt-packet/types'
 import TreeNodeInfo from '@/widgets/TreeNodeInfo.vue'
 import { MessageQueue } from '@/utils/messageQueue'
@@ -161,11 +161,26 @@ export default defineComponent({
       const { topicNodeService } = useServices()
       try {
         const res = await topicNodeService.getTree()
-        // Persisted counts may be stale; recompute before incremental updates.
-        res.forEach((root) => updateSubTopicCounts(root))
+        const normalizedRoots: TopicTreeNode[] = []
+        res.forEach((root) => {
+          if (normalizeEmptyLabelNodes(root)) {
+            normalizedRoots.push(root)
+          }
+          // Persisted counts may be stale; recompute before incremental updates.
+          updateSubTopicCounts(root)
+        })
         this.pendingSyncParentIds.clear()
         this.needsFullTreeSync = false
         this.data = res
+        for (const root of normalizedRoots) {
+          if (root.connectionInfo?.id) {
+            try {
+              await topicNodeService.updateTopicNodes(root)
+            } catch (saveError) {
+              this.$log.error(`Topic Tree: Failed to persist normalized topic tree: ${(saveError as Error).toString()}`)
+            }
+          }
+        }
       } catch (error) {
         this.$message.error(`Failed to get topic tree: ${(error as Error).toString()}`)
         this.$log.error(`Topic Tree: Failed to get topic tree: ${(error as Error).toString()}`)

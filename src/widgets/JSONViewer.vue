@@ -67,32 +67,34 @@
       @close="handleVisualizeTreeDialogClose"
       @open="handleVisualizeTreeDialogOpen"
     >
-      <el-input-number
-        v-model="defaultExpandLevel"
-        controls-position="right"
-        class="my-3 ml-3"
-        :min="0"
-        size="small"
-        @change="handleExpandLevelChange"
-      ></el-input-number>
-      <span class="visualize-tree-about">
-        <el-tooltip
-          :content="$t('viewer.visualizeJsonTreeTooltip')"
-          placement="top"
-          :effect="theme !== 'light' ? 'light' : 'dark'"
-        >
-          <i class="iconfont icon-about"></i>
-        </el-tooltip>
-      </span>
+      <div class="visualize-tree-toolbar">
+        <el-input-number
+          v-model="defaultExpandLevel"
+          controls-position="right"
+          class="expand-level-input"
+          :min="0"
+          size="small"
+          @change="handleExpandLevelChange"
+        ></el-input-number>
+        <span class="visualize-tree-about">
+          <el-tooltip
+            :content="$t('viewer.visualizeJsonTreeTooltip')"
+            placement="top"
+            :effect="theme !== 'light' ? 'light' : 'dark'"
+          >
+            <i class="iconfont icon-about"></i>
+          </el-tooltip>
+        </span>
+      </div>
       <tree-visual
-        v-if="treeData"
+        v-if="showVisualTreeModal && treeData"
         id="json-tree-view"
         :data="treeData"
         :default-expand-level="defaultExpandLevel"
         :is-json-mode="true"
         :enable-zoom="true"
         :enable-toolbox="true"
-        style="height: calc(100vh - 230px)"
+        style="height: calc(100vh - 190px)"
         :tooltip-formatter="customTooltipFormatter"
       />
     </my-dialog>

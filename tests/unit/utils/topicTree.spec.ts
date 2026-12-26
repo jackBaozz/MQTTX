@@ -7,6 +7,8 @@ import {
   isPayloadEmpty,
   buildTopicTreeFromStats,
   flattenTopicTree,
+  splitTopicLevels,
+  normalizeEmptyLabelNodes,
 } from '@/utils/topicTree'
 import { IPublishPacket } from 'mqtt-packet'
 
@@ -717,5 +719,130 @@ describe('Topic Tree In-Place Updates', () => {
     expect(tree[0].children).to.have.lengthOf(1)
     expect(tree[0].children![0].label).to.equal('sensors')
     expect(result.newNodeParentId).to.equal(undefined)
+  })
+
+  it('splits topic levels consistently and ignores empty leading/repeated slashes', () => {
+    expect(splitTopicLevels('a/b')).to.deep.equal(['a', 'b'])
+    expect(splitTopicLevels('/tjk/a')).to.deep.equal(['tjk', 'a'])
+    expect(splitTopicLevels('/usr/plcnet/GSRXJ')).to.deep.equal(['usr', 'plcnet', 'GSRXJ'])
+    expect(splitTopicLevels('//usr//plcnet/')).to.deep.equal(['usr', 'plcnet'])
+    expect(splitTopicLevels('/')).to.deep.equal(['/'])
+  })
+
+  it('merges leading-slash topics into the same hierarchy as non-leading-slash topics', () => {
+    const liveTree: TopicTreeNode[] = []
+    updateTopicTreeNode(liveTree, { packet: makePublishPacket('tjk/sub1'), connectionInfo })
+    updateTopicTreeNode(liveTree, { packet: makePublishPacket('/tjk/sub1'), connectionInfo })
+    updateTopicTreeNode(liveTree, { packet: makePublishPacket('/usr/plcnet/GSRXJ'), connectionInfo })
+
+    const statsTree = buildTopicTreeFromStats(connectionInfo, [
+      { msgTopic: 'tjk/sub1', msgCount: 1, lastTime: '2026-01-01 00:00:00' },
+      { msgTopic: '/tjk/sub1', msgCount: 1, lastTime: '2026-01-01 00:00:01' },
+      { msgTopic: '/usr/plcnet/GSRXJ', msgCount: 1, lastTime: '2026-01-01 00:00:02' },
+    ])
+
+    const liveTopLabels = liveTree[0].children!.map((c) => c.label)
+    const statsTopLabels = statsTree.children!.map((c) => c.label)
+    expect(liveTopLabels).to.deep.equal(['tjk', 'usr'])
+    expect(statsTopLabels).to.deep.equal(['tjk', 'usr'])
+    expect(liveTree[0].children![0].messageCount).to.equal(2)
+    expect(liveTree[0].children![0].children![0].message!.topic).to.equal('/tjk/sub1')
+  })
+
+  it('normalizes legacy empty-label nodes by merging duplicates and re-keying IDs', () => {
+    const root: TopicTreeNode = {
+      id: 'conn-1',
+      label: '223.69.161.241',
+      messageCount: 100,
+      subTopicCount: 0,
+      connectionInfo,
+      children: [
+        {
+          id: 'conn-1_0',
+          label: 'tjk',
+          messageCount: 10,
+          subTopicCount: 0,
+          children: [
+            {
+              id: 'conn-1_0_0',
+              label: 'a',
+              messageCount: 10,
+              subTopicCount: 0,
+              message: {
+                payload: 'old',
+                qos: 0,
+                retain: false,
+                createAt: '2026-01-01 00:00:00',
+                out: false,
+                topic: 'tjk/a',
+              },
+              children: [],
+            },
+          ],
+        },
+        {
+          id: 'conn-1_1',
+          label: 'usr',
+          messageCount: 20,
+          subTopicCount: 0,
+          children: [],
+        },
+        {
+          id: 'conn-1_2',
+          label: '',
+          messageCount: 5,
+          subTopicCount: 0,
+          children: [
+            {
+              id: 'conn-1_2_0',
+              label: 'tjk',
+              messageCount: 3,
+              subTopicCount: 0,
+              children: [
+                {
+                  id: 'conn-1_2_0_0',
+                  label: 'a',
+                  messageCount: 3,
+                  subTopicCount: 0,
+                  message: {
+                    payload: 'new',
+                    qos: 0,
+                    retain: false,
+                    createAt: '2026-01-02 00:00:00',
+                    out: false,
+                    topic: '/tjk/a',
+                  },
+                  children: [],
+                },
+              ],
+            },
+            {
+              id: 'conn-1_2_1',
+              label: 'usr',
+              messageCount: 2,
+              subTopicCount: 0,
+              children: [],
+            },
+          ],
+        },
+      ],
+    }
+
+    const changed = normalizeEmptyLabelNodes(root)
+    expect(changed).to.equal(true)
+    expect(root.children!.map((c) => c.label)).to.deep.equal(['tjk', 'usr'])
+    const tjk = root.children![0]
+    const usr = root.children![1]
+    expect(tjk.id).to.equal('conn-1_0')
+    expect(tjk.parentId).to.equal('conn-1')
+    expect(tjk.messageCount).to.equal(13)
+    expect(tjk.children![0].id).to.equal('conn-1_0_0')
+    expect(tjk.children![0].parentId).to.equal('conn-1_0')
+    expect(tjk.children![0].messageCount).to.equal(13)
+    expect(tjk.children![0].message!.payload).to.equal('new')
+    expect(tjk.children![0].message!.topic).to.equal('/tjk/a')
+    expect(usr.id).to.equal('conn-1_1')
+    expect(usr.messageCount).to.equal(22)
+    expect(normalizeEmptyLabelNodes(root)).to.equal(false)
   })
 })

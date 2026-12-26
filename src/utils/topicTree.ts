@@ -37,6 +37,11 @@ function getChildIndex(node: TopicTreeNode): Map<string, TopicTreeNode> {
   return map
 }
 
+export function splitTopicLevels(topic: string): string[] {
+  const segments = topic.split('/').filter(Boolean)
+  return segments.length > 0 ? segments : [topic || '/']
+}
+
 /**
  * Updates the topic tree structure with new message data.
  *
@@ -70,7 +75,7 @@ export function updateTopicTreeNode(
     rawPayloadString.length > maxPayloadLength
       ? `${rawPayloadString.slice(0, maxPayloadLength)}… (${Buffer.byteLength(rawPayloadString, 'utf8')} bytes)`
       : rawPayloadString
-  const topicLevels = topic.split('/')
+  const topicLevels = splitTopicLevels(topic)
   const currentTime = time.getNowDate()
   const currentProperties = properties ?? {}
 
@@ -332,7 +337,7 @@ export function buildTopicTreeFromStats(
 
   // Insert all topics
   topicStats.forEach((stat) => {
-    const segments = stat.msgTopic.split('/').filter(Boolean)
+    const segments = splitTopicLevels(stat.msgTopic)
     insertTopic(rootNode, segments, stat)
   })
 
@@ -354,6 +359,75 @@ export function buildTopicTreeFromStats(
   }
   calculateCounts(rootNode)
   return rootNode
+}
+
+/**
+ * Merges legacy empty-label topic nodes (created when leading `/` topics were split
+ * with `topic.split('/')`) into their parent and re-keys affected subtrees.
+ */
+export function normalizeEmptyLabelNodes(root: TopicTreeNode): boolean {
+  let changed = false
+
+  function mergeChildIntoParent(parentChildren: TopicTreeNode[], incoming: TopicTreeNode): void {
+    const existing = parentChildren.find((child) => child.label === incoming.label)
+    if (!existing) {
+      parentChildren.push(incoming)
+      return
+    }
+    existing.messageCount = (existing.messageCount || 0) + (incoming.messageCount || 0)
+    if (incoming.message) {
+      const existingAt = existing.message?.createAt || ''
+      const incomingAt = incoming.message.createAt || ''
+      if (!existing.message || incomingAt >= existingAt) {
+        existing.message = incoming.message
+      }
+    }
+    if (incoming.children && incoming.children.length > 0) {
+      if (!existing.children) existing.children = []
+      for (const grandChild of incoming.children) {
+        mergeChildIntoParent(existing.children, grandChild)
+      }
+    }
+  }
+
+  function walk(node: TopicTreeNode): void {
+    if (!node.children || node.children.length === 0) return
+    const nextChildren: TopicTreeNode[] = []
+    for (const child of node.children) {
+      walk(child)
+      if (child.label === '') {
+        changed = true
+        if (child.children && child.children.length > 0) {
+          for (const grandChild of child.children) {
+            mergeChildIntoParent(nextChildren, grandChild)
+          }
+        } else if (child.message) {
+          child.label = '/'
+          mergeChildIntoParent(nextChildren, child)
+        }
+      } else {
+        mergeChildIntoParent(nextChildren, child)
+      }
+    }
+    node.children = nextChildren
+  }
+
+  walk(root)
+
+  if (changed) {
+    const rekey = (parent: TopicTreeNode) => {
+      childIndex.delete(parent)
+      if (!parent.children) return
+      parent.children.forEach((child, index) => {
+        child.id = `${parent.id}_${index}`
+        child.parentId = parent.id
+        rekey(child)
+      })
+    }
+    rekey(root)
+  }
+
+  return changed
 }
 
 /**

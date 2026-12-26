@@ -104,38 +104,40 @@
       @close="handleVisualizeTreeDialogClose"
       @open="handleVisualizeTreeDialogOpen"
     >
-      <el-select v-model="selectedTreeRoot" size="small" class="my-3 ml-3" :style="{ width: '250px' }">
-        <el-option
-          v-for="node in data"
-          :key="node.id"
-          :label="node.connectionInfo ? `${node.connectionInfo.name}@${node.label}` : node.label"
-          :value="node.id"
-        >
-        </el-option>
-      </el-select>
-      <el-input-number
-        v-model="defaultExpandLevel"
-        controls-position="right"
-        class="ml-3"
-        :min="0"
-        size="small"
-        @change="handleExpandLevelChange"
-      ></el-input-number>
-      <span class="visualize-tree-about">
-        <el-tooltip
-          :content="$t('viewer.visualizeTreeTooltip')"
-          placement="top"
-          :effect="currentTheme !== 'light' ? 'light' : 'dark'"
-        >
-          <i class="iconfont icon-about"></i>
-        </el-tooltip>
-      </span>
+      <div class="visualize-tree-toolbar">
+        <el-select v-model="selectedTreeRoot" size="small" :style="{ width: '250px' }">
+          <el-option
+            v-for="node in data"
+            :key="node.id"
+            :label="node.connectionInfo ? `${node.connectionInfo.name}@${node.label}` : node.label"
+            :value="node.id"
+          >
+          </el-option>
+        </el-select>
+        <el-input-number
+          v-model="defaultExpandLevel"
+          controls-position="right"
+          class="expand-level-input"
+          :min="0"
+          size="small"
+          @change="handleExpandLevelChange"
+        ></el-input-number>
+        <span class="visualize-tree-about">
+          <el-tooltip
+            :content="$t('viewer.visualizeTreeTooltip')"
+            placement="top"
+            :effect="currentTheme !== 'light' ? 'light' : 'dark'"
+          >
+            <i class="iconfont icon-about"></i>
+          </el-tooltip>
+        </span>
+      </div>
       <tree-visual
-        v-if="selectedTreeData"
+        v-if="visualizeTreeDialogVisible && selectedTreeData"
         id="tree-view"
         :data="selectedTreeData"
         :default-expand-level="defaultExpandLevel"
-        style="height: calc(100vh - 230px)"
+        style="height: calc(100vh - 190px)"
         :tooltip-formatter="tooltipFormatter"
       />
     </my-dialog>
