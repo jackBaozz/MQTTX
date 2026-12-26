@@ -167,6 +167,9 @@ export interface MonitorTimelineMessage extends NodeRawMessage {
   id: string
   nodeId: string
   hostname: string
+  sourceId?: string
+  sourceLabel?: string
+  nodeKey?: string
   sizeBytes: number
 }
 
@@ -189,7 +192,13 @@ export interface NodeHistoryPoint {
 }
 
 export interface NodeSnapshot {
+  /** Unique UI/cache identity (`sourceId:nodeId` when multi-source; equals nodeId in legacy mode). */
+  key?: string
   nodeId: string
+  /** Consumer source id that produced this snapshot (undefined for legacy single-source). */
+  sourceId?: string
+  /** Human-readable label of the source connection. */
+  sourceLabel?: string
   hostname: string
   platform: MonitorPlatform
   osVersion: string
@@ -275,6 +284,19 @@ export interface ConsumerConfig {
   decryptKey?: string
 }
 
+export interface ConsumerSourceConfig {
+  id: string
+  connectionId: string
+  subscribeTopics: string[]
+  customTopics?: string[]
+  decryptEnabled?: boolean
+  decryptKey?: string
+  /** Whether this source starts when monitoring is running. */
+  enabled: boolean
+  /** Optional human label (defaults to connection name). */
+  label?: string
+}
+
 export interface ConsumerRuntimeState {
   status: MonitorRunStatus
   receivedCount: number
@@ -284,9 +306,20 @@ export interface ConsumerRuntimeState {
   subscribedTopics: string[]
 }
 
+export type ConsumerSourceStatus = MonitorRunStatus
+
+export interface ConsumerSourceRuntimeState extends ConsumerRuntimeState {
+  sourceId: string
+  connectionId: string
+  enabled: boolean
+  status: ConsumerSourceStatus
+}
+
 export interface MonitorStatePayload {
   consumerConfig: ConsumerConfig
   consumerRuntime: ConsumerRuntimeState
+  consumerSources?: ConsumerSourceConfig[]
+  consumerSourcesRuntime?: Record<string, ConsumerSourceRuntimeState>
   producers: ProducerTaskConfig[]
   producerRuntimes: Record<string, ProducerRuntimeState>
   nodes: NodeSnapshot[]
@@ -294,6 +327,8 @@ export interface MonitorStatePayload {
 
 export interface MonitorUpdateEvent {
   consumerRuntime?: ConsumerRuntimeState
+  consumerSources?: ConsumerSourceConfig[]
+  consumerSourcesRuntime?: Record<string, ConsumerSourceRuntimeState>
   producerRuntimes?: Record<string, ProducerRuntimeState>
   nodes?: NodeSnapshot[]
 }
@@ -862,8 +897,68 @@ export const getDefaultConsumerConfig = (): ConsumerConfig => ({
   topicPrefix: DEFAULT_MONITOR_SUBSCRIBE_TOPIC,
   subscribeTopics: [DEFAULT_MONITOR_SUBSCRIBE_TOPIC],
   customTopics: [],
-  windowMinutes: 15,
+  windowMinutes: 1,
   thresholds: { ...DEFAULT_THRESHOLDS },
   decryptEnabled: false,
   decryptKey: '',
 })
+
+export const DEFAULT_CONSUMER_SOURCE_ID = 'default'
+
+export const makeNodeKey = (sourceId: string | undefined, nodeId: string): string =>
+  sourceId ? `${sourceId}::${nodeId}` : nodeId
+
+export const normalizeConsumerSource = (raw: Partial<ConsumerSourceConfig>): ConsumerSourceConfig => {
+  const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : DEFAULT_CONSUMER_SOURCE_ID
+  const connectionId = typeof raw.connectionId === 'string' ? raw.connectionId.trim() : ''
+  const customTopics = Array.isArray(raw.customTopics) ? normalizeCustomTopicList(raw.customTopics) : []
+  const subscribeTopics: string[] = Array.isArray(raw.subscribeTopics)
+    ? normalizeCustomTopicList(raw.subscribeTopics)
+    : []
+  const decryptEnabled = raw.decryptEnabled === true
+  const decryptKey = typeof raw.decryptKey === 'string' ? raw.decryptKey : ''
+  if (decryptEnabled) {
+    if (!decryptKey) {
+      throw new Error('Encryption key is required')
+    }
+    if (/\s/.test(decryptKey)) {
+      throw new Error('Encryption key cannot contain spaces or whitespace')
+    }
+  }
+  return {
+    id,
+    connectionId,
+    subscribeTopics,
+    customTopics,
+    decryptEnabled,
+    decryptKey,
+    enabled: raw.enabled !== false,
+    ...(typeof raw.label === 'string' && raw.label.trim() ? { label: raw.label.trim() } : {}),
+  }
+}
+
+export const getDefaultConsumerSources = (legacy?: Partial<ConsumerConfig>): ConsumerSourceConfig[] => {
+  if (!legacy) return []
+  const cfg = legacy
+  if (cfg.connectionId) {
+    try {
+      return [
+        normalizeConsumerSource({
+          id: DEFAULT_CONSUMER_SOURCE_ID,
+          connectionId: cfg.connectionId,
+          subscribeTopics:
+            Array.isArray(cfg.subscribeTopics) && cfg.subscribeTopics.length > 0
+              ? cfg.subscribeTopics
+              : [cfg.topicPrefix || DEFAULT_MONITOR_SUBSCRIBE_TOPIC],
+          customTopics: cfg.customTopics || [],
+          decryptEnabled: cfg.decryptEnabled === true,
+          decryptKey: cfg.decryptKey || '',
+          enabled: true,
+        }),
+      ]
+    } catch {
+      return []
+    }
+  }
+  return []
+}

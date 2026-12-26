@@ -1,112 +1,111 @@
 <template>
-  <section :class="['monitor-timeline-card', `is-theme-${theme || 'light'}`]">
-    <div class="timeline-header">
-      <div class="timeline-title-wrap">
-        <div class="timeline-icon-badge">
-          <el-icon class="el-icon-data-line"><el-icon-data-line /></el-icon>
-        </div>
-        <div class="timeline-heading">
-          <div class="timeline-title">{{ $t('monitor.messageTimeline') }}</div>
-          <div class="timeline-summary">{{ summaryText }}</div>
-        </div>
+  <AccordionCard
+    v-model="expanded"
+    :class="['monitor-timeline-card', `is-theme-${theme || 'light'}`]"
+    :theme="theme || 'light'"
+    :expand-label="String($t('monitor.timelineExpand'))"
+    :collapse-label="String($t('monitor.timelineCollapse'))"
+    :disable-animation="Boolean(lowGraphicsMode)"
+    chevron-direction="up"
+    @change="handleExpandedChange"
+    @after-enter="handleAccordionAfterEnter"
+  >
+    <template #icon>
+      <div class="timeline-icon-badge">
+        <el-icon class="el-icon-data-line"><el-icon-data-line /></el-icon>
       </div>
-
-      <div class="timeline-header-actions">
-        <div class="segmented-control chart-type-toggle" role="tablist">
-          <button
-            type="button"
-            :class="['segment-btn', { active: chartType === 'line' }]"
-            data-chart-type="line"
-            @click="chartType = 'line'"
-          >
-            {{ $t('monitor.timelineChartLine') }}
-          </button>
-          <button
-            type="button"
-            :class="['segment-btn', { active: chartType === 'bar' }]"
-            data-chart-type="bar"
-            @click="chartType = 'bar'"
-          >
-            {{ $t('monitor.timelineChartBar') }}
-          </button>
-        </div>
-        <button type="button" class="collapse-toggle-btn" :aria-expanded="!collapsed" @click="toggleCollapsed">
-          <el-icon :class="collapsed ? 'el-icon-arrow-down' : 'el-icon-arrow-up'">
-            <el-icon-arrow-down v-if="collapsed" />
-            <el-icon-arrow-up v-else />
-          </el-icon>
+    </template>
+    <template #title>{{ $t('monitor.messageTimeline') }}</template>
+    <template #subtitle>
+      <div class="timeline-summary">{{ summaryText }}</div>
+    </template>
+    <template #actions>
+      <div v-show="expanded" class="segmented-control chart-type-toggle" role="tablist">
+        <button
+          type="button"
+          :class="['segment-btn', { active: chartType === 'line' }]"
+          data-chart-type="line"
+          @click="chartType = 'line'"
+        >
+          {{ $t('monitor.timelineChartLine') }}
+        </button>
+        <button
+          type="button"
+          :class="['segment-btn', { active: chartType === 'bar' }]"
+          data-chart-type="bar"
+          @click="chartType = 'bar'"
+        >
+          {{ $t('monitor.timelineChartBar') }}
         </button>
       </div>
-    </div>
+    </template>
 
-    <div v-show="!collapsed" class="timeline-body">
-      <div class="timeline-controls">
-        <div class="control-group range-control-group">
-          <span class="control-label">{{ $t('monitor.timelineRange') }}</span>
-          <div class="segmented-control">
-            <button
-              v-for="opt in windowOptions"
-              :key="opt.value"
-              type="button"
-              :class="['segment-btn', { active: windowMinutes === opt.value }]"
-              :data-window="opt.value"
-              @click="$emit('update:windowMinutes', opt.value)"
-            >
-              {{ opt.label }}
-            </button>
-          </div>
-        </div>
-
-        <div class="control-group granularity-control-group">
-          <span class="control-label">{{ $t('monitor.timelineGranularity') }}</span>
-          <div class="segmented-control">
-            <button
-              v-for="sec in bucketPresets"
-              :key="sec"
-              type="button"
-              :class="['segment-btn', { active: selectedBucketSeconds === sec }]"
-              :data-bucket-sec="sec"
-              @click="selectedBucketSeconds = sec"
-            >
-              {{ formatStepLabel(sec) }}
-            </button>
-          </div>
+    <div class="timeline-controls">
+      <div class="control-group range-control-group">
+        <span class="control-label">{{ $t('monitor.timelineRange') }}</span>
+        <div class="segmented-control">
+          <button
+            v-for="opt in windowOptions"
+            :key="opt.value"
+            type="button"
+            :class="['segment-btn', { active: windowMinutes === opt.value }]"
+            :data-window="opt.value"
+            @click="$emit('update:windowMinutes', opt.value)"
+          >
+            {{ opt.label }}
+          </button>
         </div>
       </div>
 
-      <div class="timeline-chart-wrap" :style="{ height }">
-        <div ref="chartEl" class="chart-canvas"></div>
-        <div v-if="aggregation.totalMessages === 0" class="chart-empty">
-          <span>{{ $t('monitor.timelineEmpty') }}</span>
-        </div>
-      </div>
-
-      <div class="timeline-footer">
-        <div class="legend-items">
-          <span class="legend-item">
-            <span class="legend-dot" style="background: #34c388"></span>
-            {{ $t('monitor.timelineLegendMetrics') }}
-          </span>
-          <span class="legend-item">
-            <span class="legend-dot" style="background: #2b82ff"></span>
-            {{ $t('monitor.timelineLegendStatus') }}
-          </span>
-          <span class="legend-item">
-            <span class="legend-dot" style="background: #e6a23c"></span>
-            {{ $t('monitor.timelineLegendLocked') }}
-          </span>
-          <span class="legend-item">
-            <span class="legend-dot" style="background: #f56c6c"></span>
-            {{ $t('monitor.timelineLegendFailed') }}
-          </span>
-        </div>
-        <div class="legend-avg">
-          <span class="legend-dash"></span>
-          <span>{{ $t('monitor.timelineAvgLabel', { avg: avgDisplay }) }}</span>
+      <div class="control-group granularity-control-group">
+        <span class="control-label">{{ $t('monitor.timelineGranularity') }}</span>
+        <div class="segmented-control">
+          <button
+            v-for="sec in bucketPresets"
+            :key="sec"
+            type="button"
+            :class="['segment-btn', { active: selectedBucketSeconds === sec }]"
+            :data-bucket-sec="sec"
+            @click="selectedBucketSeconds = sec"
+          >
+            {{ formatStepLabel(sec) }}
+          </button>
         </div>
       </div>
     </div>
-  </section>
+
+    <div class="timeline-chart-wrap" :style="{ height }">
+      <div ref="chartEl" class="chart-canvas"></div>
+      <div v-if="aggregation.totalMessages === 0" class="chart-empty">
+        <span>{{ $t('monitor.timelineEmpty') }}</span>
+      </div>
+    </div>
+
+    <div class="timeline-footer">
+      <div class="legend-items">
+        <span class="legend-item">
+          <span class="legend-dot" style="background: #34c388"></span>
+          {{ $t('monitor.timelineLegendMetrics') }}
+        </span>
+        <span class="legend-item">
+          <span class="legend-dot" style="background: #2b82ff"></span>
+          {{ $t('monitor.timelineLegendStatus') }}
+        </span>
+        <span class="legend-item">
+          <span class="legend-dot" style="background: #e6a23c"></span>
+          {{ $t('monitor.timelineLegendLocked') }}
+        </span>
+        <span class="legend-item">
+          <span class="legend-dot" style="background: #f56c6c"></span>
+          {{ $t('monitor.timelineLegendFailed') }}
+        </span>
+      </div>
+      <div class="legend-avg">
+        <span class="legend-dash"></span>
+        <span>{{ $t('monitor.timelineAvgLabel', { avg: avgDisplay }) }}</span>
+      </div>
+    </div>
+  </AccordionCard>
 </template>
 
 <script lang="ts">
@@ -116,6 +115,7 @@ import * as echarts from 'echarts/core'
 import { TooltipComponent, GridComponent, MarkLineComponent } from 'echarts/components'
 import { LineChart, BarChart } from 'echarts/charts'
 import { CanvasRenderer } from 'echarts/renderers'
+import AccordionCard from '@/components/AccordionCard.vue'
 import { attachChartResize, getChartThemeColors, withoutAnimationWhenLowGraphics } from '@/utils/chartTheme'
 import { formatBytes } from '@/utils/formatter'
 import { escapeHtml } from '@/utils/highlightSearch'
@@ -156,6 +156,9 @@ const chartStates = new WeakMap<object, ChartState>()
 
 export default defineComponent({
   name: 'MonitorMessageTimeline',
+  components: {
+    AccordionCard,
+  },
   props: {
     messages: {
       type: Array as PropType<MonitorTimelineMessage[]>,
@@ -179,7 +182,7 @@ export default defineComponent({
     return {
       chartType: 'line' as 'line' | 'bar',
       selectedBucketSeconds: getDefaultBucketSeconds(this.windowMinutes),
-      collapsed: false,
+      expanded: false,
       lastBucketClickTs: 0,
     }
   },
@@ -269,15 +272,18 @@ export default defineComponent({
       }
       return this.$t('monitor.timelineStepSec', { count: seconds }) as string
     },
-    toggleCollapsed() {
-      this.collapsed = !this.collapsed
-      if (!this.collapsed) {
+    handleExpandedChange(isOpen: boolean) {
+      if (isOpen) {
         this.$nextTick(() => {
           const state = chartStates.get(this)
           state?.chart?.resize()
           this.renderChart()
         })
       }
+    },
+    handleAccordionAfterEnter() {
+      const state = chartStates.get(this)
+      state?.chart?.resize()
     },
     emitBucketByIndex(idx: number) {
       const now = Date.now()
@@ -547,7 +553,7 @@ export default defineComponent({
       return state.chart
     },
     renderChart() {
-      if (this.collapsed) return
+      if (!this.expanded) return
       const chart = this.ensureChart()
       if (!chart) return
       chart.setOption(this.buildOption(), true)
@@ -567,10 +573,6 @@ export default defineComponent({
   --timeline-icon-bg: #eaf2ff;
   --timeline-icon-fg: #2b82ff;
 
-  border: 1px solid var(--color-border-default);
-  border-radius: 10px;
-  background: var(--color-bg-normal);
-  padding: 12px 14px;
   margin-top: 12px;
   margin-bottom: 0;
   flex-shrink: 0;
@@ -592,75 +594,25 @@ export default defineComponent({
   }
 }
 
-.timeline-header {
+.timeline-icon-badge {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--timeline-icon-bg);
+  color: var(--timeline-icon-fg);
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  .timeline-title-wrap {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-width: 0;
-  }
-  .timeline-icon-badge {
-    width: 32px;
-    height: 32px;
-    border-radius: 8px;
-    background: var(--timeline-icon-bg);
-    color: var(--timeline-icon-fg);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-    font-size: 16px;
-  }
-  .timeline-heading {
-    min-width: 0;
-  }
-  .timeline-title {
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--color-text-title);
-    line-height: 1.3;
-  }
-  .timeline-summary {
-    font-size: 12px;
-    color: var(--color-text-light);
-    margin-top: 2px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .timeline-header-actions {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-shrink: 0;
-  }
-  .collapse-toggle-btn {
-    width: 28px;
-    height: 28px;
-    border-radius: 6px;
-    border: 1px solid var(--color-border-default);
-    background: transparent;
-    color: var(--color-text-light);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    transition:
-      background 0.15s ease,
-      color 0.15s ease;
-    &:hover {
-      background: var(--timeline-track-bg);
-      color: var(--color-text-title);
-    }
-  }
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 16px;
 }
 
-.timeline-body {
-  margin-top: 10px;
+.timeline-summary {
+  font-size: 12px;
+  color: var(--color-text-light);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .timeline-controls {

@@ -11,6 +11,7 @@ import {
   NodeRawMessage,
   NodeSnapshot,
   computeNodeStatus,
+  makeNodeKey,
   validateMetricsPayload,
   validateStatusPayload,
 } from '@/utils/monitorProtocol'
@@ -56,7 +57,15 @@ const calcTotalNetworkRate = (payload: MonitorMetricsPayload): { rx: number; tx:
   return { rx, tx }
 }
 
-const buildEmptySnapshot = (nodeId: string, now: number): NodeSnapshot => ({
+interface SourceMeta {
+  sourceId?: string
+  sourceLabel?: string
+}
+
+const buildEmptySnapshot = (nodeId: string, now: number, meta?: SourceMeta): NodeSnapshot => ({
+  ...(meta?.sourceId
+    ? { key: makeNodeKey(meta.sourceId, nodeId), sourceId: meta.sourceId, sourceLabel: meta.sourceLabel }
+    : {}),
   nodeId,
   hostname: nodeId,
   platform: 'unknown',
@@ -90,40 +99,66 @@ export class MonitorRingBuffer {
     this.maxPoints = Math.max(1, Math.floor(maxPoints))
   }
 
-  public recordMessage(nodeId: string, msg: NodeRawMessage): void {
-    let entry = this.entries.get(nodeId)
+  public recordMessage(nodeId: string, msg: NodeRawMessage, sourceId?: string, sourceLabel?: string): void {
+    const key = makeNodeKey(sourceId, nodeId)
+    let entry = this.entries.get(key)
     if (!entry) {
       entry = {
-        snapshot: buildEmptySnapshot(nodeId, msg.ts),
+        snapshot: buildEmptySnapshot(nodeId, msg.ts, { sourceId, sourceLabel }),
         history: [],
         messages: [],
       }
-      this.entries.set(nodeId, entry)
+      this.entries.set(key, entry)
     }
+    if (sourceLabel) entry.snapshot.sourceLabel = sourceLabel
     entry.messages.push(msg)
     if (entry.messages.length > MAX_RAW_MESSAGES_PER_NODE) {
       entry.messages.splice(0, entry.messages.length - MAX_RAW_MESSAGES_PER_NODE)
     }
   }
 
-  public getNodeMessages(nodeId: string): NodeRawMessage[] {
-    const entry = this.entries.get(nodeId)
+  public getNodeMessages(nodeId: string, sourceId?: string): NodeRawMessage[] {
+    const entry = this.entries.get(makeNodeKey(sourceId, nodeId))
     if (!entry) return []
     return entry.messages.slice(-MAX_NODE_MESSAGES_VIEW).reverse()
+  }
+
+  public getNodeMessagesByKey(nodeKey: string): NodeRawMessage[] {
+    const entry = this.entries.get(nodeKey)
+    if (!entry) return []
+    return entry.messages.slice(-MAX_NODE_MESSAGES_VIEW).reverse()
+  }
+
+  public getHistoryByKey(
+    nodeKey: string,
+    windowMinutes: MonitorWindowMinutes,
+    now: number = Date.now(),
+  ): NodeHistoryPoint[] {
+    const entry = this.entries.get(nodeKey)
+    if (!entry) return []
+    if (windowMinutes === 0) {
+      return entry.history.slice(-REALTIME_HISTORY_POINTS)
+    }
+    const cutoff = now - windowMinutes * 60 * 1000
+    return entry.history.filter((point) => point.ts >= cutoff)
   }
 
   public getWindowMessages(windowMinutes: MonitorWindowMinutes, now: number = Date.now()): MonitorTimelineMessage[] {
     const cutoff = windowMinutes > 0 ? now - windowMinutes * 60 * 1000 : -Infinity
     const collected: MonitorTimelineMessage[] = []
-    for (const [nodeId, entry] of this.entries.entries()) {
+    for (const [entryKey, entry] of this.entries.entries()) {
+      const nodeId = entry.snapshot.nodeId
       const hostname = entry.snapshot.hostname || nodeId
       for (let i = 0; i < entry.messages.length; i += 1) {
         const msg = entry.messages[i]
         if (windowMinutes > 0 && msg.ts < cutoff) continue
         collected.push({
           ...msg,
-          id: `${nodeId}-${msg.ts}-${i}`,
+          id: `${entryKey}-${msg.ts}-${i}`,
           nodeId,
+          nodeKey: entryKey,
+          sourceId: entry.snapshot.sourceId,
+          sourceLabel: entry.snapshot.sourceLabel,
           hostname,
           sizeBytes: Buffer.byteLength(msg.rawPayload || '', 'utf8'),
         })
@@ -138,13 +173,17 @@ export class MonitorRingBuffer {
     payload: MonitorMetricsPayload,
     now: number = Date.now(),
     rawMeta?: RawPayloadMeta,
+    sourceId?: string,
+    sourceLabel?: string,
   ): NodeSnapshot {
     const net = calcTotalNetworkRate(payload)
     const maxDiskPercent = calcMaxDiskPercent(payload)
-    const existing = this.entries.get(payload.nodeId)
+    const entryKey = makeNodeKey(sourceId, payload.nodeId)
+    const existing = this.entries.get(entryKey)
     const lastSeenTs = Math.max(now, payload.ts)
 
     const snapshot: NodeSnapshot = {
+      ...(sourceId ? { key: entryKey, sourceId, sourceLabel } : {}),
       nodeId: payload.nodeId,
       hostname: payload.hostname,
       platform: payload.platform,
@@ -199,7 +238,7 @@ export class MonitorRingBuffer {
         existing.history.splice(0, existing.history.length - this.maxPoints)
       }
     } else {
-      this.entries.set(payload.nodeId, {
+      this.entries.set(entryKey, {
         snapshot,
         history: [point],
         messages: [],
@@ -208,8 +247,16 @@ export class MonitorRingBuffer {
     return snapshot
   }
 
-  public upsertStatus(payload: MonitorStatusPayload, now: number = Date.now(), rawMeta?: RawPayloadMeta): NodeSnapshot {
-    const existing = this.entries.get(payload.nodeId)
+  public upsertStatus(
+    payload: MonitorStatusPayload,
+    now: number = Date.now(),
+    rawMeta?: RawPayloadMeta,
+    sourceId?: string,
+    sourceLabel?: string,
+  ): NodeSnapshot {
+    const entryKey = makeNodeKey(sourceId, payload.nodeId)
+    const existing = this.entries.get(entryKey)
+    if (existing && sourceLabel) existing.snapshot.sourceLabel = sourceLabel
     if (existing) {
       existing.snapshot = {
         ...existing.snapshot,
@@ -231,7 +278,7 @@ export class MonitorRingBuffer {
     }
 
     const snapshot: NodeSnapshot = {
-      ...buildEmptySnapshot(payload.nodeId, Math.max(now, payload.ts)),
+      ...buildEmptySnapshot(payload.nodeId, Math.max(now, payload.ts), { sourceId, sourceLabel }),
       source: payload.source,
       explicitStatus: payload.status,
       status: payload.status === 'offline' ? 'offline' : 'online',
@@ -245,7 +292,7 @@ export class MonitorRingBuffer {
           }
         : { decryptState: 'plaintext' }),
     }
-    this.entries.set(payload.nodeId, {
+    this.entries.set(entryKey, {
       snapshot,
       history: [],
       messages: [],
@@ -259,10 +306,13 @@ export class MonitorRingBuffer {
     decryptState: 'locked' | 'failed',
     decryptError: string | undefined,
     now: number = Date.now(),
+    sourceId?: string,
+    sourceLabel?: string,
   ): NodeSnapshot {
-    const existing = this.entries.get(nodeId)
+    const entryKey = makeNodeKey(sourceId, nodeId)
+    const existing = this.entries.get(entryKey)
     const snapshot: NodeSnapshot = {
-      ...(existing ? existing.snapshot : buildEmptySnapshot(nodeId, now)),
+      ...(existing ? existing.snapshot : buildEmptySnapshot(nodeId, now, { sourceId, sourceLabel })),
       lastSeenTs: now,
       explicitStatus: 'online',
       status: 'online',
@@ -284,7 +334,7 @@ export class MonitorRingBuffer {
     if (existing) {
       existing.snapshot = snapshot
     } else {
-      this.entries.set(nodeId, {
+      this.entries.set(entryKey, {
         snapshot,
         history: [],
         messages: [],
@@ -302,8 +352,23 @@ export class MonitorRingBuffer {
     decryptKey: string,
     decryptFn: (envelope: unknown, passphrase: string) => string,
   ): boolean {
+    return this.reprocessWithKeyResolver(
+      (sourceId) => (!sourceId ? { enabled: decryptEnabled, key: decryptEnabled ? decryptKey || '' : '' } : null),
+      decryptFn,
+    )
+  }
+
+  public reprocessWithKeyResolver(
+    resolveForSource: (sourceId?: string) => { enabled: boolean; key: string } | null,
+    decryptFn: (envelope: unknown, passphrase: string) => string,
+  ): boolean {
     let changed = false
-    for (const [nodeId, entry] of this.entries.entries()) {
+    for (const entry of this.entries.values()) {
+      const nodeId = entry.snapshot.nodeId
+      const resolved = resolveForSource(entry.snapshot.sourceId)
+      if (!resolved) continue
+      const decryptEnabled = resolved.enabled && Boolean(resolved.key)
+      const key = resolved.key
       const hasEncrypted = entry.messages.some((m) => m.encrypted) || entry.snapshot.encrypted === true
       if (!hasEncrypted) continue
 
@@ -348,42 +413,50 @@ export class MonitorRingBuffer {
       for (const msg of entry.messages) {
         if (!msg.encrypted) continue
         lastEncryptedMsg = msg
+        let decryptedStr: string | null = null
+        let parsed: unknown = null
         try {
           const envelope = JSON.parse(msg.rawPayload)
-          const decryptedStr = decryptFn(envelope, decryptKey)
-          const parsed = JSON.parse(decryptedStr)
-          msg.decryptState = 'decrypted'
-          msg.decryptedPayload = decryptedStr
-          msg.decryptError = undefined
-          changed = true
-
-          if (msg.kind === 'metrics') {
-            const metrics = validateMetricsPayload(parsed)
-            if (metrics) {
-              latestMetricsPayload = { payload: metrics, raw: msg.rawPayload, decrypted: decryptedStr }
-              const net = calcTotalNetworkRate(metrics)
-              rebuiltHistory.push({
-                ts: metrics.ts,
-                cpuPercent: metrics.cpu ? metrics.cpu.usagePercent : null,
-                memPercent: metrics.memory ? metrics.memory.usagePercent : null,
-                memUsedBytes: metrics.memory ? metrics.memory.usedBytes : null,
-                rxBytesPerSec: net.rx,
-                txBytesPerSec: net.tx,
-                maxDiskPercent: calcMaxDiskPercent(metrics),
-              })
-            }
-          } else {
-            const status = validateStatusPayload(parsed)
-            if (status) {
-              latestStatusPayload = { payload: status, raw: msg.rawPayload, decrypted: decryptedStr }
-            }
-          }
+          const attempt = decryptFn(envelope, key)
+          decryptedStr = attempt
+          parsed = JSON.parse(attempt)
         } catch (err) {
           lastError = err instanceof Error ? err.message : String(err)
+        }
+
+        if (decryptedStr === null) {
           msg.decryptState = 'failed'
           msg.decryptedPayload = undefined
           msg.decryptError = lastError
           changed = true
+          continue
+        }
+
+        msg.decryptState = 'decrypted'
+        msg.decryptedPayload = decryptedStr
+        msg.decryptError = undefined
+        changed = true
+
+        if (msg.kind === 'metrics') {
+          const metrics = validateMetricsPayload(parsed)
+          if (metrics) {
+            latestMetricsPayload = { payload: metrics, raw: msg.rawPayload, decrypted: decryptedStr }
+            const net = calcTotalNetworkRate(metrics)
+            rebuiltHistory.push({
+              ts: metrics.ts,
+              cpuPercent: metrics.cpu ? metrics.cpu.usagePercent : null,
+              memPercent: metrics.memory ? metrics.memory.usagePercent : null,
+              memUsedBytes: metrics.memory ? metrics.memory.usedBytes : null,
+              rxBytesPerSec: net.rx,
+              txBytesPerSec: net.tx,
+              maxDiskPercent: calcMaxDiskPercent(metrics),
+            })
+          }
+        } else {
+          const status = validateStatusPayload(parsed)
+          if (status) {
+            latestStatusPayload = { payload: status, raw: msg.rawPayload, decrypted: decryptedStr }
+          }
         }
       }
 
@@ -394,6 +467,7 @@ export class MonitorRingBuffer {
         entry.history = rebuiltHistory.slice(-this.maxPoints)
         const lastSeenTs = Math.max(entry.snapshot.lastSeenTs, p.ts)
         entry.snapshot = {
+          ...entry.snapshot,
           nodeId,
           hostname: p.hostname,
           platform: p.platform,
@@ -478,14 +552,30 @@ export class MonitorRingBuffer {
       })
   }
 
-  public getHistory(nodeId: string, windowMinutes: MonitorWindowMinutes, now: number = Date.now()): NodeHistoryPoint[] {
-    const entry = this.entries.get(nodeId)
+  public getHistory(
+    nodeId: string,
+    windowMinutes: MonitorWindowMinutes,
+    now: number = Date.now(),
+    sourceId?: string,
+  ): NodeHistoryPoint[] {
+    const entry = this.entries.get(makeNodeKey(sourceId, nodeId))
     if (!entry) return []
     if (windowMinutes === 0) {
       return entry.history.slice(-REALTIME_HISTORY_POINTS)
     }
     const cutoff = now - windowMinutes * 60 * 1000
     return entry.history.filter((point) => point.ts >= cutoff)
+  }
+
+  public clearBySource(sourceId: string): number {
+    let removed = 0
+    for (const [key, entry] of this.entries.entries()) {
+      if (entry.snapshot.sourceId === sourceId) {
+        this.entries.delete(key)
+        removed++
+      }
+    }
+    return removed
   }
 
   public clear(onlyOffline: boolean, now: number = Date.now()): number {

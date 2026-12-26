@@ -3,232 +3,122 @@
     <div class="monitor-toolbar">
       <div class="toolbar-row toolbar-row--primary">
         <div class="toolbar-group">
-          <div class="toolbar-field">
-            <span class="field-label">{{ $t('monitor.connection') }}</span>
-            <MonitorConnectionSelect
-              v-model="config.connectionId"
-              width="320px"
-              :disabled="isActive"
-              @change="handleConnectionChange"
-            />
-          </div>
-          <div class="toolbar-field toolbar-field--grow">
-            <span class="field-label">
-              {{ $t('monitor.subscribeTopic') }}
-              <el-tooltip placement="bottom" :content="$t('monitor.subscribeTopicTip')">
-                <el-icon class="el-icon-warning-outline topic-tip-icon"><el-icon-warning-outline /></el-icon>
-              </el-tooltip>
-            </span>
-            <el-select
-              ref="topicSelect"
-              v-model="subscribeTopicsModel"
-              multiple
-              filterable
-              clearable
-              :reserve-keyword="false"
-              size="small"
-              class="prefix-input topic-multi-select"
-              :disabled="isActive"
-              :placeholder="$t('monitor.subscribeTopicPlaceholder')"
-              popper-class="monitor-topic-popper"
-              @change="handleSubscribeTopicsChange"
-            >
-              <el-option-group v-if="customTopicOptions.length > 0" :label="$t('monitor.customTopicsGroup')">
-                <el-option v-for="topic in customTopicOptions" :key="topic" :label="topic" :value="topic">
-                  <div class="topic-option-item">
-                    <span class="topic-option-value">{{ topic }}</span>
-                  </div>
-                </el-option>
-              </el-option-group>
-              <el-option-group v-if="producerTopicOptions.length > 0" :label="$t('monitor.producerTopicsGroup')">
-                <el-option v-for="opt in producerTopicOptions" :key="opt.value" :label="opt.value" :value="opt.value">
-                  <div class="topic-option-item">
-                    <span class="topic-option-value">{{ opt.value }}</span>
-                    <span class="topic-option-meta">{{ opt.meta }}</span>
-                  </div>
-                </el-option>
-              </el-option-group>
-              <el-option-group :label="$t('monitor.wildcardPresetsGroup')">
-                <el-option v-for="preset in wildcardPresetOptions" :key="preset" :label="preset" :value="preset" />
-              </el-option-group>
-            </el-select>
-            <el-button
-              size="small"
-              icon="el-icon-setting"
-              class="manage-topics-btn"
-              :disabled="isActive"
-              @click="openTopicManager"
-            >
-              {{ $t('monitor.manageTopics') }}
-            </el-button>
-          </div>
+          <span class="sources-title">{{ $t('monitor.monitorSources') }}</span>
+          <el-tag size="small" type="info" effect="plain">{{ sources.length }}</el-tag>
+          <el-tag size="small" :type="runTagType">{{ runStatusLabel }}</el-tag>
+          <span class="received-stats">
+            {{ $t('monitor.sourcesRunningSummary', { active: activeSourceCount, total: sources.length }) }}
+          </span>
+          <span v-if="isActive || runtime.receivedCount > 0" class="received-stats">
+            · {{ $t('monitor.receivedStats', { received: runtime.receivedCount, ignored: runtime.ignoredCount }) }}
+          </span>
         </div>
         <div class="toolbar-actions">
-          <el-tooltip
-            v-if="!isActive && !hasSubscribeTopics"
-            placement="bottom"
-            :content="$t('monitor.selectTopicFirst')"
-          >
-            <span class="start-btn-wrap">
-              <el-button
-                type="primary"
-                size="small"
-                icon="el-icon-video-play"
-                :loading="actionLoading"
-                :disabled="startDisabled"
-                @click="handleStart"
-              >
-                {{ $t('monitor.startMonitor') }}
-              </el-button>
-            </span>
-          </el-tooltip>
-          <el-button
-            v-else-if="!isActive"
-            type="primary"
-            size="small"
-            icon="el-icon-video-play"
-            :loading="actionLoading"
-            :disabled="startDisabled"
-            @click="handleStart"
-          >
-            {{ $t('monitor.startMonitor') }}
-          </el-button>
-          <el-button
-            v-else
-            type="danger"
-            size="small"
-            plain
-            icon="el-icon-video-pause"
-            :loading="actionLoading"
-            @click="handleStop"
-          >
-            {{ $t('monitor.stopMonitor') }}
+          <el-button size="small" icon="el-icon-plus" class="add-source-btn" @click="openSourceEditor()">
+            {{ $t('monitor.addSource') }}
           </el-button>
         </div>
       </div>
 
-      <div class="toolbar-row toolbar-row--secondary">
-        <div class="toolbar-status">
-          <el-tooltip
-            v-if="runtime.subscribedTopics.length > 0"
-            placement="bottom-start"
-            :content="runtime.subscribedTopics.join(', ')"
+      <div v-if="sources.length > 0" class="sources-grid-wrap">
+        <div class="sources-grid">
+          <div
+            v-for="src in sources"
+            :key="src.id"
+            :class="[
+              'source-card',
+              `is-${sourceRuntimeOf(src.id).status}`,
+              { 'is-filter-active': sourceFilterId === src.id },
+            ]"
+            @click="toggleSourceFilter(src.id)"
           >
-            <el-tag size="small" :type="runTagType">{{ runStatusLabel }}</el-tag>
-          </el-tooltip>
-          <el-tag v-else size="small" :type="runTagType">{{ runStatusLabel }}</el-tag>
-          <span v-if="isActive || runtime.receivedCount > 0 || runtime.ignoredCount > 0" class="received-stats">
-            {{ $t('monitor.receivedStats', { received: runtime.receivedCount, ignored: runtime.ignoredCount }) }}
-          </span>
-        </div>
-        <div class="toolbar-tools">
-          <div class="toolbar-field decrypt-inline">
-            <span class="field-label">
-              {{ $t('monitor.enableDecrypt') }}
-              <el-tooltip placement="bottom" :content="$t('monitor.decryptKeyHint')">
-                <el-icon class="el-icon-warning-outline topic-tip-icon"><el-icon-warning-outline /></el-icon>
-              </el-tooltip>
-            </span>
-            <el-switch
-              :model-value="Boolean(config.decryptEnabled)"
-              size="small"
-              @update:model-value="handleDecryptSwitchChange"
-            />
-            <template v-if="config.decryptEnabled">
-              <el-input
-                v-model="config.decryptKey"
+            <div class="source-card-head">
+              <span :class="['status-dot', `is-${sourceDotStatus(sourceRuntimeOf(src.id).status)}`]"></span>
+              <el-tag size="small" :type="sourceTagType(sourceRuntimeOf(src.id).status)" class="source-status-tag">
+                {{ sourceRunStatusLabel(sourceRuntimeOf(src.id).status) }}
+              </el-tag>
+            </div>
+
+            <div class="source-card-title" :title="formatConnectionLabel(src.connectionId)">
+              {{ formatConnectionLabel(src.connectionId) }}
+            </div>
+
+            <div class="source-card-topics" :title="(src.subscribeTopics || []).join('\n')">
+              <el-tag
+                v-for="topic in (src.subscribeTopics || []).slice(0, 4)"
+                :key="topic"
                 size="small"
-                type="password"
-                show-password
-                class="decrypt-key-input"
-                :placeholder="$t('monitor.encryptionKeyPlaceholder')"
-                @keyup.enter="saveDecryptConfig"
-              />
-              <el-button
-                type="primary"
-                size="small"
-                class="save-decrypt-btn"
-                :disabled="Boolean(decryptKeyError)"
-                @click="saveDecryptConfig"
+                effect="plain"
+                class="source-topic-tag"
               >
-                {{ $t('common.save') }}
-              </el-button>
-            </template>
+                {{ topic }}
+              </el-tag>
+              <span v-if="(src.subscribeTopics || []).length > 4" class="topic-more-count">
+                {{ $t('monitor.topicTagsOverflow', { count: (src.subscribeTopics || []).length - 4 }) }}
+              </span>
+            </div>
+
+            <div class="source-card-stats">
+              <div>
+                {{
+                  $t('monitor.receivedStats', {
+                    received: sourceRuntimeOf(src.id).receivedCount,
+                    ignored: sourceRuntimeOf(src.id).ignoredCount,
+                  })
+                }}
+              </div>
+              <div
+                v-if="sourceRuntimeOf(src.id).lastError"
+                class="source-err-text"
+                :title="sourceRuntimeOf(src.id).lastError || ''"
+              >
+                {{ sourceRuntimeOf(src.id).lastError }}
+              </div>
+            </div>
+
+            <div class="source-card-actions" @click.stop>
+              <div class="source-switch-wrap" :title="$t('monitor.sourceEnabled')">
+                <el-switch
+                  :model-value="isSourceRunning(src.id)"
+                  size="small"
+                  :loading="Boolean(sourceToggleLoading[src.id])"
+                  @change="(val: string | number | boolean) => handleToggleSourceEnabled(src, Boolean(val))"
+                />
+              </div>
+              <div class="source-btn-group">
+                <el-button link size="small" @click="openSourceEditor(src)">{{ $t('common.edit') }}</el-button>
+                <el-button link size="small" class="danger-btn" @click="handleDeleteSource(src)">
+                  {{ $t('common.delete') }}
+                </el-button>
+              </div>
+            </div>
           </div>
-          <el-divider direction="vertical" />
-          <div class="toolbar-field">
-            <span class="field-label">{{ $t('monitor.timeWindow') }}</span>
-            <el-select v-model="config.windowMinutes" size="small" class="window-select" @change="handleWindowChange">
-              <el-option :value="0" :label="$t('monitor.windowRealtime')" />
-              <el-option :value="1" label="1m" />
-              <el-option :value="5" label="5m" />
-              <el-option :value="15" label="15m" />
-              <el-option :value="60" label="60m" />
-            </el-select>
-          </div>
-          <el-divider direction="vertical" />
-          <el-dropdown trigger="click" @command="handleClearCommand">
-            <el-button size="small" icon="el-icon-delete" />
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item command="offline">{{ $t('monitor.clearOffline') }}</el-dropdown-item>
-                <el-dropdown-item command="all">{{ $t('monitor.clearAll') }}</el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
         </div>
+      </div>
+
+      <div v-else class="sources-empty-hint">
+        <span>{{ $t('monitor.manualSourceEmptyTip') }}</span>
       </div>
     </div>
 
-    <el-alert v-if="producerMismatch" type="warning" show-icon :closable="false" class="mismatch-alert">
-      <template #title>
-        <div class="mismatch-alert-content">
-          <span class="mismatch-alert-text">{{ producerMismatchText }}</span>
-          <el-button
-            size="small"
-            type="warning"
-            plain
-            class="sync-producer-btn"
-            :loading="actionLoading"
-            @click="syncWithRunningProducers"
-          >
-            {{
-              producerMismatch.type === 'connection'
-                ? $t('monitor.connMismatchAction')
-                : $t('monitor.topicMismatchAction')
-            }}
-          </el-button>
-        </div>
-      </template>
-    </el-alert>
-
-    <el-alert
-      v-if="runtime.lastError"
-      type="error"
-      :title="runtime.lastError"
-      show-icon
-      :closable="false"
-      class="mb-2"
-    />
-
-    <div v-if="nodes.length === 0" class="monitor-empty">
+    <div v-if="filteredNodes.length === 0" class="monitor-empty">
       <i class="iconfont icon-server empty-icon"></i>
-      <div class="empty-title">{{ $t('monitor.noNodesTitle') }}</div>
-      <div class="empty-desc">{{ $t('monitor.noNodesDesc') }}</div>
+      <div class="empty-title">{{ emptyStateTitle }}</div>
+      <div class="empty-desc">{{ emptyStateDesc }}</div>
     </div>
 
     <div v-else class="monitor-body">
       <aside class="node-sidebar">
         <div class="sidebar-header">
           <span>{{ $t('monitor.nodes') }}</span>
-          <span class="node-count">{{ nodes.length }}</span>
+          <span class="node-count">{{ filteredNodes.length }}</span>
         </div>
         <div class="node-list">
           <div
-            v-for="node in nodes"
-            :key="node.nodeId"
-            :class="['node-card', { active: node.nodeId === selectedNodeId }]"
-            @click="selectNode(node.nodeId)"
+            v-for="node in filteredNodes"
+            :key="nodeKeyOf(node)"
+            :class="['node-card', { active: nodeKeyOf(node) === selectedNodeKey }]"
+            @click="selectNode(node)"
           >
             <div class="node-card-top">
               <span :class="['status-dot', `is-${node.status}`]"></span>
@@ -279,6 +169,13 @@
                 </div>
               </div>
             </div>
+            <div
+              v-if="node.sourceId"
+              class="node-card-source"
+              :title="node.sourceLabel || formatConnectionLabel(sourceConnectionOf(node.sourceId))"
+            >
+              {{ formatSourceShortLabel(node) }}
+            </div>
             <div class="node-card-footer">
               <span>{{ nodeStatusLabel(node.status) }}</span>
               <span>{{ formatClock(node.lastSeenTs) }}</span>
@@ -297,6 +194,9 @@
             </el-tag>
             <el-tag size="small" :type="decryptTagType(selectedNode.decryptState)">
               {{ decryptBadgeLabel(selectedNode.decryptState) }}
+            </el-tag>
+            <el-tag v-if="selectedNode.sourceId" size="small" type="info" effect="plain">
+              {{ formatSourceLabel(selectedNode.sourceId, selectedNode.sourceLabel) }}
             </el-tag>
             <el-button size="small" icon="el-icon-document" class="view-msgs-btn" @click="openMessagesDialog">
               {{ $t('monitor.viewMessages') }}
@@ -330,6 +230,15 @@
                 : $t('monitor.encryptedNodeLockedDesc')
             }}
           </p>
+          <div v-if="sourceOfSelectedNode" class="locked-actions">
+            <el-button type="primary" size="small" icon="el-icon-key" @click="openSourceEditor(sourceOfSelectedNode)">
+              {{
+                $t('monitor.configureDecryptForSource', {
+                  source: formatConnectionLabel(sourceOfSelectedNode.connectionId),
+                })
+              }}
+            </el-button>
+          </div>
           <div v-if="selectedNode.decryptError" class="locked-error">{{ selectedNode.decryptError }}</div>
           <div class="raw-wire-header">
             <span>{{ $t('monitor.rawWirePayload') }}</span>
@@ -551,8 +460,8 @@
     </div>
 
     <MonitorMessageTimeline
-      v-if="isActive || windowMessages.length > 0 || nodes.length > 0"
-      :messages="windowMessages"
+      v-if="hasActiveSources"
+      :messages="filteredWindowMessages"
       :window-minutes="config.windowMinutes"
       :now-ts="timelineNowTs"
       @update:window-minutes="handleTimelineWindowSelect"
@@ -668,26 +577,26 @@
         </div>
       </div>
     </el-dialog>
-    <MonitorTopicManagerDialog
-      v-model:visible="topicManagerVisible"
-      :custom-topics="config.customTopics || []"
-      :selected-topics="subscribeTopicsModel"
-      :preserved-topics="preservedTopicOptions"
-      @change="handleTopicManagerChange"
+    <MonitorSourceDialog
+      v-model:visible="sourceDialogVisible"
+      :source="editingSource"
+      :producers="producers"
+      :connection-map="connectionMap"
+      @saved="handleSourceSaved"
     />
   </div>
 </template>
 
 <script lang="ts">
 import { defineComponent } from 'vue'
-import { ipcRenderer } from 'electron'
+import { clipboard, ipcRenderer } from 'electron'
 import useServices from '@/database/useServices'
 import { formatBytes } from '@/utils/formatter'
-import { validateMonitorPassphrase } from '@/utils/monitorCrypto'
 import {
   ConsumerConfig,
   ConsumerRuntimeState,
-  DEFAULT_MONITOR_SUBSCRIBE_TOPIC,
+  ConsumerSourceConfig,
+  ConsumerSourceRuntimeState,
   MonitorDiskIoMetric,
   MonitorDiskMetric,
   MonitorNetworkMetric,
@@ -703,29 +612,26 @@ import {
   NodeSnapshot,
   ProducerRuntimeState,
   ProducerTaskConfig,
-  buildMetricTopic,
   getDefaultConsumerConfig,
-  normalizeConsumerTopicFilters,
-  normalizeCustomTopicList,
-  parseMonitorTopic,
+  makeNodeKey,
 } from '@/utils/monitorProtocol'
 import type { TimelineBucket } from '@/utils/monitorTimeline'
-import MonitorConnectionSelect from './MonitorConnectionSelect.vue'
 import MonitorMessageTimeline from './MonitorMessageTimeline.vue'
-import MonitorTopicManagerDialog from './MonitorTopicManagerDialog.vue'
 import MonitorTrendChart, { MonitorTrendSeries } from './MonitorTrendChart.vue'
+import MonitorSourceDialog from './MonitorSourceDialog.vue'
 
 export default defineComponent({
   name: 'MonitorDashboard',
   components: {
-    MonitorConnectionSelect,
     MonitorMessageTimeline,
-    MonitorTopicManagerDialog,
     MonitorTrendChart,
+    MonitorSourceDialog,
   },
   data() {
     return {
       config: getDefaultConsumerConfig() as ConsumerConfig,
+      sources: [] as ConsumerSourceConfig[],
+      sourcesRuntime: {} as Record<string, ConsumerSourceRuntimeState>,
       runtime: {
         status: 'stopped',
         receivedCount: 0,
@@ -738,131 +644,34 @@ export default defineComponent({
       producers: [] as ProducerTaskConfig[],
       producerRuntimes: {} as Record<string, ProducerRuntimeState>,
       connectionMap: {} as Record<string, ConnectionModel>,
-      lastSavedConnectionId: '',
-      selectedNodeId: '',
+      sourceFilterId: '',
+      selectedNodeKey: '',
       history: [] as NodeHistoryPoint[],
       windowMessages: [] as MonitorTimelineMessage[],
       timelineNowTs: Date.now(),
       windowRefreshTimer: null as ReturnType<typeof setInterval> | null,
-      actionLoading: false,
+      sourceToggleLoading: {} as Record<string, boolean>,
+      sourceDialogVisible: false,
+      editingSource: null as ConsumerSourceConfig | null,
       messagesDialogVisible: false,
       inspectDecrypted: false,
       nodeMessages: [] as NodeRawMessage[],
       timelineDetailVisible: false,
       timelineInspectDecrypted: true,
       timelineTopicFilter: '',
-      topicManagerVisible: false,
       selectedBucket: null as TimelineBucket | null,
       timelineBuckets: [] as TimelineBucket[],
     }
   },
   computed: {
-    subscribeTopicsModel: {
-      get(): string[] {
-        return Array.isArray(this.config.subscribeTopics) ? this.cleanTopicDraftList(this.config.subscribeTopics) : []
-      },
-      set(vals: string[]) {
-        const cleaned = this.cleanTopicDraftList(vals)
-        this.config.subscribeTopics = cleaned
-        this.config.topicPrefix = cleaned[0] || ''
-      },
-    },
-    customTopicOptions(): string[] {
-      return this.cleanTopicDraftList(this.config.customTopics || [])
-    },
-    hasSubscribeTopics(): boolean {
-      return this.subscribeTopicsModel.length > 0
-    },
-    startDisabled(): boolean {
-      return !this.config.connectionId || !this.hasSubscribeTopics
-    },
-    wildcardPresetOptions(): string[] {
-      return [DEFAULT_MONITOR_SUBSCRIBE_TOPIC, 'telemetry/nodes/#']
-    },
-    preservedTopicOptions(): string[] {
-      return Array.from(new Set([...this.wildcardPresetOptions, ...this.producerTopicOptions.map((o) => o.value)]))
-    },
-    producerTopicOptions(): Array<{ value: string; meta: string }> {
-      const sorted = [...this.producers].sort((a, b) => {
-        const aActive =
-          this.producerRuntimes[a.id]?.status === 'running' || this.producerRuntimes[a.id]?.status === 'connecting'
-        const bActive =
-          this.producerRuntimes[b.id]?.status === 'running' || this.producerRuntimes[b.id]?.status === 'connecting'
-        return Number(bActive) - Number(aActive)
-      })
-      const seen = new Set<string>()
-      const options: Array<{ value: string; meta: string }> = []
-      for (const producer of sorted) {
-        const topic = this.getProducerMetricTopic(producer)
-        if (!topic || seen.has(topic)) continue
-        seen.add(topic)
-        const connLabel = producer.connectionId ? this.formatConnectionLabel(producer.connectionId) : ''
-        const meta = connLabel ? `${producer.name} · ${connLabel}` : producer.name
-        options.push({ value: topic, meta })
-      }
-      return options
-    },
-    runningProducers(): ProducerTaskConfig[] {
-      return this.producers.filter((p) => {
-        const st = this.producerRuntimes[p.id]?.status
-        return st === 'running' || st === 'connecting'
-      })
-    },
-    producerMismatch():
-      | { type: 'connection'; targetProducer: ProducerTaskConfig; tasks: ProducerTaskConfig[] }
-      | { type: 'topic'; targetProducer: ProducerTaskConfig; unmatchedTopics: string[] }
-      | null {
-      if (this.runningProducers.length === 0) return null
-      const onSameConn = this.runningProducers.filter((p) => p.connectionId === this.config.connectionId)
-      if (onSameConn.length === 0) {
-        return {
-          type: 'connection',
-          targetProducer: this.runningProducers[0],
-          tasks: this.runningProducers,
-        }
-      }
-      const currentFilters = this.subscribeTopicsModel
-      const unmatchedProducers: ProducerTaskConfig[] = []
-      const unmatchedTopics: string[] = []
-      for (const producer of onSameConn) {
-        const topic = this.getProducerMetricTopic(producer)
-        if (!topic) continue
-        const isMatched = Boolean(parseMonitorTopic(topic, currentFilters))
-        if (!isMatched) {
-          unmatchedProducers.push(producer)
-          if (!unmatchedTopics.includes(topic)) {
-            unmatchedTopics.push(topic)
-          }
-        }
-      }
-      if (unmatchedTopics.length > 0) {
-        return {
-          type: 'topic',
-          targetProducer: unmatchedProducers[0],
-          unmatchedTopics,
-        }
-      }
-      return null
-    },
-    producerMismatchText(): string {
-      const mismatch = this.producerMismatch
-      if (!mismatch) return ''
-      if (mismatch.type === 'connection') {
-        const tasks = mismatch.tasks.map((p) => p.name || p.nodeId).join(', ')
-        const producerConn = this.formatConnectionLabel(mismatch.targetProducer.connectionId)
-        const currentConn = this.formatConnectionLabel(this.config.connectionId)
-        return this.$t('monitor.connMismatchTitle', { tasks, producerConn, currentConn }) as string
-      }
-      return this.$t('monitor.topicMismatchTitle', {
-        topics: mismatch.unmatchedTopics.join(', '),
-      }) as string
-    },
-    decryptKeyError(): string {
-      if (!this.config.decryptEnabled) return ''
-      return validateMonitorPassphrase(this.config.decryptKey) ? (this.$t('monitor.decryptKeyRequired') as string) : ''
-    },
     isActive(): boolean {
       return this.runtime.status === 'running' || this.runtime.status === 'connecting'
+    },
+    activeSourceCount(): number {
+      return this.sources.filter((s) => {
+        const st = this.sourceRuntimeOf(s.id).status
+        return st === 'running' || st === 'connecting'
+      }).length
     },
     runTagType(): string {
       if (this.runtime.status === 'running') return 'success'
@@ -871,20 +680,46 @@ export default defineComponent({
       return 'info'
     },
     runStatusLabel(): string {
-      switch (this.runtime.status) {
-        case 'running':
-          return this.$t('monitor.runRunning') as string
-        case 'connecting':
-          return this.$t('monitor.runConnecting') as string
-        case 'error':
-          return this.$t('monitor.runError') as string
-        default:
-          return this.$t('monitor.runStopped') as string
+      return this.sourceRunStatusLabel(this.runtime.status)
+    },
+    hasActiveSources(): boolean {
+      return this.sources.some((s) => this.isSourceRunning(s.id))
+    },
+    filteredNodes(): NodeSnapshot[] {
+      const activeNodes = this.nodes.filter((n) =>
+        n.sourceId ? this.isSourceRunning(n.sourceId) : this.hasActiveSources,
+      )
+      if (!this.sourceFilterId) return activeNodes
+      return activeNodes.filter((n) => n.sourceId === this.sourceFilterId)
+    },
+    filteredWindowMessages(): MonitorTimelineMessage[] {
+      const activeMsgs = this.windowMessages.filter((m) =>
+        m.sourceId ? this.isSourceRunning(m.sourceId) : this.hasActiveSources,
+      )
+      if (!this.sourceFilterId) return activeMsgs
+      return activeMsgs.filter((m) => m.sourceId === this.sourceFilterId)
+    },
+    emptyStateTitle(): string {
+      if (this.sources.length > 0 && !this.hasActiveSources) {
+        return this.$t('monitor.monitorPausedTitle') as string
       }
+      return this.$t('monitor.noNodesTitle') as string
+    },
+    emptyStateDesc(): string {
+      if (this.sources.length > 0 && !this.hasActiveSources) {
+        return this.$t('monitor.monitorPausedDesc') as string
+      }
+      return this.$t('monitor.manualSourceEmptyTip') as string
     },
     selectedNode(): NodeSnapshot | null {
-      if (!this.nodes.length) return null
-      return this.nodes.find((n) => n.nodeId === this.selectedNodeId) ?? this.nodes[0]
+      const list = this.filteredNodes
+      if (!list.length) return null
+      return list.find((n) => this.nodeKeyOf(n) === this.selectedNodeKey) ?? list[0]
+    },
+    sourceOfSelectedNode(): ConsumerSourceConfig | null {
+      const sid = this.selectedNode?.sourceId
+      if (!sid) return null
+      return this.sources.find((s) => s.id === sid) ?? null
     },
     selectedKernelVersion(): string {
       return this.selectedNode?.latestMetrics?.kernelVersion ?? ''
@@ -968,7 +803,6 @@ export default defineComponent({
       if (!procs) return ''
       const parts = [String(procs.total)]
       if (procs.running !== undefined) parts.push(`R:${procs.running}`)
-      if (procs.blocked !== undefined) parts.push(`B:${procs.blocked}`)
       if (procs.threads !== undefined) parts.push(`${this.$t('monitor.threads')}:${procs.threads}`)
       return parts.join(' · ')
     },
@@ -1050,7 +884,7 @@ export default defineComponent({
     ipcRenderer.on('monitor:update', this.onMonitorUpdate)
     document.addEventListener('visibilitychange', this.onVisibilityChange)
     this.windowRefreshTimer = setInterval(() => {
-      if (!document.hidden && this.isActive) {
+      if (!document.hidden && (this.isActive || this.activeSourceCount > 0)) {
         this.loadWindowMessages()
       }
     }, 3000)
@@ -1064,72 +898,65 @@ export default defineComponent({
     document.removeEventListener('visibilitychange', this.onVisibilityChange)
   },
   methods: {
-    cleanTopicDraftList(raw: string | string[]): string[] {
-      const items = Array.isArray(raw) ? raw : [raw]
-      const result: string[] = []
-      const seen = new Set<string>()
-      for (const item of items) {
-        if (typeof item !== 'string') continue
-        for (const part of item.split(/[\n,;]+/)) {
-          const trimmed = part.trim()
-          if (!trimmed || seen.has(trimmed)) continue
-          seen.add(trimmed)
-          result.push(trimmed)
+    nodeKeyOf(node: NodeSnapshot): string {
+      return node.key || makeNodeKey(node.sourceId, node.nodeId)
+    },
+    isSourceRunning(sourceId: string): boolean {
+      const st = this.sourceRuntimeOf(sourceId).status
+      return st === 'running' || st === 'connecting'
+    },
+    sourceRuntimeOf(sourceId: string): ConsumerSourceRuntimeState {
+      return (
+        this.sourcesRuntime[sourceId] || {
+          sourceId,
+          connectionId: '',
+          enabled: true,
+          status: 'stopped',
+          receivedCount: 0,
+          ignoredCount: 0,
+          lastMessageAt: null,
+          lastError: null,
+          subscribedTopics: [],
         }
-      }
-      return result
+      )
     },
-    async handleConnectionChange(val: string) {
-      if (this.isActive) return
-      const nextId = typeof val === 'string' ? val.trim() : ''
-      if (nextId === this.lastSavedConnectionId) return
-      this.lastSavedConnectionId = nextId
-      try {
-        await ipcRenderer.invoke('monitor:saveConsumerConfig', { connectionId: nextId })
-      } catch {
-        // Ignore transient save errors while selecting a connection.
-      }
+    sourceDotStatus(status: string): string {
+      if (status === 'running') return 'online'
+      if (status === 'connecting') return 'stale'
+      return 'offline'
     },
-    async handleSubscribeTopicsChange(vals: string[]) {
-      const cleaned = this.cleanTopicDraftList(vals)
-      this.config.subscribeTopics = cleaned
-      this.config.topicPrefix = cleaned[0] || ''
-      try {
-        await ipcRenderer.invoke('monitor:saveConsumerConfig', JSON.parse(JSON.stringify({ subscribeTopics: cleaned })))
-      } catch {
-        // Ignore transient save errors during selection edits.
-      }
+    sourceTagType(status: string): string {
+      if (status === 'running') return 'success'
+      if (status === 'connecting') return 'warning'
+      if (status === 'error') return 'danger'
+      return 'info'
     },
-    openTopicManager() {
-      if (this.isActive) return
-      const selectRef = this.$refs.topicSelect as { blur?: () => void } | undefined
-      selectRef?.blur?.()
-      this.topicManagerVisible = true
-    },
-    async handleTopicManagerChange(payload: { customTopics: string[]; selectedTopics: string[] }) {
-      const customTopics = this.cleanTopicDraftList(payload.customTopics)
-      const selectedTopics = this.cleanTopicDraftList(payload.selectedTopics)
-      this.config.customTopics = customTopics
-      this.config.subscribeTopics = selectedTopics
-      this.config.topicPrefix = selectedTopics[0] || ''
-      try {
-        await ipcRenderer.invoke(
-          'monitor:saveConsumerConfig',
-          JSON.parse(JSON.stringify({ customTopics, subscribeTopics: selectedTopics })),
-        )
-      } catch (err) {
-        this.$message.error(err instanceof Error ? err.message : String(err))
+    sourceRunStatusLabel(status: string): string {
+      switch (status) {
+        case 'running':
+          return this.$t('monitor.runRunning') as string
+        case 'connecting':
+          return this.$t('monitor.runConnecting') as string
+        case 'error':
+          return this.$t('monitor.runError') as string
+        default:
+          return this.$t('monitor.runStopped') as string
       }
     },
-    getProducerMetricTopic(producer: ProducerTaskConfig): string {
-      try {
-        return buildMetricTopic(producer.topicPrefix, producer.nodeId)
-      } catch {
-        const prefix = (producer.topicPrefix || '').trim().replace(/^\/+|\/+$/g, '')
-        const nodeId = (producer.nodeId || '').trim()
-        if (!prefix || !nodeId) return ''
-        return `${prefix}/${nodeId}/metrics`
-      }
+    sourceConnectionOf(sourceId?: string): string {
+      if (!sourceId) return ''
+      const src = this.sources.find((s) => s.id === sourceId)
+      return src ? src.connectionId : ''
+    },
+    formatSourceLabel(sourceId?: string, fallbackLabel?: string): string {
+      if (!sourceId) return fallbackLabel || ''
+      const src = this.sources.find((s) => s.id === sourceId)
+      const connLabel = src ? this.formatConnectionLabel(src.connectionId) : ''
+      return fallbackLabel && !connLabel ? fallbackLabel : connLabel || fallbackLabel || sourceId
+    },
+    formatSourceShortLabel(node: NodeSnapshot): string {
+      if (node.sourceLabel) return node.sourceLabel
+      return this.formatSourceLabel(node.sourceId, node.sourceLabel)
     },
     formatConnectionLabel(connectionId: string): string {
       if (!connectionId) return '—'
@@ -1137,6 +964,55 @@ export default defineComponent({
       if (!conn) return connectionId
       if (conn.name && conn.host) return `${conn.name}@${conn.host}`
       return conn.name || conn.host || connectionId
+    },
+    toggleSourceFilter(sourceId: string) {
+      this.sourceFilterId = this.sourceFilterId === sourceId ? '' : sourceId
+      const nextList = this.filteredNodes
+      if (nextList.length && !nextList.some((n) => this.nodeKeyOf(n) === this.selectedNodeKey)) {
+        this.selectNode(nextList[0])
+      } else {
+        this.loadHistory()
+      }
+    },
+    openSourceEditor(source?: ConsumerSourceConfig) {
+      this.editingSource = source ? JSON.parse(JSON.stringify(source)) : null
+      this.sourceDialogVisible = true
+    },
+    async handleSourceSaved() {
+      await this.loadState()
+    },
+
+    async handleToggleSourceEnabled(source: ConsumerSourceConfig, enabled: boolean) {
+      this.sourceToggleLoading = { ...this.sourceToggleLoading, [source.id]: true }
+      try {
+        if (enabled) {
+          await ipcRenderer.invoke('monitor:startConsumerSources', [source.id])
+        } else {
+          await ipcRenderer.invoke('monitor:stopConsumerSources', [source.id])
+        }
+        await this.loadState()
+      } catch (err) {
+        this.$message.error(err instanceof Error ? err.message : String(err))
+      } finally {
+        this.sourceToggleLoading = { ...this.sourceToggleLoading, [source.id]: false }
+      }
+    },
+    async handleDeleteSource(source: ConsumerSourceConfig) {
+      const label = this.formatConnectionLabel(source.connectionId)
+      try {
+        await this.$confirm(
+          this.$t('monitor.deleteSourceConfirm', { label }) as string,
+          this.$t('common.warning') as string,
+          { type: 'warning' },
+        )
+        await ipcRenderer.invoke('monitor:deleteConsumerSource', source.id)
+        if (this.sourceFilterId === source.id) this.sourceFilterId = ''
+        this.$message.success(this.$t('common.deleteSuccess') as string)
+        await this.loadState()
+      } catch (err) {
+        if (err === 'cancel' || err === 'close') return
+        this.$message.error(err instanceof Error ? err.message : String(err))
+      }
     },
     thresholdColor(value: number | null, warn: number, danger: number): string {
       if (value === null || !Number.isFinite(value)) return 'var(--color-text-default)'
@@ -1237,15 +1113,19 @@ export default defineComponent({
     async copyText(text: string) {
       if (!text) return
       try {
-        await navigator.clipboard.writeText(text)
+        clipboard.writeText(text)
         this.$message.success(this.$t('common.copySuccess') as string)
       } catch {
-        this.$message.error(this.$t('common.copyFailed') as string)
+        try {
+          await navigator.clipboard.writeText(text)
+          this.$message.success(this.$t('common.copySuccess') as string)
+        } catch {
+          this.$message.error(this.$t('common.copyFailed') as string)
+        }
       }
     },
     async loadState() {
       try {
-        const prevConnId = this.config.connectionId
         const { connectionService } = useServices()
         const [state, connections] = await Promise.all([
           ipcRenderer.invoke('monitor:getState') as Promise<MonitorStatePayload>,
@@ -1253,63 +1133,28 @@ export default defineComponent({
         ])
         const connMap: Record<string, ConnectionModel> = {}
         for (const conn of connections || []) {
-          if (conn.id) {
-            connMap[conn.id] = conn
-          }
+          if (conn.id) connMap[conn.id] = conn
         }
         this.connectionMap = connMap
         this.producers = state.producers || []
         this.producerRuntimes = state.producerRuntimes || {}
-        let normalizedTopics: string[]
-        if (Array.isArray(state.consumerConfig?.subscribeTopics)) {
-          try {
-            normalizedTopics = normalizeCustomTopicList(state.consumerConfig.subscribeTopics)
-          } catch {
-            normalizedTopics = []
-          }
-        } else if (state.consumerConfig?.topicPrefix) {
-          try {
-            normalizedTopics = normalizeConsumerTopicFilters(state.consumerConfig.topicPrefix)
-          } catch {
-            normalizedTopics = []
-          }
-        } else {
-          normalizedTopics = [DEFAULT_MONITOR_SUBSCRIBE_TOPIC]
-        }
-        let normalizedCustomTopics: string[] = []
-        if (Array.isArray(state.consumerConfig?.customTopics)) {
-          try {
-            normalizedCustomTopics = normalizeCustomTopicList(state.consumerConfig.customTopics)
-          } catch {
-            normalizedCustomTopics = []
-          }
-        }
-        const stateActive = state.consumerRuntime.status === 'running' || state.consumerRuntime.status === 'connecting'
-        const hasConnMap = Object.keys(connMap).length > 0
-        const validPrevConnId = prevConnId && (!hasConnMap || Boolean(connMap[prevConnId])) ? prevConnId : ''
-        const persistedConnId = state.consumerConfig?.connectionId || ''
-        const resolvedConnId = stateActive
-          ? persistedConnId || validPrevConnId
-          : validPrevConnId || persistedConnId || this.runningProducers[0]?.connectionId || ''
-        this.lastSavedConnectionId =
-          resolvedConnId === persistedConnId || (!prevConnId && !persistedConnId) ? resolvedConnId : persistedConnId
+        this.sources = state.consumerSources || []
+        this.sourcesRuntime = state.consumerSourcesRuntime || {}
+        this.runtime = state.consumerRuntime || this.runtime
         this.config = {
           ...getDefaultConsumerConfig(),
           ...state.consumerConfig,
-          connectionId: resolvedConnId,
-          subscribeTopics: normalizedTopics,
-          customTopics: normalizedCustomTopics,
-          topicPrefix: normalizedTopics[0] || '',
         }
-        this.runtime = state.consumerRuntime
-        this.nodes = state.nodes
-        if (this.nodes.length > 0 && !this.nodes.some((n) => n.nodeId === this.selectedNodeId)) {
-          this.selectedNodeId = this.nodes[0].nodeId
+        this.nodes = state.nodes || []
+        if (this.sourceFilterId && !this.sources.some((s) => s.id === this.sourceFilterId)) {
+          this.sourceFilterId = ''
+        }
+        const list = this.filteredNodes
+        if (!list.some((n) => this.nodeKeyOf(n) === this.selectedNodeKey)) {
+          this.selectedNodeKey = list[0] ? this.nodeKeyOf(list[0]) : ''
         }
         await Promise.all([this.loadHistory(), this.loadWindowMessages()])
-        if (this.messagesDialogVisible) {
-          await this.loadMessages()
-        }
+        if (this.messagesDialogVisible) await this.loadMessages()
       } catch (err) {
         this.$message.error(err instanceof Error ? err.message : String(err))
       }
@@ -1326,7 +1171,7 @@ export default defineComponent({
       this.selectedBucket = bucket
       this.timelineBuckets = nonEmptyBuckets
       this.timelineTopicFilter = ''
-      this.timelineInspectDecrypted = Boolean(this.config.decryptEnabled)
+      this.timelineInspectDecrypted = true
       this.timelineDetailVisible = true
     },
     navigateBucket(delta: -1 | 1) {
@@ -1345,7 +1190,13 @@ export default defineComponent({
         return
       }
       try {
-        this.history = await ipcRenderer.invoke('monitor:getNodeHistory', node.nodeId, this.config.windowMinutes)
+        this.history = await ipcRenderer.invoke(
+          'monitor:getNodeHistory',
+          node.nodeId,
+          this.config.windowMinutes,
+          node.sourceId || '',
+          this.nodeKeyOf(node),
+        )
       } catch {
         this.history = []
       }
@@ -1357,56 +1208,25 @@ export default defineComponent({
         return
       }
       try {
-        this.nodeMessages = await ipcRenderer.invoke('monitor:getNodeMessages', node.nodeId)
+        this.nodeMessages = await ipcRenderer.invoke(
+          'monitor:getNodeMessages',
+          node.nodeId,
+          node.sourceId || '',
+          this.nodeKeyOf(node),
+        )
       } catch {
         this.nodeMessages = []
       }
     },
     async openMessagesDialog() {
-      this.inspectDecrypted = Boolean(this.config.decryptEnabled)
+      this.inspectDecrypted = true
       this.messagesDialogVisible = true
       await this.loadMessages()
     },
-    async selectNode(nodeId: string) {
-      this.selectedNodeId = nodeId
+    async selectNode(node: NodeSnapshot) {
+      this.selectedNodeKey = this.nodeKeyOf(node)
       await this.loadHistory()
-      if (this.messagesDialogVisible) {
-        await this.loadMessages()
-      }
-    },
-    async handleDecryptSwitchChange(val: string | number | boolean) {
-      const enabled = Boolean(val)
-      this.config.decryptEnabled = enabled
-      if (!enabled) {
-        await this.saveDecryptConfig()
-      }
-    },
-    async saveDecryptConfig() {
-      if (this.config.decryptEnabled && validateMonitorPassphrase(this.config.decryptKey)) {
-        this.$message.warning(this.$t('monitor.decryptKeyRequired') as string)
-        return
-      }
-      try {
-        const prevConnId = this.config.connectionId
-        const prevSubscribeTopics = Array.isArray(this.config.subscribeTopics) ? [...this.config.subscribeTopics] : []
-        const prevCustomTopics = Array.isArray(this.config.customTopics) ? [...this.config.customTopics] : []
-        const saved: ConsumerConfig = await ipcRenderer.invoke('monitor:saveConsumerConfig', {
-          decryptEnabled: this.config.decryptEnabled,
-          decryptKey: this.config.decryptKey,
-        })
-        const nextSubscribeTopics = Array.isArray(saved.subscribeTopics) ? saved.subscribeTopics : prevSubscribeTopics
-        this.config = {
-          ...saved,
-          connectionId: prevConnId || saved.connectionId || '',
-          subscribeTopics: nextSubscribeTopics,
-          customTopics: Array.isArray(saved.customTopics) ? saved.customTopics : prevCustomTopics,
-          topicPrefix: nextSubscribeTopics[0] || '',
-        }
-        this.$message.success(this.$t('common.saveSuccess') as string)
-        await this.loadState()
-      } catch (err) {
-        this.$message.error(err instanceof Error ? err.message : String(err))
-      }
+      if (this.messagesDialogVisible) await this.loadMessages()
     },
     async handleTimelineWindowSelect(windowMinutes: MonitorWindowMinutes) {
       if (this.config.windowMinutes === windowMinutes) return
@@ -1415,159 +1235,37 @@ export default defineComponent({
     },
     async handleWindowChange() {
       try {
-        const prevConnId = this.config.connectionId
-        const prevSubscribeTopics = Array.isArray(this.config.subscribeTopics) ? [...this.config.subscribeTopics] : []
-        const prevCustomTopics = Array.isArray(this.config.customTopics) ? [...this.config.customTopics] : []
-        const saved: ConsumerConfig = await ipcRenderer.invoke('monitor:saveConsumerConfig', {
-          windowMinutes: this.config.windowMinutes,
-        })
-        const nextSubscribeTopics = Array.isArray(saved.subscribeTopics) ? saved.subscribeTopics : prevSubscribeTopics
-        this.config = {
-          ...saved,
-          connectionId: prevConnId || saved.connectionId || '',
-          subscribeTopics: nextSubscribeTopics,
-          customTopics: Array.isArray(saved.customTopics) ? saved.customTopics : prevCustomTopics,
-          topicPrefix: nextSubscribeTopics[0] || '',
-        }
+        await ipcRenderer.invoke('monitor:saveConsumerConfig', { windowMinutes: this.config.windowMinutes })
       } catch {
-        // Ignore save failures and still reload history.
+        // Still reload.
       }
       await Promise.all([this.loadHistory(), this.loadWindowMessages()])
     },
-    async syncWithRunningProducers() {
-      const mismatch = this.producerMismatch
-      if (!mismatch) return
-      this.actionLoading = true
-      try {
-        if (this.isActive) {
-          this.runtime = await ipcRenderer.invoke('monitor:stopConsumer')
-        }
-        const targetConnectionId = mismatch.targetProducer.connectionId
-        this.config.connectionId = targetConnectionId
-        const targetProducers = this.runningProducers.filter((p) => p.connectionId === targetConnectionId)
-        let nextTopics: string[]
-        try {
-          nextTopics = normalizeCustomTopicList(this.subscribeTopicsModel)
-        } catch {
-          nextTopics = []
-        }
-        for (const producer of targetProducers) {
-          const topic = this.getProducerMetricTopic(producer)
-          if (!topic) continue
-          const isCovered = Boolean(parseMonitorTopic(topic, nextTopics))
-          if (!isCovered && !nextTopics.includes(topic)) {
-            nextTopics.push(topic)
-          }
-        }
-        this.config.subscribeTopics = nextTopics
-        this.config.topicPrefix = nextTopics[0] || ''
-        const encryptedProducer = targetProducers.find((p) => p.encryptionEnabled && p.encryptionKey)
-        if (
-          encryptedProducer &&
-          (!this.config.decryptEnabled || this.config.decryptKey !== encryptedProducer.encryptionKey)
-        ) {
-          this.config.decryptEnabled = true
-          this.config.decryptKey = encryptedProducer.encryptionKey
-        }
-        await ipcRenderer.invoke(
-          'monitor:saveConsumerConfig',
-          JSON.parse(
-            JSON.stringify({
-              connectionId: this.config.connectionId,
-              topicPrefix: this.config.topicPrefix,
-              subscribeTopics: this.config.subscribeTopics,
-              decryptEnabled: this.config.decryptEnabled,
-              decryptKey: this.config.decryptKey,
-            }),
-          ),
-        )
-        this.lastSavedConnectionId = targetConnectionId
-        await this.handleStart()
-        if (this.runtime.status === 'running' || this.runtime.status === 'connecting') {
-          this.$message.success(this.$t('monitor.syncProducerSuccess') as string)
-        }
-      } catch (err) {
-        this.$message.error(err instanceof Error ? err.message : String(err))
-      } finally {
-        this.actionLoading = false
-      }
-    },
-    async handleStart() {
-      if (!this.config.connectionId) {
-        this.$message.warning(this.$t('monitor.selectConnectionFirst') as string)
-        return
-      }
-      if (!this.hasSubscribeTopics) {
-        this.$message.warning(this.$t('monitor.selectTopicFirst') as string)
-        return
-      }
-      let normalizedTopics: string[]
-      try {
-        normalizedTopics = normalizeCustomTopicList(this.subscribeTopicsModel)
-      } catch (err) {
-        this.$message.warning(err instanceof Error ? err.message : String(err))
-        return
-      }
-      if (normalizedTopics.length === 0) {
-        this.$message.warning(this.$t('monitor.selectTopicFirst') as string)
-        return
-      }
-      this.config.subscribeTopics = normalizedTopics
-      this.config.topicPrefix = normalizedTopics[0] || ''
-      this.actionLoading = true
-      try {
-        this.runtime = await ipcRenderer.invoke('monitor:startConsumer', JSON.parse(JSON.stringify(this.config)))
-        this.lastSavedConnectionId = this.config.connectionId
-      } catch (err) {
-        this.$message.error(err instanceof Error ? err.message : String(err))
-      } finally {
-        this.actionLoading = false
-      }
-    },
-    async handleStop() {
-      this.actionLoading = true
-      try {
-        this.runtime = await ipcRenderer.invoke('monitor:stopConsumer')
-      } catch (err) {
-        this.$message.error(err instanceof Error ? err.message : String(err))
-      } finally {
-        this.actionLoading = false
-      }
-    },
-    async handleClearCommand(command: 'offline' | 'all') {
-      try {
-        this.nodes = await ipcRenderer.invoke('monitor:clearNodes', command === 'offline')
-        if (!this.nodes.some((n) => n.nodeId === this.selectedNodeId)) {
-          this.selectedNodeId = this.nodes[0]?.nodeId ?? ''
-        }
-        await Promise.all([this.loadHistory(), this.loadWindowMessages()])
-      } catch (err) {
-        this.$message.error(err instanceof Error ? err.message : String(err))
-      }
-    },
     onMonitorUpdate(_event: unknown, payload: MonitorUpdateEvent) {
-      if (payload.consumerRuntime) {
-        this.runtime = payload.consumerRuntime
+      if (payload.consumerRuntime) this.runtime = payload.consumerRuntime
+      if (payload.consumerSourcesRuntime) this.sourcesRuntime = payload.consumerSourcesRuntime
+      if (payload.consumerSources) {
+        this.sources = payload.consumerSources
+        if (this.sourceFilterId && !this.sources.some((s) => s.id === this.sourceFilterId)) {
+          this.sourceFilterId = ''
+        }
       }
       if (payload.producerRuntimes) {
         this.producerRuntimes = payload.producerRuntimes
       }
       if (payload.nodes) {
         this.nodes = payload.nodes
-        if (this.nodes.length > 0 && !this.nodes.some((n) => n.nodeId === this.selectedNodeId)) {
-          this.selectedNodeId = this.nodes[0].nodeId
+        const list = this.filteredNodes
+        if (!list.some((n) => this.nodeKeyOf(n) === this.selectedNodeKey)) {
+          this.selectedNodeKey = list[0] ? this.nodeKeyOf(list[0]) : ''
         }
         this.loadHistory()
         this.loadWindowMessages()
-        if (this.messagesDialogVisible) {
-          this.loadMessages()
-        }
+        if (this.messagesDialogVisible) this.loadMessages()
       }
     },
     onVisibilityChange() {
-      if (!document.hidden) {
-        this.loadState()
-      }
+      if (!document.hidden) this.loadState()
     },
   },
 })
@@ -1579,6 +1277,10 @@ export default defineComponent({
   display: flex;
   flex-direction: column;
   min-height: 0;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-right: 2px;
   .monitor-toolbar {
     padding: 10px 14px;
     border: 1px solid var(--color-border-default);
@@ -1595,137 +1297,177 @@ export default defineComponent({
       justify-content: space-between;
       flex-wrap: wrap;
       gap: 10px 16px;
-      &--secondary {
-        padding-top: 10px;
-        border-top: 1px solid var(--color-border-default);
-      }
     }
-    .toolbar-group,
-    .toolbar-status,
-    .toolbar-tools {
+    .toolbar-group {
       display: flex;
       align-items: center;
       flex-wrap: wrap;
       gap: 10px 14px;
-    }
-    .toolbar-group {
       flex: 1;
       min-width: 0;
     }
-    .toolbar-actions,
-    .toolbar-tools {
+    .toolbar-actions {
+      display: inline-flex;
+      align-items: center;
+      justify-content: flex-end;
+      flex-wrap: nowrap;
+      gap: 12px;
       margin-left: auto;
       flex-shrink: 0;
-    }
-    .toolbar-field {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      flex-shrink: 0;
-      &--grow {
-        flex: 1;
-        min-width: 220px;
-      }
-    }
-    .field-label {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      font-size: 12px;
-      color: var(--color-text-light);
-      white-space: nowrap;
-    }
-    .topic-tip-icon {
-      font-size: 14px;
-      color: var(--color-text-light);
-      cursor: help;
-      flex-shrink: 0;
-    }
-    .prefix-input {
-      flex: 1;
-      width: auto;
-      min-width: 160px;
-    }
-    .topic-multi-select {
-      flex: 1;
-      width: auto;
-      min-width: 200px;
-      :deep(.el-select__selection) {
-        flex-wrap: wrap;
-        gap: 4px;
-        max-height: 76px;
-        overflow-y: auto;
-      }
-      :deep(.el-tag) {
-        max-width: 100%;
-      }
-      :deep(.el-tag__content) {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-    }
-    .manage-topics-btn {
-      flex-shrink: 0;
-    }
-    .start-btn-wrap {
-      display: inline-flex;
-    }
-    .window-select {
-      width: 96px;
-    }
-    .decrypt-inline {
-      gap: 8px;
-      .decrypt-key-input {
-        width: 190px;
-      }
-    }
-    .el-divider--vertical {
-      margin: 0 2px;
-      height: 16px;
     }
     .received-stats {
       font-size: 12px;
       color: var(--color-text-light);
     }
   }
-  .mismatch-alert {
-    margin-bottom: 12px;
-    flex-shrink: 0;
-    background-color: var(--monitor-warn-bg);
-    border: 1px solid var(--monitor-warn-border);
-    :deep(.el-alert__icon) {
-      color: var(--monitor-warn);
+
+  .sources-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--color-text-title);
+  }
+  .sources-grid-wrap {
+    max-height: 310px;
+    overflow-y: auto;
+    padding: 2px;
+  }
+  .sources-grid {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .source-card {
+    width: 170px;
+    flex: 0 0 170px;
+    aspect-ratio: 5 / 7;
+    box-sizing: border-box;
+    border: 1px solid var(--color-border-default);
+    border-radius: 10px;
+    padding: 12px 12px 10px;
+    background: var(--color-bg-primary);
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    overflow: hidden;
+    transition:
+      border-color 0.15s ease,
+      background-color 0.15s ease;
+    &:hover {
+      border-color: var(--color-main-green);
+      background: var(--color-bg-item);
     }
-    :deep(.el-alert__content) {
-      flex: 1;
-      min-width: 0;
+    &.is-filter-active {
+      border-color: var(--color-main-green);
+      box-shadow: 0 0 0 1px var(--color-main-green) inset;
+      background: var(--color-bg-item);
     }
-    :deep(.el-alert__title) {
-      display: block;
-      width: 100%;
+    &.is-error {
+      border-color: var(--monitor-danger-border);
+    }
+    .source-card-head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      .source-status-tag {
+        margin-left: auto;
+      }
+    }
+    .source-card-title {
+      font-size: 13px;
+      font-weight: 600;
       color: var(--color-text-title);
+      line-height: 1.4;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      word-break: break-word;
+      min-height: 2.8em;
     }
-    .mismatch-alert-content {
+    .source-card-topics {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 5px;
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+      .source-topic-tag {
+        max-width: 100%;
+        :deep(.el-tag__content) {
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+          display: block;
+        }
+      }
+      .topic-more-count {
+        font-size: 11px;
+        color: var(--color-text-light);
+      }
+    }
+    .source-card-stats {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 11px;
+      line-height: 1.4;
+      color: var(--color-text-light);
+      .source-err-text {
+        color: var(--color-minor-red);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+    }
+    .source-card-actions {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-    .mismatch-alert-text {
-      flex: 1;
-      min-width: 240px;
-      font-size: 12.5px;
-      line-height: 1.5;
-      color: var(--color-text-default);
-    }
-    .sync-producer-btn {
-      flex-shrink: 0;
+      gap: 6px;
+      padding-top: 8px;
+      border-top: 1px solid var(--color-border-default);
+      .source-switch-wrap {
+        display: inline-flex;
+        align-items: center;
+        flex-shrink: 0;
+      }
+      .source-btn-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        .el-button + .el-button {
+          margin-left: 2px;
+        }
+        .el-button {
+          padding: 4px 2px;
+        }
+      }
     }
   }
+  .sources-empty-hint {
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--color-text-light);
+    background: var(--color-bg-primary);
+    border: 1px dashed var(--color-border-default);
+    border-radius: 6px;
+    padding: 10px 12px;
+  }
+  .node-card-source {
+    margin-top: 6px;
+    font-size: 11px;
+    color: var(--color-text-light);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .monitor-empty {
-    flex: 1;
+    flex: none;
+    min-height: 260px;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -1746,10 +1488,13 @@ export default defineComponent({
     }
   }
   .monitor-body {
-    flex: 1;
+    flex: none;
     display: flex;
+    align-items: stretch;
     gap: 12px;
-    min-height: 0;
+    height: 560px;
+    min-height: 480px;
+    margin-bottom: 4px;
   }
   .node-sidebar {
     width: 240px;
@@ -2015,6 +1760,9 @@ export default defineComponent({
         font-size: 13px;
         color: var(--color-text-default);
         margin: 8px 0;
+      }
+      .locked-actions {
+        margin: 4px 0 12px;
       }
       .raw-wire-header {
         display: flex;

@@ -12,6 +12,8 @@ import {
 import {
   ConsumerConfig,
   ConsumerRuntimeState,
+  ConsumerSourceConfig,
+  ConsumerSourceRuntimeState,
   MONITOR_SCHEMA_VERSION,
   MonitorMetricsPayload,
   MonitorStatePayload,
@@ -29,6 +31,8 @@ import {
   buildMetricTopic,
   buildStatusTopic,
   buildSubscribeTopics,
+  makeNodeKey,
+  normalizeConsumerSource,
   normalizeConsumerTopicFilters,
   normalizeCustomTopicList,
   parseMonitorTopic,
@@ -49,6 +53,11 @@ const PROBE_TIMEOUT_MS = 5000
 const PROBE_HARD_TIMEOUT_MS = 5500
 const BATCH_PROBE_CONCURRENCY = 4
 
+export interface MonitorManagerDeps {
+  connectClient?: typeof connectMonitorClient
+  getConnectionRecord?: (connectionId: string) => Promise<ConnectionModel | undefined>
+}
+
 export interface ConnectionProbeResult {
   ok: boolean
   durationMs: number
@@ -66,11 +75,15 @@ interface ProducerRunner {
   runtime: ProducerRuntimeState
 }
 
-interface ConsumerRunner {
+interface SourceRunner {
+  sourceId: string
+  label: string
   client: MqttClient
-  config: ConsumerConfig
-  runtime: ConsumerRuntimeState
-  sweepTimer: ReturnType<typeof setInterval> | null
+  config: ConsumerSourceConfig
+  topics: string[]
+  runtime: ConsumerSourceRuntimeState
+  /** Legacy single-source runs keep unscoped node keys so existing callers behave identically. */
+  unscoped?: boolean
 }
 
 export interface TestCollectorInput {
@@ -212,17 +225,37 @@ export class MonitorManager {
   private logSeq = 0
   private producers = new Map<string, ProducerRunner>()
   private lastProducerRuntimes = new Map<string, ProducerRuntimeState>()
-  private consumer: ConsumerRunner | null = null
+  private sourceRunners = new Map<string, SourceRunner>()
+  private unscopedSourceIds = new Set<string>()
+  private lastSourceRuntimes = new Map<string, ConsumerSourceRuntimeState>()
+  private sourceSweepTimer: ReturnType<typeof setInterval> | null = null
+  private dirtySources = false
   private consumerRuntime: ConsumerRuntimeState = createStoppedConsumerRuntime()
   private broadcastTimer: ReturnType<typeof setTimeout> | null = null
-  private dirtyConsumer = false
   private dirtyProducers = false
   private dirtyNodes = false
+  private deps: MonitorManagerDeps
 
-  constructor(store?: MonitorStore, ringBuffer?: MonitorRingBuffer, producerLogs?: ProducerLogBuffer) {
+  constructor(
+    store?: MonitorStore,
+    ringBuffer?: MonitorRingBuffer,
+    producerLogs?: ProducerLogBuffer,
+    deps?: MonitorManagerDeps,
+  ) {
     this.store = store ?? new MonitorStore()
     this.ringBuffer = ringBuffer ?? new MonitorRingBuffer()
     this.producerLogs = producerLogs ?? new ProducerLogBuffer()
+    this.deps = deps || {}
+  }
+
+  private connectClient(...args: Parameters<typeof connectMonitorClient>): ReturnType<typeof connectMonitorClient> {
+    return this.deps.connectClient ? this.deps.connectClient(...args) : connectMonitorClient(...args)
+  }
+
+  private async getConnectionRecord(connectionId: string): Promise<ConnectionModel | undefined> {
+    if (this.deps.getConnectionRecord) return this.deps.getConnectionRecord(connectionId)
+    const { connectionService } = useServices()
+    return connectionService.get(connectionId, { remember: false })
   }
 
   public getState(): MonitorStatePayload {
@@ -234,21 +267,48 @@ export class MonitorManager {
         ? { ...active.runtime }
         : (this.lastProducerRuntimes.get(task.id) ?? createStoppedProducerRuntime(task.id))
     }
+    this.recomputeAggregateRuntime()
     return {
       consumerConfig: this.store.getConsumerConfig(),
       consumerRuntime: { ...this.consumerRuntime },
+      consumerSources: this.store.getConsumerSources(),
+      consumerSourcesRuntime: this.getConsumerSourcesRuntime(),
       producers: producerList,
       producerRuntimes,
       nodes: this.ringBuffer.getSnapshots(),
     }
   }
 
-  public getNodeHistory(nodeId: string, windowMinutes?: MonitorWindowMinutes): NodeHistoryPoint[] {
+  public getNodeHistory(
+    nodeId: string,
+    windowMinutes?: MonitorWindowMinutes,
+    sourceId?: string,
+    nodeKey?: string,
+  ): NodeHistoryPoint[] {
     const minutes = windowMinutes ?? this.store.getConsumerConfig().windowMinutes
+    if (nodeKey) return this.ringBuffer.getHistoryByKey(nodeKey, minutes)
+    if (sourceId) {
+      const direct = this.ringBuffer.getHistory(nodeId, minutes, Date.now(), sourceId)
+      if (direct.length) return direct
+    }
+    // Fallback: find matching node across sources when exact key has no points (e.g. legacy callers).
+    const snapshots = this.ringBuffer.getSnapshots().filter((s) => s.nodeId === nodeId)
+    if (snapshots.length === 1 && snapshots[0].key) {
+      return this.ringBuffer.getHistoryByKey(snapshots[0].key, minutes)
+    }
     return this.ringBuffer.getHistory(nodeId, minutes)
   }
 
-  public getNodeMessages(nodeId: string): NodeRawMessage[] {
+  public getNodeMessages(nodeId: string, sourceId?: string, nodeKey?: string): NodeRawMessage[] {
+    if (nodeKey) return this.ringBuffer.getNodeMessagesByKey(nodeKey)
+    if (sourceId) {
+      const direct = this.ringBuffer.getNodeMessages(nodeId, sourceId)
+      if (direct.length) return direct
+    }
+    const snapshots = this.ringBuffer.getSnapshots().filter((s) => s.nodeId === nodeId)
+    if (snapshots.length === 1 && snapshots[0].key) {
+      return this.ringBuffer.getNodeMessagesByKey(snapshots[0].key)
+    }
     return this.ringBuffer.getNodeMessages(nodeId)
   }
 
@@ -277,10 +337,19 @@ export class MonitorManager {
       saved.decryptKey || '',
       decryptMonitorPayload,
     )
+    const legacy = this.store.getConsumerSources().find((s) => s.id === 'legacy')
+    if (legacy) {
+      legacy.decryptEnabled = saved.decryptEnabled === true
+      legacy.decryptKey = saved.decryptKey || ''
+      this.store.upsertConsumerSource(legacy)
+      this.reprocessSingleSource('legacy')
+    }
     if (changed) {
       this.dirtyNodes = true
-      this.scheduleBroadcast()
     }
+    this.dirtySources = true
+    this.recomputeAggregateRuntime()
+    this.scheduleBroadcast()
     return saved
   }
 
@@ -311,8 +380,7 @@ export class MonitorManager {
 
   public async testConnection(connectionId: string): Promise<ConnectionProbeResult> {
     const started = Date.now()
-    const { connectionService } = useServices()
-    const record = await connectionService.get(connectionId, { remember: false })
+    const record = await this.getConnectionRecord(connectionId)
     if (!record) {
       return { ok: false, durationMs: 0, error: 'Selected MQTT connection does not exist' }
     }
@@ -347,7 +415,7 @@ export class MonitorManager {
 
       try {
         const suffix = Math.random().toString(16).slice(2, 6)
-        const connected = connectMonitorClient(record, {
+        const connected = this.connectClient(record, {
           role: 'pub',
           taskKey: 'probe',
           clientIdSuffix: suffix,
@@ -414,8 +482,7 @@ export class MonitorManager {
       if (err) throw new Error(err)
     }
 
-    const { connectionService } = useServices()
-    const record = await connectionService.get(task.connectionId, { remember: false })
+    const record = await this.getConnectionRecord(task.connectionId)
     if (!record) {
       throw new Error('Selected MQTT connection does not exist')
     }
@@ -432,7 +499,7 @@ export class MonitorManager {
     }
     const willWirePayload = encodeWirePayload(willPayload, task.encryptionEnabled, task.encryptionKey, sessionSalt)
 
-    const { client } = connectMonitorClient(record, {
+    const { client } = this.connectClient(record, {
       role: 'pub',
       taskKey: task.id,
       will: {
@@ -693,6 +760,703 @@ export class MonitorManager {
     return { ...runner.runtime }
   }
 
+  public getConsumerSourcesRuntime(): Record<string, ConsumerSourceRuntimeState> {
+    const sources = this.store.getConsumerSources()
+    const result: Record<string, ConsumerSourceRuntimeState> = {}
+    for (const src of sources) {
+      const active = this.sourceRunners.get(src.id)
+      if (active) {
+        result[src.id] = { ...active.runtime, enabled: src.enabled }
+      } else {
+        const last = this.lastSourceRuntimes.get(src.id)
+        result[src.id] = last ? { ...last, enabled: src.enabled } : this.createStoppedSourceRuntime(src)
+      }
+    }
+    for (const [id, active] of this.sourceRunners.entries()) {
+      if (!result[id]) result[id] = { ...active.runtime }
+    }
+    return result
+  }
+
+  private createStoppedSourceRuntime(src: ConsumerSourceConfig): ConsumerSourceRuntimeState {
+    const prev = this.lastSourceRuntimes.get(src.id)
+    const connectionId = src.connectionId || prev?.connectionId || ''
+    const topicFilters = src.subscribeTopics?.length ? src.subscribeTopics : []
+    let subscribed: string[] = []
+    try {
+      subscribed = topicFilters.length ? buildSubscribeTopics(topicFilters) : []
+    } catch {
+      subscribed = []
+    }
+    return {
+      sourceId: src.id,
+      connectionId,
+      enabled: src.enabled,
+      status: 'stopped',
+      receivedCount: prev?.receivedCount ?? 0,
+      ignoredCount: prev?.ignoredCount ?? 0,
+      lastMessageAt: prev?.lastMessageAt ?? null,
+      lastError: null,
+      subscribedTopics: subscribed,
+    }
+  }
+
+  private ensureSourceSweepTimer(): void {
+    if (this.sourceSweepTimer) return
+    this.sourceSweepTimer = setInterval(() => {
+      if (this.ringBuffer.refreshOnlineStates()) {
+        this.dirtyNodes = true
+        this.scheduleBroadcast()
+      }
+    }, STALE_SWEEP_INTERVAL_MS)
+  }
+
+  private stopSourceSweepTimerIfIdle(): void {
+    if (this.sourceRunners.size === 0 && this.sourceSweepTimer) {
+      clearInterval(this.sourceSweepTimer)
+      this.sourceSweepTimer = null
+    }
+  }
+
+  public recomputeAggregateRuntime(): ConsumerRuntimeState {
+    const sources = this.store.getConsumerSources()
+    const enabledSources = sources.filter((s) => s.enabled)
+    const activeEntries: ConsumerSourceRuntimeState[] = []
+    for (const src of enabledSources) {
+      const runner = this.sourceRunners.get(src.id)
+      if (runner) activeEntries.push(runner.runtime)
+      else {
+        const last = this.lastSourceRuntimes.get(src.id)
+        if (last) activeEntries.push(last)
+      }
+    }
+    // Include any active runners not in current enabled list (rare transient state).
+    for (const runner of this.sourceRunners.values()) {
+      if (!activeEntries.includes(runner.runtime)) activeEntries.push(runner.runtime)
+    }
+
+    const anyRunning = activeEntries.some((r) => r.status === 'running')
+    const anyConnecting = activeEntries.some((r) => r.status === 'connecting')
+    const anyError = activeEntries.some((r) => r.status === 'error')
+    let status: ConsumerRuntimeState['status'] = 'stopped'
+    if (anyRunning) status = 'running'
+    else if (anyConnecting) status = 'connecting'
+    else if (anyError) status = 'error'
+
+    let receivedCount = 0
+    let ignoredCount = 0
+    let lastMessageAt: number | null = null
+    let lastError: string | null = null
+    const topicSet = new Set<string>()
+    for (const r of activeEntries) {
+      receivedCount += r.receivedCount
+      ignoredCount += r.ignoredCount
+      if (r.lastMessageAt !== null && (lastMessageAt === null || r.lastMessageAt > lastMessageAt)) {
+        lastMessageAt = r.lastMessageAt
+      }
+      if (!lastError && r.lastError && r.status === 'error') lastError = r.lastError
+      for (const t of r.subscribedTopics || []) topicSet.add(t)
+    }
+
+    this.consumerRuntime = {
+      status,
+      receivedCount,
+      ignoredCount,
+      lastMessageAt,
+      lastError,
+      subscribedTopics: Array.from(topicSet),
+    }
+    return this.consumerRuntime
+  }
+
+  public async saveConsumerSources(
+    sources: ConsumerSourceConfig[],
+    options?: { restartActive?: boolean },
+  ): Promise<ConsumerSourceConfig[]> {
+    const prevIds = new Set(this.store.getConsumerSources().map((s) => s.id))
+    const saved = this.store.saveConsumerSources(sources)
+    const nextIds = new Set(saved.map((s) => s.id))
+    for (const existingId of prevIds) {
+      if (!nextIds.has(existingId)) {
+        await this.stopConsumerSource(existingId)
+        this.ringBuffer.clearBySource(existingId)
+        this.unscopedSourceIds.delete(existingId)
+        this.lastSourceRuntimes.delete(existingId)
+      }
+    }
+
+    // Reprocess decryption settings for all sources.
+    this.ringBuffer.reprocessWithKeyResolver((sourceId) => {
+      if (!sourceId) return null
+      const found = saved.find((s) => s.id === sourceId)
+      if (!found) return null
+      return { enabled: found.decryptEnabled === true, key: found.decryptKey || '' }
+    }, decryptMonitorPayload)
+
+    if (options?.restartActive !== false) {
+      await this.reconcileRunningSources(saved)
+    } else {
+      this.dirtySources = true
+      this.recomputeAggregateRuntime()
+      this.flushBroadcastNow()
+    }
+    this.dirtyNodes = true
+    this.flushBroadcastNow()
+    return saved
+  }
+
+  public async upsertConsumerSource(
+    source: ConsumerSourceConfig,
+    options?: { restartIfRunning?: boolean },
+  ): Promise<ConsumerSourceConfig[]> {
+    const normalized = normalizeConsumerSource(source)
+    if (!normalized.id || normalized.id.length > 64 || !/^[a-zA-Z0-9_-]+$/.test(normalized.id)) {
+      normalized.id = `src-${Date.now().toString(36)}`
+    }
+    if (!normalized.connectionId) throw new Error('MQTT connection is required')
+    if (normalized.subscribeTopics.length === 0) throw new Error('At least one subscribe topic is required')
+    if (normalized.decryptEnabled && /\s/.test(normalized.decryptKey || '')) {
+      throw new Error('Encryption key cannot contain spaces or whitespace')
+    }
+
+    const existingStored = this.store.getConsumerSources().find((s) => s.id === normalized.id)
+    const isRunning = this.sourceRunners.has(normalized.id)
+    // Preserve running state on edit: editing a stopped source keeps it stopped; editing a running source keeps it running.
+    normalized.enabled = existingStored ? isRunning : normalized.enabled
+    this.store.upsertConsumerSource(normalized)
+    const saved = this.store.getConsumerSources()
+
+    if (normalized.enabled) {
+      if (isRunning && options?.restartIfRunning !== false) {
+        const runner = this.sourceRunners.get(normalized.id)!
+        const needsReconnect =
+          runner.config.connectionId !== normalized.connectionId ||
+          JSON.stringify(runner.topics) !== JSON.stringify(normalized.subscribeTopics)
+        if (needsReconnect) {
+          await this.restartConsumerSource(normalized.id)
+        } else {
+          // Topic & broker unchanged: hot-apply label & decryption key without dropping the MQTT session.
+          runner.config = normalized
+          runner.label = normalized.label || runner.label
+          this.dirtyNodes = true
+        }
+      } else if (!isRunning) {
+        await this.startConsumerSource(normalized.id)
+      }
+    }
+    this.reprocessSingleSource(normalized.id)
+    this.dirtySources = true
+    this.dirtyNodes = true
+    this.recomputeAggregateRuntime()
+    this.flushBroadcastNow()
+    return saved
+  }
+
+  private reprocessSingleSource(sourceId: string): void {
+    this.ringBuffer.reprocessWithKeyResolver((sid) => {
+      if (sid !== sourceId) return null
+      const src = this.store.getConsumerSources().find((s) => s.id === sourceId)
+      if (!src) return null
+      return { enabled: src.decryptEnabled === true, key: src.decryptKey || '' }
+    }, decryptMonitorPayload)
+  }
+
+  public async deleteConsumerSource(sourceId: string): Promise<ConsumerSourceConfig[]> {
+    await this.stopConsumerSource(sourceId)
+    this.store.deleteConsumerSource(sourceId)
+    this.ringBuffer.clearBySource(sourceId)
+    this.lastSourceRuntimes.delete(sourceId)
+    this.recomputeAggregateRuntime()
+    this.dirtySources = true
+    this.dirtyNodes = true
+    this.flushBroadcastNow()
+    return this.store.getConsumerSources()
+  }
+
+  public async startConsumerSource(
+    sourceId: string,
+    override?: ConsumerSourceConfig,
+  ): Promise<ConsumerSourceRuntimeState> {
+    const stored = this.store.getConsumerSources().find((s) => s.id === sourceId)
+    const rawConfig = override || stored
+    if (!rawConfig) throw new Error(`Monitor source not found: ${sourceId}`)
+    const source = normalizeConsumerSource({ ...rawConfig, enabled: true })
+    if (!source.connectionId) throw new Error('MQTT connection is required')
+    if (!source.subscribeTopics.length) throw new Error('At least one subscribe topic is required')
+    if (source.decryptEnabled && /\s/.test(source.decryptKey || '')) {
+      throw new Error('Encryption key cannot contain spaces or whitespace')
+    }
+
+    const existingRunner = this.sourceRunners.get(source.id)
+    if (existingRunner) {
+      await this.stopConsumerSource(source.id)
+    }
+
+    if (!stored || !stored.enabled || override) {
+      this.store.upsertConsumerSource(source)
+    }
+
+    const record = await this.getConnectionRecord(source.connectionId)
+    if (!record) throw new Error('Selected MQTT connection does not exist')
+    const label = source.label || (record.name ? `${record.name}@${record.host}` : source.connectionId)
+    const topics = buildSubscribeTopics(source.subscribeTopics)
+
+    const { client } = this.connectClient(record, {
+      role: 'sub',
+      taskKey: source.id,
+    })
+
+    const runtime: ConsumerSourceRuntimeState = {
+      sourceId: source.id,
+      connectionId: source.connectionId,
+      enabled: source.enabled,
+      status: 'connecting',
+      receivedCount: 0,
+      ignoredCount: 0,
+      lastMessageAt: null,
+      lastError: null,
+      subscribedTopics: topics,
+    }
+    const runner: SourceRunner = {
+      sourceId: source.id,
+      label,
+      client,
+      config: source,
+      topics: source.subscribeTopics,
+      runtime,
+    }
+    this.sourceRunners.set(source.id, runner)
+    this.lastSourceRuntimes.set(source.id, runtime)
+    this.ensureSourceSweepTimer()
+    this.dirtySources = true
+    this.recomputeAggregateRuntime()
+    this.flushBroadcastNow()
+
+    client.on('connect', () => {
+      if (this.sourceRunners.get(source.id) !== runner) return
+      runner.runtime.status = 'running'
+      runner.runtime.lastError = null
+      client.subscribe(topics, { qos: 0 }, (err) => {
+        if (this.sourceRunners.get(source.id) !== runner) return
+        if (err) {
+          runner.runtime.status = 'error'
+          runner.runtime.lastError = err.message
+        }
+        this.dirtySources = true
+        this.recomputeAggregateRuntime()
+        this.flushBroadcastNow()
+      })
+      this.dirtySources = true
+      this.recomputeAggregateRuntime()
+      this.flushBroadcastNow()
+    })
+
+    client.on('message', (topic, message) => {
+      if (this.sourceRunners.get(source.id) !== runner) return
+      this.handleSourceMessage(runner, topic, message.toString('utf8'))
+    })
+
+    const handleStatusError = (errMsg: string) => {
+      if (this.sourceRunners.get(source.id) !== runner) return
+      runner.runtime.status = 'error'
+      runner.runtime.lastError = errMsg
+      console.warn(`[Monitor] source ${source.id} error: ${errMsg}`)
+      this.dirtySources = true
+      this.recomputeAggregateRuntime()
+      this.flushBroadcastNow()
+    }
+
+    client.on('disconnect', (packet) => {
+      const code = packet && typeof packet.reasonCode === 'number' ? packet.reasonCode : undefined
+      handleStatusError(code !== undefined ? `Broker disconnected (reason code ${code})` : 'Disconnected by broker')
+    })
+    client.on('error', (err) => {
+      handleStatusError(err instanceof Error ? err.message : String(err))
+    })
+    client.on('reconnect', () => {
+      if (this.sourceRunners.get(source.id) !== runner) return
+      if (!runner.runtime.lastError) runner.runtime.status = 'connecting'
+      this.dirtySources = true
+      this.recomputeAggregateRuntime()
+      this.flushBroadcastNow()
+    })
+    client.on('offline', () => {
+      if (this.sourceRunners.get(source.id) !== runner) return
+      if (!runner.runtime.lastError) runner.runtime.status = 'connecting'
+      this.dirtySources = true
+      this.recomputeAggregateRuntime()
+      this.flushBroadcastNow()
+    })
+    client.on('close', () => {
+      if (this.sourceRunners.get(source.id) !== runner) return
+      if (!runner.client.connected && !runner.client.reconnecting && runner.runtime.status === 'connecting') {
+        runner.runtime.status = 'error'
+        runner.runtime.lastError = runner.runtime.lastError || 'Connection closed'
+        this.dirtySources = true
+        this.recomputeAggregateRuntime()
+        this.flushBroadcastNow()
+      }
+    })
+
+    await waitForInitialConnect(client, () => this.sourceRunners.get(source.id) !== runner)
+    return { ...runner.runtime }
+  }
+
+  public async restartConsumerSource(sourceId: string): Promise<ConsumerSourceRuntimeState> {
+    await this.stopConsumerSource(sourceId)
+    const stored = this.store.getConsumerSources().find((s) => s.id === sourceId)
+    if (!stored || !stored.enabled) {
+      return (
+        this.lastSourceRuntimes.get(sourceId) ||
+        this.createStoppedSourceRuntime(stored || ({ id: sourceId } as ConsumerSourceConfig))
+      )
+    }
+    return this.startConsumerSource(sourceId)
+  }
+
+  public async stopConsumerSource(sourceId: string): Promise<ConsumerSourceRuntimeState> {
+    const runner = this.sourceRunners.get(sourceId)
+    const stored = this.store.getConsumerSources().find((s) => s.id === sourceId)
+    if (runner) {
+      this.sourceRunners.delete(sourceId)
+      await closeMqttClient(runner.client)
+      runner.runtime.status = 'stopped'
+      this.lastSourceRuntimes.set(sourceId, { ...runner.runtime, subscribedTopics: [] })
+    }
+    this.stopSourceSweepTimerIfIdle()
+    this.dirtySources = true
+    const result =
+      this.lastSourceRuntimes.get(sourceId) ||
+      this.createStoppedSourceRuntime(stored || ({ id: sourceId } as ConsumerSourceConfig))
+    this.recomputeAggregateRuntime()
+    this.flushBroadcastNow()
+    return { ...result }
+  }
+
+  public async startAllConsumerSources(sourceIds?: string[]): Promise<ConsumerRuntimeState> {
+    // Starting/stopping the global monitor never mutates saved `enabled` preferences unless sourceIds is given.
+    const allSources = this.store.getConsumerSources()
+
+    // Enable only the explicitly requested sources without mutating other sources' preferences.
+    if (sourceIds) {
+      const targetSet = new Set(sourceIds)
+      for (const s of allSources) {
+        if (targetSet.has(s.id)) {
+          if (!s.enabled) {
+            s.enabled = true
+            this.store.upsertConsumerSource(s)
+          }
+        }
+      }
+    }
+
+    const currentSources = this.store.getConsumerSources()
+    const targetSet = sourceIds ? new Set(sourceIds) : null
+    const toStop = Array.from(this.sourceRunners.keys()).filter((id) => {
+      const src = currentSources.find((s) => s.id === id)
+      if (targetSet) {
+        // Subset start: never stop other running sources.
+        return false
+      }
+      return !src || !src.enabled
+    })
+    await Promise.all(toStop.map((id) => this.stopConsumerSource(id)))
+
+    const toStart = currentSources.filter(
+      (s) => (targetSet ? targetSet.has(s.id) : s.enabled) && !this.sourceRunners.has(s.id),
+    )
+    const results = await Promise.allSettled(toStart.map((s) => this.startConsumerSource(s.id)))
+    const errors = results
+      .map((r, idx) => (r.status === 'rejected' ? `${toStart[idx].id}: ${r.reason?.message || r.reason}` : ''))
+      .filter(Boolean)
+    this.recomputeAggregateRuntime()
+    if (errors.length && this.sourceRunners.size === 0) {
+      throw new Error(errors.join('; '))
+    } else if (errors.length) {
+      this.consumerRuntime.lastError = errors.join('; ')
+    }
+    this.dirtySources = true
+    this.flushBroadcastNow()
+    return this.consumerRuntime
+  }
+
+  public async stopAllConsumerSources(sourceIds?: string[]): Promise<ConsumerRuntimeState> {
+    if (sourceIds && sourceIds.length) {
+      await Promise.all(sourceIds.map((id) => this.stopConsumerSource(id)))
+      for (const id of sourceIds) {
+        this.ringBuffer.clearBySource(id)
+      }
+      this.dirtyNodes = true
+      const allSources = this.store.getConsumerSources()
+      for (const s of allSources) {
+        if (sourceIds.includes(s.id) && s.enabled) {
+          s.enabled = false
+          this.store.upsertConsumerSource(s)
+        }
+      }
+      this.recomputeAggregateRuntime()
+      this.dirtySources = true
+      this.flushBroadcastNow()
+      return this.consumerRuntime
+    }
+    // Stop running clients without overwriting each source's saved `enabled` preference,
+    // so pressing "Start Monitor" later resumes the configured sources.
+    const runningIds = Array.from(this.sourceRunners.keys())
+    await Promise.all(runningIds.map((id) => this.stopConsumerSource(id)))
+    for (const id of runningIds) {
+      this.ringBuffer.clearBySource(id)
+    }
+    this.dirtyNodes = true
+    this.stopSourceSweepTimerIfIdle()
+    this.recomputeAggregateRuntime()
+    this.dirtySources = true
+    this.flushBroadcastNow()
+    return this.consumerRuntime
+  }
+
+  private async reconcileRunningSources(saved: ConsumerSourceConfig[]): Promise<void> {
+    const targetEnabledIds = new Set(saved.filter((s) => s.enabled).map((s) => s.id))
+    const toStop: string[] = []
+    for (const [id, runner] of this.sourceRunners.entries()) {
+      const next = saved.find((s) => s.id === id)
+      if (
+        !targetEnabledIds.has(id) ||
+        !next ||
+        runner.config.connectionId !== next.connectionId ||
+        JSON.stringify(runner.topics) !== JSON.stringify(next.subscribeTopics)
+      ) {
+        toStop.push(id)
+      }
+    }
+    await Promise.all(toStop.map((id) => this.stopConsumerSource(id)))
+    const toStart = saved.filter((s) => s.enabled && !this.sourceRunners.has(s.id))
+    const results = await Promise.allSettled(toStart.map((s) => this.startConsumerSource(s.id)))
+    const errors = results
+      .map((r, i) => (r.status === 'rejected' ? `${toStart[i].id}: ${r.reason?.message || r.reason}` : ''))
+      .filter(Boolean)
+    this.recomputeAggregateRuntime()
+    if (errors.length && this.sourceRunners.size === 0) {
+      throw new Error(errors.join('; '))
+    }
+    if (errors.length) this.consumerRuntime.lastError = errors.join('; ')
+    this.dirtySources = true
+    this.dirtyNodes = true
+    this.flushBroadcastNow()
+  }
+
+  private handleSourceMessage(runner: SourceRunner, topic: string, rawPayload: string): void {
+    const scopeSourceId = runner.unscoped || this.unscopedSourceIds.has(runner.sourceId) ? undefined : runner.sourceId
+    const markIgnored = () => {
+      runner.runtime.ignoredCount += 1
+      this.dirtySources = true
+      this.scheduleBroadcast()
+    }
+    const parsedTopic = parseMonitorTopic(topic, runner.topics)
+    if (!parsedTopic) {
+      markIgnored()
+      return
+    }
+    let json: unknown
+    try {
+      json = JSON.parse(rawPayload)
+    } catch {
+      markIgnored()
+      return
+    }
+    const now = Date.now()
+
+    if (isEncryptedMonitorEnvelope(json)) {
+      const liveSource = this.store.getConsumerSources().find((s) => s.id === runner.sourceId)
+      const decryptEnabled = liveSource ? liveSource.decryptEnabled === true : runner.config.decryptEnabled === true
+      const key = liveSource ? liveSource.decryptKey || '' : runner.config.decryptKey || ''
+
+      if (!decryptEnabled || !key) {
+        this.recordLockedOrFailed(runner, scopeSourceId, parsedTopic, topic, rawPayload, 'locked', undefined, now)
+        return
+      }
+
+      let decryptedStr: string | null = null
+      let decryptedJson: unknown = null
+      let lastErr = ''
+      try {
+        const attempt = decryptMonitorPayload(json, key)
+        const parsed = JSON.parse(attempt)
+        decryptedStr = attempt
+        decryptedJson = parsed
+      } catch (err) {
+        lastErr = err instanceof Error ? err.message : String(err)
+      }
+
+      if (decryptedStr === null) {
+        this.recordLockedOrFailed(
+          runner,
+          scopeSourceId,
+          parsedTopic,
+          topic,
+          rawPayload,
+          'failed',
+          lastErr || 'Decryption failed',
+          now,
+        )
+        return
+      }
+
+      const rawMeta = {
+        encrypted: true,
+        decryptState: 'decrypted' as const,
+        rawPayload,
+        decryptedPayload: decryptedStr,
+      }
+      if (parsedTopic.kind === 'metrics') {
+        const metrics = validateMetricsPayload(decryptedJson)
+        if (!metrics) {
+          markIgnored()
+          return
+        }
+        this.ringBuffer.recordMessage(
+          parsedTopic.nodeId,
+          {
+            ts: metrics.ts,
+            topic,
+            kind: 'metrics',
+            encrypted: true,
+            decryptState: 'decrypted',
+            rawPayload,
+            decryptedPayload: decryptedStr,
+          },
+          scopeSourceId,
+          runner.label,
+        )
+        this.ringBuffer.upsertMetrics(metrics, now, rawMeta, scopeSourceId, runner.label)
+      } else {
+        const status = validateStatusPayload(decryptedJson)
+        if (!status) {
+          markIgnored()
+          return
+        }
+        this.ringBuffer.recordMessage(
+          parsedTopic.nodeId,
+          {
+            ts: status.ts,
+            topic,
+            kind: 'status',
+            encrypted: true,
+            decryptState: 'decrypted',
+            rawPayload,
+            decryptedPayload: decryptedStr,
+          },
+          scopeSourceId,
+          runner.label,
+        )
+        this.ringBuffer.upsertStatus(status, now, rawMeta, scopeSourceId, runner.label)
+      }
+    } else {
+      const rawMeta = {
+        encrypted: false,
+        decryptState: 'plaintext' as const,
+        rawPayload,
+        decryptedPayload: rawPayload,
+      }
+      if (parsedTopic.kind === 'metrics') {
+        const metrics = validateMetricsPayload(json)
+        if (!metrics) {
+          markIgnored()
+          return
+        }
+        this.ringBuffer.recordMessage(
+          parsedTopic.nodeId,
+          {
+            ts: metrics.ts,
+            topic,
+            kind: 'metrics',
+            encrypted: false,
+            decryptState: 'plaintext',
+            rawPayload,
+            decryptedPayload: rawPayload,
+          },
+          scopeSourceId,
+          runner.label,
+        )
+        this.ringBuffer.upsertMetrics(metrics, now, rawMeta, scopeSourceId, runner.label)
+      } else {
+        const status = validateStatusPayload(json)
+        if (!status) {
+          markIgnored()
+          return
+        }
+        this.ringBuffer.recordMessage(
+          parsedTopic.nodeId,
+          {
+            ts: status.ts,
+            topic,
+            kind: 'status',
+            encrypted: false,
+            decryptState: 'plaintext',
+            rawPayload,
+            decryptedPayload: rawPayload,
+          },
+          scopeSourceId,
+          runner.label,
+        )
+        this.ringBuffer.upsertStatus(status, now, rawMeta, scopeSourceId, runner.label)
+      }
+    }
+
+    runner.runtime.receivedCount += 1
+    runner.runtime.lastMessageAt = now
+    this.dirtySources = true
+    this.dirtyNodes = true
+    if (runner.runtime.receivedCount === 1) {
+      this.flushBroadcastNow()
+    } else {
+      this.scheduleBroadcast()
+    }
+  }
+
+  private recordLockedOrFailed(
+    runner: SourceRunner,
+    scopeSourceId: string | undefined,
+    parsedTopic: { nodeId: string; kind: 'metrics' | 'status' },
+    topic: string,
+    rawPayload: string,
+    decryptState: 'locked' | 'failed',
+    errMsg: string | undefined,
+    now: number,
+  ): void {
+    this.ringBuffer.recordMessage(
+      parsedTopic.nodeId,
+      {
+        ts: now,
+        topic,
+        kind: parsedTopic.kind,
+        encrypted: true,
+        decryptState,
+        rawPayload,
+        ...(errMsg ? { decryptError: errMsg } : {}),
+      },
+      scopeSourceId,
+      runner.label,
+    )
+    this.ringBuffer.upsertEncryptedState(
+      parsedTopic.nodeId,
+      rawPayload,
+      decryptState,
+      errMsg,
+      now,
+      scopeSourceId,
+      runner.label,
+    )
+    runner.runtime.receivedCount += 1
+    runner.runtime.lastMessageAt = now
+    this.dirtySources = true
+    this.dirtyNodes = true
+    if (runner.runtime.receivedCount === 1) {
+      this.flushBroadcastNow()
+    } else {
+      this.scheduleBroadcast()
+    }
+  }
+
   public async startConsumer(override?: Partial<ConsumerConfig>): Promise<ConsumerRuntimeState> {
     if (override) {
       this.store.saveConsumerConfig(override)
@@ -708,306 +1472,34 @@ export class MonitorManager {
     if (filters.length === 0) {
       throw new Error('At least one subscribe topic is required')
     }
-    if (this.consumer) {
-      await this.stopConsumer()
-    }
 
-    const { connectionService } = useServices()
-    const record = await connectionService.get(config.connectionId, { remember: false })
-    if (!record) {
-      throw new Error('Selected MQTT connection does not exist')
-    }
+    // Stop all source runners so single-source legacy semantics hold for callers of startConsumer.
+    await this.stopAllConsumerSources()
 
-    const topics = buildSubscribeTopics(filters)
-    const { client } = connectMonitorClient(record, {
-      role: 'sub',
-      taskKey: config.connectionId,
+    // Reuse persisted source with same id 'legacy' so it is tracked in the unified engine.
+    const legacySource = normalizeConsumerSource({
+      id: 'legacy',
+      connectionId: config.connectionId,
+      subscribeTopics: filters,
+      customTopics: config.customTopics || [],
+      decryptEnabled: config.decryptEnabled === true,
+      decryptKey: config.decryptKey || '',
+      enabled: true,
     })
-
-    const runtime: ConsumerRuntimeState = {
-      status: 'connecting',
-      receivedCount: 0,
-      ignoredCount: 0,
-      lastMessageAt: null,
-      lastError: null,
-      subscribedTopics: topics,
-    }
-    this.consumerRuntime = runtime
-    const runner: ConsumerRunner = {
-      client,
-      config: { ...config, topicPrefix: filters[0], subscribeTopics: filters },
-      runtime,
-      sweepTimer: setInterval(() => {
-        if (this.ringBuffer.refreshOnlineStates()) {
-          this.dirtyNodes = true
-          this.scheduleBroadcast()
-        }
-      }, STALE_SWEEP_INTERVAL_MS),
-    }
-    this.consumer = runner
-    this.dirtyConsumer = true
-    this.flushBroadcastNow()
-
-    client.on('connect', () => {
-      if (this.consumer !== runner) return
-      runner.runtime.status = 'running'
-      runner.runtime.lastError = null
-      client.subscribe(topics, { qos: 0 }, (err) => {
-        if (this.consumer !== runner) return
-        if (err) {
-          runner.runtime.status = 'error'
-          runner.runtime.lastError = err.message
-        }
-        this.dirtyConsumer = true
-        this.flushBroadcastNow()
-      })
-      this.dirtyConsumer = true
-      this.flushBroadcastNow()
-    })
-
-    client.on('message', (topic, message) => {
-      if (this.consumer !== runner) return
-      const markIgnored = () => {
-        runner.runtime.ignoredCount += 1
-        this.dirtyConsumer = true
-        this.scheduleBroadcast()
-      }
-      const parsedTopic = parseMonitorTopic(topic, runner.config.subscribeTopics)
-      if (!parsedTopic) {
-        markIgnored()
-        return
-      }
-      const rawPayload = message.toString('utf8')
-      let json: unknown
-      try {
-        json = JSON.parse(rawPayload)
-      } catch {
-        markIgnored()
-        return
-      }
-      const now = Date.now()
-
-      if (isEncryptedMonitorEnvelope(json)) {
-        const liveConfig = this.store.getConsumerConfig()
-        if (!liveConfig.decryptEnabled) {
-          this.ringBuffer.recordMessage(parsedTopic.nodeId, {
-            ts: now,
-            topic,
-            kind: parsedTopic.kind,
-            encrypted: true,
-            decryptState: 'locked',
-            rawPayload,
-          })
-          this.ringBuffer.upsertEncryptedState(parsedTopic.nodeId, rawPayload, 'locked', undefined, now)
-          runner.runtime.receivedCount += 1
-          runner.runtime.lastMessageAt = now
-          this.dirtyConsumer = true
-          this.dirtyNodes = true
-          if (runner.runtime.receivedCount === 1) {
-            this.flushBroadcastNow()
-          } else {
-            this.scheduleBroadcast()
-          }
-          return
-        }
-
-        let decryptedStr: string
-        let decryptedJson: unknown
-        try {
-          decryptedStr = decryptMonitorPayload(json, liveConfig.decryptKey || '')
-          decryptedJson = JSON.parse(decryptedStr)
-        } catch (err) {
-          const errMsg = err instanceof Error ? err.message : String(err)
-          this.ringBuffer.recordMessage(parsedTopic.nodeId, {
-            ts: now,
-            topic,
-            kind: parsedTopic.kind,
-            encrypted: true,
-            decryptState: 'failed',
-            rawPayload,
-            decryptError: errMsg,
-          })
-          this.ringBuffer.upsertEncryptedState(parsedTopic.nodeId, rawPayload, 'failed', errMsg, now)
-          runner.runtime.receivedCount += 1
-          runner.runtime.lastMessageAt = now
-          this.dirtyConsumer = true
-          this.dirtyNodes = true
-          if (runner.runtime.receivedCount === 1) {
-            this.flushBroadcastNow()
-          } else {
-            this.scheduleBroadcast()
-          }
-          return
-        }
-
-        const rawMeta = {
-          encrypted: true,
-          decryptState: 'decrypted' as const,
-          rawPayload,
-          decryptedPayload: decryptedStr,
-        }
-        if (parsedTopic.kind === 'metrics') {
-          const metrics = validateMetricsPayload(decryptedJson)
-          if (!metrics) {
-            markIgnored()
-            return
-          }
-          this.ringBuffer.recordMessage(parsedTopic.nodeId, {
-            ts: metrics.ts,
-            topic,
-            kind: 'metrics',
-            encrypted: true,
-            decryptState: 'decrypted',
-            rawPayload,
-            decryptedPayload: decryptedStr,
-          })
-          this.ringBuffer.upsertMetrics(metrics, now, rawMeta)
-        } else {
-          const status = validateStatusPayload(decryptedJson)
-          if (!status) {
-            markIgnored()
-            return
-          }
-          this.ringBuffer.recordMessage(parsedTopic.nodeId, {
-            ts: status.ts,
-            topic,
-            kind: 'status',
-            encrypted: true,
-            decryptState: 'decrypted',
-            rawPayload,
-            decryptedPayload: decryptedStr,
-          })
-          this.ringBuffer.upsertStatus(status, now, rawMeta)
-        }
-      } else {
-        const rawMeta = {
-          encrypted: false,
-          decryptState: 'plaintext' as const,
-          rawPayload,
-          decryptedPayload: rawPayload,
-        }
-        if (parsedTopic.kind === 'metrics') {
-          const metrics = validateMetricsPayload(json)
-          if (!metrics) {
-            markIgnored()
-            return
-          }
-          this.ringBuffer.recordMessage(parsedTopic.nodeId, {
-            ts: metrics.ts,
-            topic,
-            kind: 'metrics',
-            encrypted: false,
-            decryptState: 'plaintext',
-            rawPayload,
-            decryptedPayload: rawPayload,
-          })
-          this.ringBuffer.upsertMetrics(metrics, now, rawMeta)
-        } else {
-          const status = validateStatusPayload(json)
-          if (!status) {
-            markIgnored()
-            return
-          }
-          this.ringBuffer.recordMessage(parsedTopic.nodeId, {
-            ts: status.ts,
-            topic,
-            kind: 'status',
-            encrypted: false,
-            decryptState: 'plaintext',
-            rawPayload,
-            decryptedPayload: rawPayload,
-          })
-          this.ringBuffer.upsertStatus(status, now, rawMeta)
-        }
-      }
-
-      runner.runtime.receivedCount += 1
-      runner.runtime.lastMessageAt = now
-      this.dirtyConsumer = true
-      this.dirtyNodes = true
-      if (runner.runtime.receivedCount === 1) {
-        this.flushBroadcastNow()
-      } else {
-        this.scheduleBroadcast()
-      }
-    })
-
-    client.on('disconnect', (packet) => {
-      if (this.consumer !== runner) return
-      const code = packet && typeof packet.reasonCode === 'number' ? packet.reasonCode : undefined
-      runner.runtime.status = 'error'
-      runner.runtime.lastError =
-        code !== undefined ? `Broker disconnected (reason code ${code})` : 'Disconnected by broker'
-      console.warn(`[Monitor] consumer disconnected: ${runner.runtime.lastError}`)
-      this.dirtyConsumer = true
-      this.flushBroadcastNow()
-    })
-
-    client.on('reconnect', () => {
-      if (this.consumer !== runner) return
-      if (!runner.runtime.lastError) {
-        runner.runtime.status = 'connecting'
-      }
-      this.dirtyConsumer = true
-      this.flushBroadcastNow()
-    })
-
-    client.on('offline', () => {
-      if (this.consumer !== runner) return
-      if (!runner.runtime.lastError) {
-        runner.runtime.status = 'connecting'
-      }
-      this.dirtyConsumer = true
-      this.flushBroadcastNow()
-    })
-
-    client.on('close', () => {
-      if (this.consumer !== runner) return
-      if (!runner.client.connected && !runner.client.reconnecting && runner.runtime.status === 'connecting') {
-        runner.runtime.status = 'error'
-        runner.runtime.lastError = runner.runtime.lastError || 'Connection closed'
-        this.dirtyConsumer = true
-        this.flushBroadcastNow()
-      }
-    })
-
-    client.on('error', (err) => {
-      if (this.consumer !== runner) return
-      runner.runtime.status = 'error'
-      runner.runtime.lastError = err instanceof Error ? err.message : String(err)
-      console.warn(`[Monitor] consumer error: ${runner.runtime.lastError}`)
-      this.dirtyConsumer = true
-      this.flushBroadcastNow()
-    })
-
-    await waitForInitialConnect(client, () => this.consumer !== runner)
-    return { ...runner.runtime }
+    this.store.upsertConsumerSource(legacySource)
+    this.unscopedSourceIds.add('legacy')
+    await this.startConsumerSource('legacy')
+    return this.recomputeAggregateRuntime()
   }
 
   public async stopConsumer(): Promise<ConsumerRuntimeState> {
-    const runner = this.consumer
-    this.consumer = null
-    if (runner?.sweepTimer) {
-      clearInterval(runner.sweepTimer)
-      runner.sweepTimer = null
-    }
-    if (runner) {
-      await closeMqttClient(runner.client)
-      runner.runtime.status = 'stopped'
-      this.consumerRuntime = { ...runner.runtime, subscribedTopics: [] }
-    } else {
-      this.consumerRuntime = createStoppedConsumerRuntime()
-    }
-    this.dirtyConsumer = true
+    await this.stopAllConsumerSources()
+    this.store.deleteConsumerSource('legacy')
+    this.unscopedSourceIds.delete('legacy')
+    this.recomputeAggregateRuntime()
+    this.dirtySources = true
     this.flushBroadcastNow()
     return { ...this.consumerRuntime }
-  }
-
-  public clearNodes(onlyOffline = false): NodeSnapshot[] {
-    this.ringBuffer.clear(onlyOffline)
-    this.dirtyNodes = true
-    this.scheduleBroadcast()
-    return this.ringBuffer.getSnapshots()
   }
 
   public async testCollector(
@@ -1053,9 +1545,8 @@ export class MonitorManager {
     }
     const producerIds = Array.from(this.producers.keys())
     const tasks: Promise<unknown>[] = producerIds.map((id) => this.stopProducer(id))
-    if (this.consumer) {
-      tasks.push(this.stopConsumer())
-    }
+    tasks.push(this.stopAllConsumerSources())
+    this.stopSourceSweepTimerIfIdle()
     await withTimeout(Promise.allSettled(tasks), CLEANUP_TIMEOUT_MS)
   }
 
@@ -1076,11 +1567,14 @@ export class MonitorManager {
   }
 
   private flushBroadcast() {
-    if (!this.dirtyConsumer && !this.dirtyProducers && !this.dirtyNodes) return
+    if (!this.dirtySources && !this.dirtyProducers && !this.dirtyNodes) return
     const payload: MonitorUpdateEvent = {}
-    if (this.dirtyConsumer) {
+    if (this.dirtySources) {
+      this.recomputeAggregateRuntime()
       payload.consumerRuntime = { ...this.consumerRuntime }
-      this.dirtyConsumer = false
+      payload.consumerSources = this.store.getConsumerSources()
+      payload.consumerSourcesRuntime = this.getConsumerSourcesRuntime()
+      this.dirtySources = false
     }
     if (this.dirtyProducers) {
       const runtimes: Record<string, ProducerRuntimeState> = {}

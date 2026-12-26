@@ -3,6 +3,7 @@ import { encryptAPIKey, decryptAPIKey } from '@/utils/apiKey'
 import { validateMonitorPassphrase } from '@/utils/monitorCrypto'
 import {
   ConsumerConfig,
+  ConsumerSourceConfig,
   DEFAULT_INTERVAL_SEC,
   DEFAULT_MONITOR_TOPIC_PREFIX,
   DEFAULT_THRESHOLDS,
@@ -12,6 +13,8 @@ import {
   MonitorWindowMinutes,
   ProducerTaskConfig,
   getDefaultConsumerConfig,
+  getDefaultConsumerSources,
+  normalizeConsumerSource,
   normalizeConsumerTopicFilters,
   normalizeCustomTopicList,
   normalizeTopicPrefix,
@@ -36,7 +39,13 @@ interface StoredProducerTaskConfig extends Omit<ProducerTaskConfig, 'encryptionK
   encryptionKeyEnc?: string
 }
 
+interface StoredConsumerSourceConfig extends Omit<ConsumerSourceConfig, 'decryptKey'> {
+  decryptKeyEnc?: string
+}
+
 const CONSUMER_KEY = 'monitor.consumer'
+const CONSUMER_SOURCES_KEY = 'monitor.consumerSources'
+const WINDOW_DEFAULT_MIGRATED_KEY = 'monitor.windowDefault1mMigrated'
 const PRODUCERS_KEY = 'monitor.producers'
 
 const defaultSecretCodec: SecretCodec = {
@@ -65,7 +74,7 @@ const clampPercentThreshold = (value: unknown, fallback: number): number => {
 
 const normalizeWindowMinutes = (value: unknown): MonitorWindowMinutes => {
   if (value === 0 || value === 1 || value === 5 || value === 15 || value === 60) return value
-  return 15
+  return 1
 }
 
 const normalizeThresholds = (raw?: Partial<MonitorThresholds>): MonitorThresholds => {
@@ -128,7 +137,15 @@ export class MonitorStore {
 
   public getConsumerConfig(): ConsumerConfig {
     const defaults = getDefaultConsumerConfig()
-    const raw = this.store.get<Partial<StoredConsumerConfig> | undefined>(CONSUMER_KEY, undefined)
+    let raw = this.store.get<Partial<StoredConsumerConfig> | undefined>(CONSUMER_KEY, undefined)
+    if (!this.store.get<boolean>(WINDOW_DEFAULT_MIGRATED_KEY, false)) {
+      this.store.set(WINDOW_DEFAULT_MIGRATED_KEY, true)
+      if (raw && typeof raw === 'object' && raw.windowMinutes === 15) {
+        const updated: Partial<StoredConsumerConfig> = { ...raw, windowMinutes: 1 }
+        this.store.set(CONSUMER_KEY, updated)
+        raw = updated
+      }
+    }
     if (!raw || typeof raw !== 'object') return defaults
     let subscribeTopics: string[]
     if (Array.isArray(raw.subscribeTopics)) {
@@ -275,6 +292,100 @@ export class MonitorStore {
     })
     this.store.set(PRODUCERS_KEY, storedList)
     return normalized
+  }
+
+  public getConsumerSources(): ConsumerSourceConfig[] {
+    const raw = this.store.get<unknown>(CONSUMER_SOURCES_KEY, undefined)
+    if (Array.isArray(raw)) {
+      // Drop previously auto-derived source cards so starting producer tasks never adds cards here.
+      const cleanRaw = raw.filter(
+        (item) => !(item && typeof item === 'object' && (item as { auto?: boolean }).auto === true),
+      )
+      if (cleanRaw.length !== raw.length) {
+        this.store.set(CONSUMER_SOURCES_KEY, cleanRaw)
+      }
+      return cleanRaw
+        .filter((item): item is StoredConsumerSourceConfig => Boolean(item) && typeof item === 'object' && 'id' in item)
+        .map((item) => this.deserializeSource(item))
+        .filter((item): item is ConsumerSourceConfig => item !== null)
+    }
+    // First-run migration from legacy single-source consumer config.
+    const legacy = this.getConsumerConfig()
+    return getDefaultConsumerSources(legacy).map((source) => ({ ...source }))
+  }
+
+  public saveConsumerSources(sources: ConsumerSourceConfig[]): ConsumerSourceConfig[] {
+    const normalized = sources.map((item) => {
+      const source = normalizeConsumerSource(item)
+      if (!source.connectionId) throw new Error('MQTT connection is required')
+      if (source.enabled && source.subscribeTopics.length === 0) {
+        throw new Error('At least one subscribe topic is required')
+      }
+      if (source.decryptEnabled) {
+        const err = validateMonitorPassphrase(source.decryptKey)
+        if (err) throw new Error(err)
+      }
+      return source
+    })
+    const ids = new Set<string>()
+    for (const s of normalized) {
+      if (ids.has(s.id)) throw new Error(`Duplicate monitor source ID: ${s.id}`)
+      ids.add(s.id)
+    }
+    this.store.set(
+      CONSUMER_SOURCES_KEY,
+      normalized.map((s) => this.serializeSource(s)),
+    )
+    return normalized
+  }
+
+  public upsertConsumerSource(source: ConsumerSourceConfig): ConsumerSourceConfig {
+    const normalized = normalizeConsumerSource(source)
+    if (!normalized.connectionId) throw new Error('MQTT connection is required')
+    if (normalized.enabled && normalized.subscribeTopics.length === 0) {
+      throw new Error('At least one subscribe topic is required')
+    }
+    if (normalized.decryptEnabled) {
+      const err = validateMonitorPassphrase(normalized.decryptKey)
+      if (err) throw new Error(err)
+    }
+    const list = this.getConsumerSources().filter((s) => s.id !== normalized.id)
+    list.push(normalized)
+    this.saveConsumerSources(list)
+    return normalized
+  }
+
+  public deleteConsumerSource(id: string): boolean {
+    const list = this.getConsumerSources()
+    const next = list.filter((s) => s.id !== id)
+    if (next.length === list.length) return false
+    this.store.set(
+      CONSUMER_SOURCES_KEY,
+      next.map((s) => this.serializeSource(s)),
+    )
+    return true
+  }
+
+  private serializeSource(source: ConsumerSourceConfig): StoredConsumerSourceConfig {
+    const { decryptKey, ...rest } = source
+    return {
+      ...rest,
+      decryptEnabled: source.decryptEnabled === true,
+      ...(decryptKey ? { decryptKeyEnc: this.codec.encrypt(decryptKey) } : {}),
+    }
+  }
+
+  private deserializeSource(raw: StoredConsumerSourceConfig): ConsumerSourceConfig | null {
+    try {
+      const decryptKey =
+        typeof raw.decryptKeyEnc === 'string' && raw.decryptKeyEnc ? this.codec.decrypt(raw.decryptKeyEnc) : ''
+      return normalizeConsumerSource({
+        ...raw,
+        decryptKey,
+      })
+    } catch {
+      return null
+    }
   }
 
   public deleteProducer(id: string): boolean {

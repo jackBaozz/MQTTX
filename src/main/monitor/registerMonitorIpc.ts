@@ -1,5 +1,5 @@
 import { ipcMain } from 'electron'
-import { ConsumerConfig, MonitorWindowMinutes, ProducerTaskConfig } from '@/utils/monitorProtocol'
+import { ConsumerConfig, ConsumerSourceConfig, MonitorWindowMinutes, ProducerTaskConfig } from '@/utils/monitorProtocol'
 import { TestCollectorInput, monitorManager } from './MonitorManager'
 
 let registered = false
@@ -39,6 +39,25 @@ export const registerMonitorIpc = (): void => {
     if (!Array.isArray(connectionIds)) throw new Error('Invalid connection ID list')
     return monitorManager.testConnections(connectionIds.filter((id): id is string => typeof id === 'string'))
   })
+  ipcMain.handle('monitor:getConsumerSources', () => monitorManager.getState().consumerSources)
+  ipcMain.handle('monitor:saveConsumerSources', (_event, sources: ConsumerSourceConfig[]) => {
+    if (!Array.isArray(sources)) throw new Error('Invalid consumer sources payload')
+    return monitorManager.saveConsumerSources(sources)
+  })
+  ipcMain.handle('monitor:upsertConsumerSource', (_event, source: ConsumerSourceConfig) => {
+    if (!source || typeof source !== 'object') throw new Error('Invalid consumer source payload')
+    return monitorManager.upsertConsumerSource(source)
+  })
+  ipcMain.handle('monitor:deleteConsumerSource', (_event, sourceId: unknown) => {
+    if (typeof sourceId !== 'string' || !sourceId) throw new Error('Invalid source ID')
+    return monitorManager.deleteConsumerSource(sourceId)
+  })
+  ipcMain.handle('monitor:startConsumerSources', (_event, sourceIds?: unknown) =>
+    monitorManager.startAllConsumerSources(Array.isArray(sourceIds) ? (sourceIds as string[]) : undefined),
+  )
+  ipcMain.handle('monitor:stopConsumerSources', (_event, sourceIds?: unknown) =>
+    monitorManager.stopAllConsumerSources(Array.isArray(sourceIds) ? (sourceIds as string[]) : undefined),
+  )
   ipcMain.handle('monitor:startConsumer', (_event, config?: Partial<ConsumerConfig>) =>
     monitorManager.startConsumer(config),
   )
@@ -47,16 +66,25 @@ export const registerMonitorIpc = (): void => {
     if (!config || typeof config !== 'object') throw new Error('Invalid consumer config')
     return monitorManager.saveConsumerConfig(config)
   })
-  ipcMain.handle('monitor:clearNodes', (_event, onlyOffline?: unknown) =>
-    monitorManager.clearNodes(onlyOffline === true),
+  ipcMain.handle(
+    'monitor:getNodeHistory',
+    (_event, nodeId: unknown, windowMinutes?: MonitorWindowMinutes, sourceId?: unknown, nodeKey?: unknown) => {
+      if (typeof nodeId !== 'string' || !nodeId) return []
+      return monitorManager.getNodeHistory(
+        nodeId,
+        windowMinutes,
+        typeof sourceId === 'string' ? sourceId : undefined,
+        typeof nodeKey === 'string' ? nodeKey : undefined,
+      )
+    },
   )
-  ipcMain.handle('monitor:getNodeHistory', (_event, nodeId: unknown, windowMinutes?: MonitorWindowMinutes) => {
+  ipcMain.handle('monitor:getNodeMessages', (_event, nodeId: unknown, sourceId?: unknown, nodeKey?: unknown) => {
     if (typeof nodeId !== 'string' || !nodeId) return []
-    return monitorManager.getNodeHistory(nodeId, windowMinutes)
-  })
-  ipcMain.handle('monitor:getNodeMessages', (_event, nodeId: unknown) => {
-    if (typeof nodeId !== 'string' || !nodeId) return []
-    return monitorManager.getNodeMessages(nodeId)
+    return monitorManager.getNodeMessages(
+      nodeId,
+      typeof sourceId === 'string' ? sourceId : undefined,
+      typeof nodeKey === 'string' ? nodeKey : undefined,
+    )
   })
   ipcMain.handle('monitor:getWindowMessages', (_event, windowMinutes?: MonitorWindowMinutes) =>
     monitorManager.getWindowMessages(windowMinutes),

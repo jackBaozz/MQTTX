@@ -25,11 +25,11 @@
           @verified-change="onConnectionVerifiedChange"
         />
       </el-form-item>
-      <el-form-item :label="$t('monitor.topicPrefix')">
-        <el-input v-model.trim="form.topicPrefix" />
-      </el-form-item>
       <el-form-item :label="$t('monitor.nodeId')">
         <el-input v-model.trim="form.nodeId" :placeholder="$t('monitor.nodeIdPlaceholder')" />
+      </el-form-item>
+      <el-form-item :label="$t('monitor.topicPrefix')">
+        <el-input v-model.trim="form.topicPrefix" />
       </el-form-item>
       <el-form-item :label="$t('monitor.publishTopic')">
         <div class="topic-preview-box">
@@ -87,7 +87,6 @@
             {{ $t('monitor.testCollect') }}
           </el-button>
         </div>
-        <div v-if="form.encryptionEnabled" class="encrypt-hint">{{ $t('monitor.encryptionOnHint') }}</div>
       </el-form-item>
       <el-form-item v-if="form.encryptionEnabled" :label="$t('monitor.encryptionKey')" required>
         <div class="key-input-row">
@@ -416,6 +415,9 @@ export default defineComponent({
 </script>
 
 <style lang="scss" scoped>
+.producer-task-form {
+  padding-top: 16px;
+}
 .topic-preview-box {
   display: flex;
   flex-direction: column;
@@ -463,7 +465,7 @@ export default defineComponent({
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px 16px;
+  gap: 8px;
   width: 100%;
   .interval-input-number {
     width: 112px;
@@ -484,28 +486,25 @@ export default defineComponent({
     white-space: nowrap;
   }
   .test-collect-btn {
-    margin-left: auto;
     flex-shrink: 0;
+    margin-left: 0;
   }
 }
 .key-input-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   .el-input {
     flex: 1;
     min-width: 140px;
+  }
+  .el-button + .el-button {
+    margin-left: 0;
   }
 }
 .field-error {
   font-size: 12px;
   color: var(--color-minor-red);
-  line-height: 1.4;
-  margin-top: 4px;
-}
-.encrypt-hint {
-  font-size: 12px;
-  color: var(--color-text-light);
   line-height: 1.4;
   margin-top: 4px;
 }
