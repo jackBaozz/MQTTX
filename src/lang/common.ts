@@ -296,6 +296,22 @@ export default {
     hu: 'Sikeres importálás',
     ko: '가져오기 성공',
   },
+  pinWindow: {
+    zh: '窗口置顶（钉住窗口）',
+    en: 'Pin window on top',
+    tr: 'Pencereyi üstte tut',
+    ja: 'ウィンドウを最前面に固定',
+    hu: 'Ablak rögzítése felül',
+    ko: '창을 항상 위에 고정',
+  },
+  unpinWindow: {
+    zh: '取消窗口置顶',
+    en: 'Unpin window',
+    tr: 'Sabitlemeyi kaldır',
+    ja: '最前面固定を解除',
+    hu: 'Ablak rögzítésének feloldása',
+    ko: '항상 위 고정 해제',
+  },
   newWindow: {
     zh: '新建窗口',
     en: 'New Window',

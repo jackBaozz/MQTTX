@@ -322,6 +322,24 @@ function handleIpcMessages() {
       })
     }
   })
+  ipcMain.handle('window:setAlwaysOnTop', (event, enabled: unknown) => {
+    const targetWin = BrowserWindow.fromWebContents(event.sender)
+    if (!targetWin || targetWin.isDestroyed()) return false
+    const next = Boolean(enabled)
+    if (next) {
+      // 'floating' level keeps the pinned window above other apps on macOS & Windows without stealing focus.
+      targetWin.setAlwaysOnTop(true, 'floating')
+    } else {
+      targetWin.setAlwaysOnTop(false)
+    }
+    targetWin.webContents.send('window:alwaysOnTopChanged', next)
+    return next
+  })
+  ipcMain.handle('window:getAlwaysOnTop', (event) => {
+    const targetWin = BrowserWindow.fromWebContents(event.sender)
+    if (!targetWin || targetWin.isDestroyed()) return false
+    return targetWin.isAlwaysOnTop()
+  })
   ipcMain.handle('apiKey:encrypt', (_, plain: string) => encryptAPIKey(plain))
   ipcMain.handle('apiKey:decrypt', (_, stored: string) => decryptAPIKey(stored))
 }
