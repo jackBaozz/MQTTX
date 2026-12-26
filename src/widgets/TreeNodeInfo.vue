@@ -4,7 +4,14 @@
     <div v-if="isBaseNode" class="tree-node-info-title">
       <template v-for="(item, index) in connectionInfoItems" :key="index">
         <div>{{ item.label }}</div>
-        <div class="node-info-item">{{ item.value }}</div>
+        <div
+          class="node-info-item copyable-box"
+          :title="String($t('common.copyTarget', { target: item.label }))"
+          @click="copyValue(item.value, String(item.label))"
+        >
+          <span class="copyable-text">{{ item.value }}</span>
+          <i class="iconfont icon-copy copy-icon" aria-hidden="true"></i>
+        </div>
       </template>
     </div>
     <!-- Full Topic (shown for all nodes except the base node) -->
@@ -17,7 +24,15 @@
         :content="fullTopicPath"
         :show-after="500"
       >
-        <div ref="topicPath" class="node-info-item ellipsis">{{ fullTopicPath }}</div>
+        <div
+          ref="topicPath"
+          class="node-info-item copyable-box ellipsis"
+          :title="String($t('common.copyTarget', { target: $t('connections.fullTopic') }))"
+          @click="copyValue(fullTopicPath, String($t('connections.fullTopic')))"
+        >
+          <span class="copyable-text">{{ fullTopicPath }}</span>
+          <i class="iconfont icon-copy copy-icon" aria-hidden="true"></i>
+        </div>
       </el-tooltip>
     </template>
     <!-- Topic node without payload -->
@@ -53,13 +68,30 @@
     <!-- Topic node with payload -->
     <div v-if="node.message && !checkPayloadEmpty(node.message.payload)">
       <div>{{ $t('connections.receivedTime') }}</div>
-      <div class="node-info-item">{{ node.message.createAt }}</div>
-      <div class="flex justify-between">
+      <div
+        class="node-info-item copyable-box"
+        :title="String($t('common.copyTarget', { target: $t('connections.receivedTime') }))"
+        @click="copyValue(String(node.message.createAt), String($t('connections.receivedTime')))"
+      >
+        <span class="copyable-text">{{ node.message.createAt }}</span>
+        <i class="iconfont icon-copy copy-icon" aria-hidden="true"></i>
+      </div>
+      <div class="flex justify-between payload-header">
         <span
           >Payload
           <el-tag v-if="node.message.retain" type="info" size="small">{{ $t('connections.retained') }}</el-tag></span
         >
-        <span>QoS: {{ node.message.qos }}</span>
+        <span class="payload-meta">
+          <span>QoS: {{ node.message.qos }}</span>
+          <el-tooltip
+            :effect="currentTheme !== 'light' ? 'light' : 'dark'"
+            placement="top"
+            :content="$t('common.copyTarget', { target: 'Payload' })"
+            :show-after="500"
+          >
+            <i class="iconfont icon-copy copy-icon" @click="copyPayload"></i>
+          </el-tooltip>
+        </span>
       </div>
       <pre
         class="payload-container mt-2 mb-2"
@@ -201,6 +233,25 @@ export default defineComponent({
     checkPayloadEmpty(payload: string | Buffer | null | undefined): boolean {
       return isPayloadEmpty(payload)
     },
+    copyPayload(): void {
+      const payload = this.node.message?.payload
+      if (payload === undefined || payload === null) return
+      this.copyValue(payload.toString(), 'Payload')
+    },
+    copyValue(text: string, target?: string): void {
+      if (!text) return
+      this.$copyText(text)
+        .then(() => {
+          this.$message.success(
+            target ? String(this.$t('common.copyTargetSuccess', { target })) : String(this.$t('common.copySuccess')),
+          )
+        })
+        .catch(() => {
+          this.$message.error(
+            target ? String(this.$t('common.copyTargetFailed', { target })) : String(this.$t('common.copyFailed')),
+          )
+        })
+    },
   },
 })
 </script>
@@ -223,6 +274,50 @@ export default defineComponent({
     overflow: hidden;
     text-overflow: ellipsis;
     word-break: normal;
+  }
+  .copyable-box {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    cursor: pointer;
+    transition:
+      background-color 0.15s ease,
+      box-shadow 0.15s ease;
+    .copyable-text {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    &:not(.ellipsis) .copyable-text {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+    .copy-icon {
+      flex-shrink: 0;
+      font-size: 13px;
+      color: var(--color-text-light);
+      transition: color 0.15s ease;
+    }
+    &:hover .copy-icon {
+      color: var(--color-main-green);
+    }
+  }
+  .copy-icon {
+    cursor: pointer;
+    &:hover {
+      color: var(--color-main-green);
+    }
+  }
+  .payload-header {
+    align-items: center;
+  }
+  .payload-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
   }
   .more-sub-topics {
     color: var(--color-text-light);

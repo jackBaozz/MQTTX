@@ -1,6 +1,15 @@
 import { expect } from 'chai'
+import messages from '@/lang'
 import TreeView from '@/widgets/TreeView.vue'
 import JSONViewer from '@/widgets/JSONViewer.vue'
+
+const enMessages: Record<string, any> = messages.en
+const i18nContext = {
+  $t: (key: string): string => {
+    const value = key.split('.').reduce<unknown>((acc, part) => (acc as Record<string, any>)?.[part], enMessages)
+    return typeof value === 'string' ? value : key
+  },
+}
 
 const treeMethods = (TreeView as any).methods
 const jsonViewerMethods = (JSONViewer as any).methods
@@ -8,7 +17,10 @@ const jsonViewerMethods = (JSONViewer as any).methods
 const XSS = '<img src=x onerror=alert(1)>'
 
 const callTooltipFormatter = (params: Record<string, any>) =>
-  treeMethods.tooltipFormatter.call({ transformTreeAncestors: treeMethods.transformTreeAncestors }, params) as string
+  treeMethods.tooltipFormatter.call(
+    { ...i18nContext, transformTreeAncestors: treeMethods.transformTreeAncestors },
+    params,
+  ) as string
 
 const callJsonTooltipFormatter = (params: Record<string, any>) =>
   jsonViewerMethods.customTooltipFormatter.call({}, params) as string

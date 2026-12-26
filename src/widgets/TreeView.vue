@@ -87,8 +87,12 @@
             </el-tag>
           </span>
           <span class="tree-node-meta">
-            <span v-if="nodeData.subTopicCount">{{ nodeData.subTopicCount }} sub-topics</span>
-            <span v-if="nodeData.messageCount" class="ml-2">{{ nodeData.messageCount }} msgs</span>
+            <span v-if="nodeData.subTopicCount">{{
+              $tc('viewer.subTopicCountText', nodeData.subTopicCount, { count: nodeData.subTopicCount })
+            }}</span>
+            <span v-if="nodeData.messageCount" class="ml-2">{{
+              $tc('viewer.messageCountText', nodeData.messageCount, { count: nodeData.messageCount })
+            }}</span>
           </span>
         </span>
       </template>
@@ -224,8 +228,9 @@ export default defineComponent({
         .join('/')
     },
     tooltipFormatter(params: Record<string, any>): string {
+      const labelTitle = this.$t('viewer.nodeLabel')
       if (!params.data) {
-        return `<div>Label: ${escapeHtml(String(params.name))}</div>`
+        return `<div>${labelTitle}: ${escapeHtml(String(params.name))}</div>`
       }
 
       const { data, treeAncestors } = params
@@ -234,20 +239,23 @@ export default defineComponent({
       const tooltipParts = []
 
       if (treeAncestors) {
-        tooltipParts.push(row('Full Topic', this.transformTreeAncestors(treeAncestors)))
+        tooltipParts.push(row(String(this.$t('connections.fullTopic')), this.transformTreeAncestors(treeAncestors)))
       }
 
       tooltipParts.push(
-        row('Label', data.label),
-        row('Messages', data.messageCount),
-        row('Sub-topics', data.subTopicCount),
+        row(String(labelTitle), data.label),
+        row(String(this.$t('connections.messageCount')), data.messageCount),
+        row(String(this.$t('connections.subTopics')), data.subTopicCount),
       )
 
       if (data.message) {
         const maxLength = 50
         const payload = data.message.payload
         const truncatedPayload = payload.length > maxLength ? `${payload.slice(0, maxLength)}...` : payload
-        tooltipParts.push(row('Last payload', truncatedPayload), row('Received Time', data.message.createAt))
+        tooltipParts.push(
+          row(String(this.$t('viewer.latestPayload')), truncatedPayload),
+          row(String(this.$t('connections.receivedTime')), data.message.createAt),
+        )
       }
 
       return tooltipParts.join('')
