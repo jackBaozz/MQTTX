@@ -170,7 +170,11 @@ export async function createBuildOptions() {
 }
 
 async function run() {
-  await fs.promises.mkdir(path.join(rootDir, 'dist_electron'), { recursive: true })
+  const outDir = path.join(rootDir, 'dist_electron')
+  if (!isDev && !isWatch) {
+    await fs.promises.rm(outDir, { recursive: true, force: true })
+  }
+  await fs.promises.mkdir(outDir, { recursive: true })
   const { mainOptions, workerOptions } = await createBuildOptions()
 
   if (isWatch) {

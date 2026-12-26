@@ -1,10 +1,15 @@
 const prepareKeyring = require('./scripts/prepare-keyring')
 
+const isLinuxHost = process.platform === 'linux'
+const appFiles = ['dist/**/*', 'dist_electron/background.js', 'dist_electron/cloud-install-worker.js', 'package.json']
+
 /** @type {import('electron-builder').Configuration} */
 module.exports = {
   beforePack: prepareKeyring,
   productName: 'MQTTX',
-  files: ['dist/**/*', 'dist_electron/**/*', 'package.json'],
+  directories: {
+    output: 'release',
+  },
   publish: [
     {
       provider: 'generic',
@@ -20,7 +25,11 @@ module.exports = {
     artifactName: 'MQTTX-Setup-${version}-${arch}.${ext}',
   },
   win: {
-    files: ['!node_modules/@napi-rs/keyring-!(win32-${arch}-msvc)/**/*'],
+    files: [
+      ...appFiles,
+      '!node_modules/@napi-rs/keyring-!(win32-${arch}-msvc)/**/*',
+      '!node_modules/sqlite3/lib/binding/!(napi-v*-win32-*-${arch})/**/*',
+    ],
     artifactName: 'MQTTX-${version}-${arch}-win.${ext}',
     icon: './public/icons/app.ico',
     target: [
@@ -41,7 +50,11 @@ module.exports = {
     ],
   },
   mac: {
-    files: ['!node_modules/@napi-rs/keyring-!(darwin-${arch})/**/*'],
+    files: [
+      ...appFiles,
+      '!node_modules/@napi-rs/keyring-!(darwin-${arch})/**/*',
+      '!node_modules/sqlite3/lib/binding/!(napi-v*-darwin-*-${arch})/**/*',
+    ],
     artifactName: 'MQTTX-${version}-${arch}-mac.${ext}',
     icon: './public/icons/mac/Icon.icns',
     target: [
@@ -62,14 +75,22 @@ module.exports = {
     ],
   },
   linux: {
-    files: ['!node_modules/@napi-rs/keyring-!(linux-${arch}-gnu)/**/*'],
+    files: [
+      ...appFiles,
+      '!node_modules/@napi-rs/keyring-!(linux-${arch}-gnu)/**/*',
+      '!node_modules/sqlite3/lib/binding/!(napi-v*-linux-*-${arch})/**/*',
+    ],
     // The directory lets electron-builder infer the icon size from its filename.
     icon: './public/icons',
     target: [
       { target: 'AppImage', arch: ['x64', 'arm64'] },
       { target: 'deb', arch: ['x64', 'arm64'] },
-      { target: 'rpm', arch: ['x64', 'arm64'] },
-      { target: 'snap', arch: ['x64'] },
+      ...(isLinuxHost
+        ? [
+            { target: 'rpm', arch: ['x64', 'arm64'] },
+            { target: 'snap', arch: ['x64'] },
+          ]
+        : []),
     ],
   },
 }

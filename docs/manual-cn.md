@@ -428,7 +428,13 @@ yarn run electron:serve
 yarn run electron:build
 ```
 
-安装包会输出到 `dist_electron` 目录。如果只需构建单个平台，请运行以下命令之一：
+构建输出分为三个互相隔离的目录：
+
+- `dist/`：Vite 渲染进程构建产物（每次 `yarn build` 会自动清空）
+- `dist_electron/`：Electron 主进程与 worker 构建产物（每次生产构建会自动清空）
+- `release/`：`electron-builder` 最终安装包输出目录（多平台按顺序构建时不会相互覆盖或清空）
+
+如果只需构建单个平台，请运行以下命令之一：
 
 ```shell
 yarn run electron:build-win
@@ -436,15 +442,23 @@ yarn run electron:build-linux
 yarn run electron:build-mac
 ```
 
+> **注意**：不要同时并发执行多个 `electron:build*` 命令，请按顺序逐个运行，因为它们共享 `dist/`、`dist_electron/` 与 `node_modules` 原生依赖重编译状态，并发会导致 `app.asar` 损坏或产物异常。
+
+### 跨平台打包说明（macOS 主机）
+
+- **Linux**：`electron:build-linux` 与 `electron:build` 已内置 `cross-env npm_config_target_libc=glibc`，在 macOS 上交叉打包时可直接下载 `sqlite3` 预编译包，避免回退到源码编译。非 Linux 主机仅生成 `AppImage` 与 `deb` 安装包；完整的 `rpm` 与 `snap` 仍需在 Linux 环境（或 GitHub Actions CI）构建。
+- **macOS 代码签名**：本机未配置 `Developer ID Application` 开发者证书时会自动跳过代码签名，分发给其他 Mac 前需在系统安全设置中允许打开或执行 `xattr -cr`。
+
 ### 打包时 `rebuilding native dependencies ... sqlite3` 失败
 
-如果日志里出现 `socket hang up`、`cannot execute cause=exit status 1`，或 `node-gyp` 下载 Electron headers 失败，原因是打包过程中要从 github.com 和 electronjs.org 下载二进制文件（sqlite3 预编译原生模块、Electron 运行时），而当前网络无法访问。
+如果日志里出现 `socket hang up`、`cannot execute cause=exit status 1`，或 `node-gyp` 下载 Electron headers 失败，原因是打包过程中要从 github.com 和 electronjs.org 下载二进制文件（sqlite3 预编译原生模块、Electron 运行时、`electron-builder` 打包工具如 `appimage`/`fpm`/`nsis`/`winCodeSign`），而当前网络无法访问。
 
-仓库根目录的 `.npmrc` 已把这些下载指向 npmmirror，正常情况下无需额外配置。如果你在别处 clone 了仓库、或自己维护一份配置，确认以下两项存在：
+仓库根目录的 `.npmrc` 已把这些下载指向 npmmirror，正常情况下无需额外配置。如果你在别处 clone 了仓库、或自己维护一份配置，确认以下三项存在：
 
 ```ini
 node_sqlite3_binary_host_mirror=https://npmmirror.com/mirrors/sqlite3
 electron_mirror=https://npmmirror.com/mirrors/electron/
+electron_builder_binaries_mirror=https://npmmirror.com/mirrors/electron-builder-binaries/
 ```
 
 说明：只要 sqlite3 的预编译模块能下载到，就不会回退到源码编译，因此不需要 Electron headers（npmmirror 没有镜像当前版本的 headers，所以 `.npmrc` 里不配 `disturl`）。macOS 打包会同时产出 x64 与 arm64 两个架构的包，两者的原生模块都走同一个镜像。

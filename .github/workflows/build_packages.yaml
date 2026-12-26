@@ -33,13 +33,13 @@ jobs:
         if: github.event_name == 'release'
         uses: softprops/action-gh-release@v1
         with:
-          files: dist_electron/*
+          files: release/*
           token: ${{ secrets.GITHUB_TOKEN }}
       - name: Upload Linux Artifacts to S3
         if: github.event_name == 'release' && !github.event.release.prerelease
         shell: bash
         run: |
-          cd dist_electron
+          cd release
           tag="${{ github.ref_name }}"
           aws s3 cp --recursive . s3://${{ secrets.AWS_S3_BUCKET }}/MQTTX/$tag/
 
@@ -71,13 +71,13 @@ jobs:
         if: github.event_name == 'release'
         uses: softprops/action-gh-release@v1
         with:
-          files: dist_electron/*
+          files: release/*
           token: ${{ secrets.GITHUB_TOKEN }}
       - name: Upload Windows Artifacts to S3
         if: github.event_name == 'release' && !github.event.release.prerelease
         shell: bash
         run: |
-          cd dist_electron
+          cd release
           tag="${{ github.ref_name }}"
           aws s3 cp --recursive . s3://${{ secrets.AWS_S3_BUCKET }}/MQTTX/$tag/
 

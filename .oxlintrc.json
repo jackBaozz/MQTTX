@@ -25,5 +25,5 @@
     "typescript/no-require-imports": "off",
     "typescript/ban-ts-comment": ["error", { "ts-ignore": "allow-with-description" }]
   },
-  "ignorePatterns": ["dist/**", "dist_electron/**", "coverage/**", "web/**", "cli/**", "src/assets/font/**"]
+  "ignorePatterns": ["dist/**", "dist_electron/**", "release/**", "coverage/**", "web/**", "cli/**", "src/assets/font/**"]
 }

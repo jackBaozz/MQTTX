@@ -10,6 +10,7 @@
   "ignorePatterns": [
     "dist/**",
     "dist_electron/**",
+    "release/**",
     "coverage/**",
     "cli/release/**",
     "web/**",
