@@ -201,15 +201,15 @@ describe('ConnectionTransferService (SQLite)', () => {
     expect(exported.certificates?.key?.content).to.equal(null)
 
     const roundTripped = parsePackage(serializePackage(pkg))
-    expect((roundTripped.connections[0].properties?.authenticationData as Buffer).toString('utf8')).to.equal(
-      'auth-secret',
-    )
-    expect((roundTripped.connections[0].will?.properties?.correlationData as Buffer).toString('utf8')).to.equal(
-      'will-corr',
-    )
-    expect((roundTripped.connections[0].publishProperties?.correlationData as Buffer).toString('utf8')).to.equal(
-      'pub-corr',
-    )
+    expect(
+      (roundTripped.connections[0].properties?.authenticationData as Buffer | undefined)?.toString('utf8'),
+    ).to.equal('auth-secret')
+    expect(
+      (roundTripped.connections[0].will?.properties?.correlationData as Buffer | undefined)?.toString('utf8'),
+    ).to.equal('will-corr')
+    expect(
+      (roundTripped.connections[0].publishProperties?.correlationData as Buffer | undefined)?.toString('utf8'),
+    ).to.equal('pub-corr')
   })
 
   it('appends the same package twice with unique names, new clientIds, managed certs, and no child ID conflicts', async () => {

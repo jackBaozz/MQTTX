@@ -360,7 +360,8 @@ export default defineComponent({
     pointer-events: none;
     z-index: 0;
     opacity: 0.35;
-    background-image: linear-gradient(to right, var(--color-border-default) 1px, transparent 1px),
+    background-image:
+      linear-gradient(to right, var(--color-border-default) 1px, transparent 1px),
       linear-gradient(to bottom, var(--color-border-default) 1px, transparent 1px);
     background-size: 48px 48px;
     mask-image: radial-gradient(ellipse 80% 60% at 50% 40%, black 20%, transparent 70%);

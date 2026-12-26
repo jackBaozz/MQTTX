@@ -64,8 +64,8 @@ export function cloudCallbackHtml(code: string, locale: string, diagnostics?: Ca
         <dl>
           <dt>${messages.callbackPage.authHttpStatus[lang]}</dt><dd>${diagnostics.httpStatus ?? '—'}</dd>
           <dt>${messages.callbackPage.failurePhase[lang]}</dt><dd>${escapeXmlForHtml(
-          messages.callbackPage.failurePhases[diagnostics.phase][lang],
-        )}</dd>
+            messages.callbackPage.failurePhases[diagnostics.phase][lang],
+          )}</dd>
         </dl>
         ${
           diagnostics.authError

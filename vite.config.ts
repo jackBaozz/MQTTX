@@ -2,11 +2,12 @@ import { defineConfig, type Plugin } from 'vitest/config'
 import vue from '@vitejs/plugin-vue'
 import * as fs from 'fs'
 import * as path from 'path'
+import { fileURLToPath } from 'url'
 import { builtinModules, createRequire } from 'module'
 import ts from 'typescript'
 
 const require = createRequire(import.meta.url)
-const rootDir = __dirname
+const rootDir = path.dirname(fileURLToPath(import.meta.url))
 
 const isTest = Boolean(process.env.VITEST || process.env.NODE_ENV === 'test')
 
@@ -140,17 +141,28 @@ function getExportNames(id: string): string[] {
 
 function electronNodeExternalsPlugin(): Plugin {
   const PREFIX = '\0electron-external:'
+  const CJS_PREFIX = '\0electron-external-cjs:'
   return {
     name: 'electron-node-externals',
     enforce: 'pre',
-    resolveId(id, _importer) {
-      if (id.startsWith(PREFIX)) return id
+    resolveId(id, _importer, options) {
+      if (id.startsWith(PREFIX) || id.startsWith(CJS_PREFIX)) return id
       if (isRendererExternal(id)) {
+        // Return a true CommonJS wrapper for require() calls so Rolldown preserves callable/constructable exports.
+        if ((options as { kind?: string } | undefined)?.kind === 'require-call') {
+          return CJS_PREFIX + id
+        }
         return PREFIX + id
       }
       return null
     },
     load(id) {
+      if (id.startsWith(CJS_PREFIX)) {
+        const pkgId = id.slice(CJS_PREFIX.length)
+        return `module.exports = (typeof require === 'function' ? require : globalThis.require)(${JSON.stringify(
+          pkgId,
+        )})`
+      }
       if (!id.startsWith(PREFIX)) return null
       const pkgId = id.slice(PREFIX.length)
       const exportNames = getExportNames(pkgId)
@@ -357,7 +369,7 @@ export default defineConfig({
     emptyOutDir: true,
     sourcemap: false,
     target: 'es2020',
-    rollupOptions: {
+    rolldownOptions: {
       // Keep dynamic require() for AI SDK providers intact for Electron Node runtime
       external: [],
     },

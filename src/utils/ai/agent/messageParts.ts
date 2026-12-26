@@ -346,7 +346,7 @@ export const toModelMessages = (
         const privateError = CONNECTION_TOOLS.has(part.toolName) || part.toolName === 'inspect_certificate'
         output = {
           type: 'error-text',
-          value: privateError ? 'The tool call failed' : part.error ?? 'The tool call was interrupted',
+          value: privateError ? 'The tool call failed' : (part.error ?? 'The tool call was interrupted'),
         }
       } else if (typeof resultData === 'string') {
         output = { type: 'text', value: resultData }

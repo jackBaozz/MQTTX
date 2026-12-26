@@ -1,5 +1,6 @@
 {
-  "rules": [{
+  "rules": [
+    {
       "token": "custom-trace",
       "foreground": "00aabb"
     },

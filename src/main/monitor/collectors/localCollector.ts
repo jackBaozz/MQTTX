@@ -667,8 +667,8 @@ export const computeNetworkRates = (
       sample.rxPacketsTotal >= prev.rxPackets
         ? Math.round((sample.rxPacketsTotal - prev.rxPackets) / elapsedSec)
         : sample.rxPacketsTotal !== undefined
-        ? 0
-        : undefined
+          ? 0
+          : undefined
     const txPacketsPerSec =
       sample.txPacketsTotal !== undefined &&
       prev?.txPackets !== undefined &&
@@ -676,8 +676,8 @@ export const computeNetworkRates = (
       sample.txPacketsTotal >= prev.txPackets
         ? Math.round((sample.txPacketsTotal - prev.txPackets) / elapsedSec)
         : sample.txPacketsTotal !== undefined
-        ? 0
-        : undefined
+          ? 0
+          : undefined
     return {
       name: sample.name,
       ...(sample.ip ? { ip: sample.ip } : {}),

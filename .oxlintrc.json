@@ -1,0 +1,29 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript"],
+  "categories": {
+    "correctness": "error"
+  },
+  "env": {
+    "browser": true,
+    "node": true,
+    "es2020": true
+  },
+  "rules": {
+    "no-var": "error",
+    "no-eval": "error",
+    "no-unused-vars": "off",
+    "no-unused-expressions": "off",
+    "no-control-regex": "off",
+    "no-useless-escape": "off",
+    "no-useless-catch": "off",
+    "no-misleading-character-class": "off",
+    "no-unused-private-class-members": "off",
+    "typescript/no-explicit-any": "off",
+    "typescript/no-non-null-assertion": "off",
+    "typescript/no-empty-function": "off",
+    "typescript/no-require-imports": "off",
+    "typescript/ban-ts-comment": ["error", { "ts-ignore": "allow-with-description" }]
+  },
+  "ignorePatterns": ["dist/**", "dist_electron/**", "coverage/**", "web/**", "cli/**", "src/assets/font/**"]
+}

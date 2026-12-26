@@ -966,10 +966,10 @@ export default defineComponent({
     },
     async submitMessage(payload?: string | OutgoingMessage, queue?: MessageQueue) {
       if (this.isSending || this.isResponseStream || this.compacting) return
-      const content = typeof payload === 'string' ? payload : payload?.content ?? ''
-      const pending = typeof payload === 'string' ? [] : payload?.attachments ?? []
+      const content = typeof payload === 'string' ? payload : (payload?.content ?? '')
+      const pending = typeof payload === 'string' ? [] : (payload?.attachments ?? [])
       const skill = typeof payload === 'string' ? undefined : payload?.skill
-      const connections = typeof payload === 'string' ? [] : payload?.connections ?? []
+      const connections = typeof payload === 'string' ? [] : (payload?.connections ?? [])
       if (!content && !pending.length && !skill && !connections.length) return
 
       if (!this.conversationId) {

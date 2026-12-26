@@ -61,10 +61,12 @@ describe('connectionPackageCrypto', () => {
     expect(decrypted.options.encrypted).to.equal(false)
     expect(decrypted.collections[0].name).to.equal('Secret Group')
     expect(decrypted.connections[0].password).to.equal('super-secret-password')
-    expect((decrypted.connections[0].properties?.authenticationData as Buffer).toString('utf8')).to.equal('auth-bytes')
-    expect((decrypted.connections[0].will?.properties?.correlationData as Buffer).toString('utf8')).to.equal(
-      'corr-bytes',
+    expect((decrypted.connections[0].properties?.authenticationData as Buffer | undefined)?.toString('utf8')).to.equal(
+      'auth-bytes',
     )
+    expect(
+      (decrypted.connections[0].will?.properties?.correlationData as Buffer | undefined)?.toString('utf8'),
+    ).to.equal('corr-bytes')
   })
 
   it('produces different ciphertext for identical plaintext via random salt and iv', () => {

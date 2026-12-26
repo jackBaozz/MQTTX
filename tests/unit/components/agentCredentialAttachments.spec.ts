@@ -26,7 +26,7 @@ describe('Agent credential attachments', () => {
         slice: (from: number, to: number) => ({
           arrayBuffer: async () => new TextEncoder().encode(data.slice(from, to)).buffer,
         }),
-      } as File)
+      }) as File
     await composer.addFiles([
       file('client.key', ''),
       file('notes.txt', 'x'.repeat(5000) + '-----BEGIN CERTIFICATE-----'),

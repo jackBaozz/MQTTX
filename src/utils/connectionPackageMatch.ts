@@ -178,7 +178,7 @@ export const remapIds = (
   })
 
   for (const col of remappedCollections) {
-    col.parentId = col.parentId ? collectionIdMap.get(col.parentId) ?? null : null
+    col.parentId = col.parentId ? (collectionIdMap.get(col.parentId) ?? null) : null
   }
 
   const remappedConnections: PackageConnection[] = connections.map((conn, index) => {
@@ -188,7 +188,7 @@ export const remapIds = (
     usedIds.add(nextId)
     connectionIdMap.set(sourceKey, nextId)
 
-    const nextParentId = conn.parentId ? collectionIdMap.get(conn.parentId) ?? null : null
+    const nextParentId = conn.parentId ? (collectionIdMap.get(conn.parentId) ?? null) : null
     const nextSubscriptions = stripChildIds
       ? (conn.subscriptions ?? []).map((sub) => {
           const { id: _id, ...subRest } = sub

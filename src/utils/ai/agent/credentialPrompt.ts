@@ -39,7 +39,7 @@ export const createCredentialPrompt = (
     ca: useFiles ? draft.ca : '',
     cert: useFiles ? draft.cert : '',
     key: useFiles ? draft.key : '',
-    ALPNProtocols: changedBroker ? '' : draft.ALPNProtocols ?? '',
+    ALPNProtocols: changedBroker ? '' : (draft.ALPNProtocols ?? ''),
   }
   const hasPassword = !changedBroker && !!draft.password
   return Object.freeze({

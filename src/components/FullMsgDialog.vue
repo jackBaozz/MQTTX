@@ -35,9 +35,7 @@
           {{ $t('connections.payloadSize') }}:
           <strong>{{ formattedPayloadSize }}</strong>
         </span>
-        <span>
-          {{ $t('common.msgType') }}: <strong>{{ msgType }}</strong>
-        </span>
+        <span> {{ $t('common.msgType') }}: <strong>{{ msgType }}</strong> </span>
       </div>
       <el-table
         v-if="batchItems !== undefined"

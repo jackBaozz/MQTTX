@@ -5,7 +5,7 @@ import { AGENT_SKILLS } from '@/utils/ai/agent/skills'
 const methods = (AgentComposer as any).methods
 
 const keyEvent = (key: string): KeyboardEvent =>
-  ({ key, preventDefault: () => undefined, stopPropagation: () => undefined } as unknown as KeyboardEvent)
+  ({ key, preventDefault: () => undefined, stopPropagation: () => undefined }) as unknown as KeyboardEvent
 
 const context = (overrides: Record<string, unknown> = {}): any => ({
   message: '/',

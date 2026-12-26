@@ -25,7 +25,7 @@ const makeConnection = (overrides: Partial<ConnectionModel> = {}): ConnectionMod
     ssl: false,
     mqttVersion: '3.1.1',
     ...overrides,
-  } as ConnectionModel)
+  }) as ConnectionModel
 
 describe('monitorMqttOptions', () => {
   it('resolves protocol and URL for tcp, tls, and websocket connections', () => {

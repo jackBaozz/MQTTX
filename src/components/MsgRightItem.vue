@@ -3,15 +3,9 @@
     <div v-if="functionName || schemaName">
       <el-tag size="small">
         <span>&nbsp;{{ $t('connections.usedScript') }}</span>
-        <span v-if="functionName"
-          >&nbsp;<b>{{ functionName }}</b
-          >&nbsp;{{ $t('script.functionName') }}&nbsp;</span
-        >
+        <span v-if="functionName">&nbsp;<b>{{ functionName }}</b>&nbsp;{{ $t('script.functionName') }}&nbsp;</span>
         <span v-if="functionName && schemaName">{{ $t('connections.usedScriptAnd') }}</span
-        ><span v-if="schemaName"
-          >&nbsp;<b>{{ schemaName }}</b
-          >&nbsp;{{ $t('script.schemaName') }}&nbsp;</span
-        ></el-tag
+        ><span v-if="schemaName">&nbsp;<b>{{ schemaName }}</b>&nbsp;{{ $t('script.schemaName') }}&nbsp;</span></el-tag
       >
     </div>
     <div class="right-payload payload" @contextmenu.prevent="customMenu($event)">

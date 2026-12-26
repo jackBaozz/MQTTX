@@ -880,10 +880,14 @@ export default defineComponent({
       user-select: none;
       transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
       animation: subItem 0.25s cubic-bezier(0.4, 0, 0.2, 1);
-      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
+      box-shadow:
+        0 1px 3px rgba(0, 0, 0, 0.06),
+        0 1px 2px rgba(0, 0, 0, 0.04);
       &:hover {
         transform: translateX(2px);
-        box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08), 0 1px 3px rgba(0, 0, 0, 0.06);
+        box-shadow:
+          0 2px 6px rgba(0, 0, 0, 0.08),
+          0 1px 3px rgba(0, 0, 0, 0.06);
       }
       &.active {
         background: var(--color-bg-dark) !important;

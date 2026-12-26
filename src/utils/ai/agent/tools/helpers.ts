@@ -6,12 +6,12 @@ export const PAYLOAD_LIMIT = 2000
 export const hasCredentials = (record: ConnectionModel): boolean =>
   Boolean(
     record.username ||
-      record.password ||
-      record.ca ||
-      record.cert ||
-      record.key ||
-      record.properties?.authenticationMethod ||
-      record.properties?.authenticationData?.length,
+    record.password ||
+    record.ca ||
+    record.cert ||
+    record.key ||
+    record.properties?.authenticationMethod ||
+    record.properties?.authenticationData?.length,
   )
 
 /** Truncates a payload so a large message cannot flood the model context */

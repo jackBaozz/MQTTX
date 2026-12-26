@@ -9,7 +9,7 @@ const methods = (AgentComposer as any).methods
 const computed = (AgentComposer as any).computed
 
 const keyEvent = (key: string): KeyboardEvent =>
-  ({ key, preventDefault: () => undefined, stopPropagation: () => undefined } as unknown as KeyboardEvent)
+  ({ key, preventDefault: () => undefined, stopPropagation: () => undefined }) as unknown as KeyboardEvent
 
 const connections: ConnectionMention[] = [
   { id: 'c1', name: 'Alpha', host: 'a.example.com', port: 1883, connected: true },

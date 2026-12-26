@@ -102,18 +102,18 @@ const hasAnyPushProp = (entity: ConnectionEntity): boolean =>
   entity.pushPropsPayloadFormatIndicator !== null && entity.pushPropsPayloadFormatIndicator !== undefined
     ? true
     : entity.pushPropsMessageExpiryInterval !== null && entity.pushPropsMessageExpiryInterval !== undefined
-    ? true
-    : entity.pushPropsTopicAlias !== null && entity.pushPropsTopicAlias !== undefined
-    ? true
-    : entity.pushPropsResponseTopic !== null && entity.pushPropsResponseTopic !== undefined
-    ? true
-    : entity.pushPropsCorrelationData !== null && entity.pushPropsCorrelationData !== undefined
-    ? true
-    : entity.pushPropsUserProperties !== null && entity.pushPropsUserProperties !== undefined
-    ? true
-    : entity.pushPropsSubscriptionIdentifier !== null && entity.pushPropsSubscriptionIdentifier !== undefined
-    ? true
-    : entity.pushPropsContentType !== null && entity.pushPropsContentType !== undefined
+      ? true
+      : entity.pushPropsTopicAlias !== null && entity.pushPropsTopicAlias !== undefined
+        ? true
+        : entity.pushPropsResponseTopic !== null && entity.pushPropsResponseTopic !== undefined
+          ? true
+          : entity.pushPropsCorrelationData !== null && entity.pushPropsCorrelationData !== undefined
+            ? true
+            : entity.pushPropsUserProperties !== null && entity.pushPropsUserProperties !== undefined
+              ? true
+              : entity.pushPropsSubscriptionIdentifier !== null && entity.pushPropsSubscriptionIdentifier !== undefined
+                ? true
+                : entity.pushPropsContentType !== null && entity.pushPropsContentType !== undefined
 
 const safeParseUserProperties = (raw: string | null | undefined): PushPropertiesModel['userProperties'] => {
   if (!raw) return undefined
@@ -309,7 +309,7 @@ export default class ConnectionTransferService {
             takenForCollections.add(nextId)
             localCollectionIds.add(nextId)
             collectionIdMap.set(col.id, nextId)
-            const parentId = col.parentId ? collectionIdMap.get(col.parentId) ?? null : null
+            const parentId = col.parentId ? (collectionIdMap.get(col.parentId) ?? null) : null
             await collectionRepo.save({
               id: nextId,
               name: col.name,
@@ -343,7 +343,7 @@ export default class ConnectionTransferService {
         const now = time.getNowDate()
 
         for (const { conn } of selectedEntries) {
-          const mappedParentId = conn.parentId ? collectionIdMap.get(conn.parentId) ?? null : null
+          const mappedParentId = conn.parentId ? (collectionIdMap.get(conn.parentId) ?? null) : null
           const matched = mode === 'overwrite' ? resolveMatch(conn, index) : null
 
           if (matched && !claimedTargets.has(matched.target.id)) {

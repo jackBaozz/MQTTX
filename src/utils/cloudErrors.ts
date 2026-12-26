@@ -1,7 +1,10 @@
 import type { CloudIssue } from '../types/cloud'
 
 export class CloudError extends Error implements CloudIssue {
-  constructor(public readonly code: string, public readonly params: CloudIssue['params'] = {}) {
+  constructor(
+    public readonly code: string,
+    public readonly params: CloudIssue['params'] = {},
+  ) {
     super(code)
     this.name = 'CloudError'
   }

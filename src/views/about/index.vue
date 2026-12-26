@@ -251,7 +251,8 @@ export default defineComponent({
 .grid-lines {
   position: absolute;
   inset: 0;
-  background-image: linear-gradient(var(--color-border-default) 1px, transparent 1px),
+  background-image:
+    linear-gradient(var(--color-border-default) 1px, transparent 1px),
     linear-gradient(90deg, var(--color-border-default) 1px, transparent 1px);
   background-size: 60px 60px;
   opacity: 0.3;
@@ -309,8 +310,8 @@ export default defineComponent({
 
   .grid-lines {
     opacity: 0.5;
-    background-image: linear-gradient(#d0d5dd 1px, transparent 1px),
-      linear-gradient(90deg, #d0d5dd 1px, transparent 1px);
+    background-image:
+      linear-gradient(#d0d5dd 1px, transparent 1px), linear-gradient(90deg, #d0d5dd 1px, transparent 1px);
   }
 
   .action-link {

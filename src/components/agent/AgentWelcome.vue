@@ -11,9 +11,7 @@
           <component :is="skillIcons[s.skill]" />
         </el-icon>
         <i v-else class="s-ico" :class="skillIcons[s.skill]"></i>
-        <span
-          >{{ $t(s.titleKey) }}<small>{{ hint(s) }}</small></span
-        >
+        <span>{{ $t(s.titleKey) }}<small>{{ hint(s) }}</small></span>
       </button>
     </div>
   </div>

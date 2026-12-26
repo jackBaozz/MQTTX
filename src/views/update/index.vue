@@ -268,7 +268,13 @@ export default defineComponent({
       }
     }
     code {
-      font-family: source-code-pro, Menlo, Monaco, Consolas, Courier New, monospace;
+      font-family:
+        source-code-pro,
+        Menlo,
+        Monaco,
+        Consolas,
+        Courier New,
+        monospace;
       color: var(--color-main-green);
       padding: 0.25rem 0.5rem;
       margin: 0;

@@ -180,10 +180,7 @@
         <span class="ico">
           <el-icon class="el-icon-warning-outline"><el-icon-warning-outline /></el-icon>
         </span>
-        <div class="msg-text">
-          <b>{{ $t('agent.requestFailed') }}</b
-          >{{ errorMessage }}
-        </div>
+        <div class="msg-text"><b>{{ $t('agent.requestFailed') }}</b>{{ errorMessage }}</div>
         <button class="btn" type="button" @click="$emit('retry')">{{ $t('agent.retry') }}</button>
       </div>
     </div>
@@ -483,7 +480,7 @@ const AgentMessages = defineComponent({
       return formatBytes(size)
     },
     imageUrl(part: AgentAttachmentPart): string {
-      return part.relativePath ? this.imageUrls[part.relativePath] ?? '' : ''
+      return part.relativePath ? (this.imageUrls[part.relativePath] ?? '') : ''
     },
     openImage(part: AgentAttachmentPart) {
       if (!part.relativePath) return

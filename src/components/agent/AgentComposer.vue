@@ -915,7 +915,7 @@ export default defineComponent({
       return outgoing
     },
     send(): OutgoingMessage | '' {
-      const result = this.disabled ? '' : this.buildOutgoingMessage() ?? ''
+      const result = this.disabled ? '' : (this.buildOutgoingMessage() ?? '')
       this.$emit('send', result)
       return result
     },

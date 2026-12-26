@@ -78,7 +78,7 @@ const makeConnection = (overrides: Record<string, any> = {}): ConnectionModel =>
       authenticationData: Buffer.from('secret-auth', 'utf8'),
     },
     ...overrides,
-  } as ConnectionModel)
+  }) as ConnectionModel
 
 const makeCollection = (overrides: Record<string, any> = {}) => ({
   id: 'col-1',

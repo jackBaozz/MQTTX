@@ -73,7 +73,7 @@ export const resolveLowGraphicsMode = async (
     deps.getGPUInfo().catch(() => undefined),
     Promise.resolve()
       .then(deps.getGPUFeatureStatus)
-      .catch(() => ({} as GPUFeatureStatusLike)),
+      .catch(() => ({}) as GPUFeatureStatusLike),
   ])
   return isSoftwareRenderer(gpuInfo, featureStatus)
 }

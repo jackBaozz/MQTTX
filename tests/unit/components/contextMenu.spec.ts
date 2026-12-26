@@ -65,7 +65,7 @@ describe('Contextmenu.vue anchor placement', () => {
   let wrapper: VueWrapper<any> | undefined
 
   const anchorAt = (left: number, top: number): DOMRect =>
-    ({ left, top, right: left + 24, bottom: top + 24, width: 24, height: 24, x: left, y: top } as DOMRect)
+    ({ left, top, right: left + 24, bottom: top + 24, width: 24, height: 24, x: left, y: top }) as DOMRect
 
   const mountWith = (props: { visible?: boolean; top?: number; left?: number; anchor?: DOMRect | null }) => {
     wrapper = shallowMount(Contextmenu, {

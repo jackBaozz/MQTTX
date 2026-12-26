@@ -1,0 +1,19 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "singleQuote": true,
+  "tabWidth": 2,
+  "useTabs": false,
+  "semi": false,
+  "trailingComma": "all",
+  "printWidth": 120,
+  "bracketSpacing": true,
+  "ignorePatterns": [
+    "dist/**",
+    "dist_electron/**",
+    "coverage/**",
+    "cli/release/**",
+    "web/**",
+    "cli/**",
+    "src/assets/font/**"
+  ]
+}

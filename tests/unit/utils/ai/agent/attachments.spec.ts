@@ -21,7 +21,7 @@ const fakeFile = (content: string): Blob =>
   ({
     arrayBuffer: async () => new TextEncoder().encode(content).buffer,
     text: async () => content,
-  } as unknown as Blob)
+  }) as unknown as Blob
 
 describe('agent attachments', () => {
   describe('classifyAttachment', () => {

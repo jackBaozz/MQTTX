@@ -16,7 +16,7 @@ const fakeResponse = ({ status, body, statusText = '', invalidJson }: FakeRespon
       if (invalidJson) throw new Error('not json')
       return body
     },
-  } as unknown as Response)
+  }) as unknown as Response
 
 const instanceBody = (overrides: Record<string, unknown> = {}) => ({
   instance_id: 'emqx-3a7f9c2b1d4e5678',

@@ -135,8 +135,8 @@ export const mapPrometheusToMetrics = (
   const platform: MonitorPlatform = isWindows
     ? 'win32'
     : samples.some((s) => s.name.startsWith('node_'))
-    ? 'linux'
-    : 'unknown'
+      ? 'linux'
+      : 'unknown'
 
   let hostname = options.nodeId
   let osVersion = ''
@@ -181,7 +181,7 @@ export const mapPrometheusToMetrics = (
     }
     cpu = {
       usagePercent,
-      cores: coreSet.size || (isWindows ? firstByName(samples, 'windows_cs_logical_processors')?.value ?? 0 : 0),
+      cores: coreSet.size || (isWindows ? (firstByName(samples, 'windows_cs_logical_processors')?.value ?? 0) : 0),
     }
   }
 

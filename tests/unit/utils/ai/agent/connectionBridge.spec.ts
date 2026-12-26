@@ -31,7 +31,7 @@ describe('ConnectionBridge', () => {
       publish: async () => undefined,
       deleteConnection: async () => undefined,
       ...overrides,
-    } as ConnectionView)
+    }) as ConnectionView
 
   beforeEach(() => {
     route = { path: '/recent_connections/c1', query: {}, params: { id: 'c1' } }

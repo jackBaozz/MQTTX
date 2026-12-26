@@ -255,7 +255,9 @@ export default defineComponent({
         margin-left: 4px;
         color: var(--color-text-light);
         opacity: 0;
-        transition: opacity 0.15s ease, color 0.15s ease;
+        transition:
+          opacity 0.15s ease,
+          color 0.15s ease;
 
         &:hover,
         &:focus {
@@ -285,7 +287,9 @@ export default defineComponent({
         color: var(--color-text-title);
         font-size: 13px;
         font-weight: 500;
-        transition: color 0.15s ease, border-color 0.15s ease;
+        transition:
+          color 0.15s ease,
+          border-color 0.15s ease;
 
         i,
         .el-icon {

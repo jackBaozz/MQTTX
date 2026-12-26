@@ -109,7 +109,7 @@ export function readConnectionBackup(data: unknown): {
     collections: ordered,
     connections: connections.map((connection) => ({
       ...connection,
-      parentId: collections.length ? connection.parentId ?? null : null,
+      parentId: collections.length ? (connection.parentId ?? null) : null,
     })),
   }
 }

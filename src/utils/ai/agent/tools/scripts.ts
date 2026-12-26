@@ -41,8 +41,8 @@ export const createScriptTools = (deps: AgentToolDeps): ToolSet => ({
         kind === 'function'
           ? await scriptService.getAllFunction()
           : kind === 'schema'
-          ? await scriptService.getAllSchema()
-          : await scriptService.getAll()
+            ? await scriptService.getAllSchema()
+            : await scriptService.getAll()
       const applied = appliedScript(deps)
       return {
         scripts: (scripts ?? []).map((script) => ({

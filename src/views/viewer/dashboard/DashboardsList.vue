@@ -277,7 +277,9 @@ export default defineComponent({
       height: 28px;
       border-radius: 6px;
       color: var(--color-text-light);
-      transition: color 0.15s ease, background-color 0.15s ease;
+      transition:
+        color 0.15s ease,
+        background-color 0.15s ease;
 
       .icon-create-new,
       .icon-hide-connections {

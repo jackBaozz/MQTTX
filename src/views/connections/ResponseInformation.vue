@@ -183,7 +183,14 @@ export default defineComponent({
     border-radius: 6px;
     background: color-mix(in srgb, var(--color-text-title) 10%, transparent);
     color: var(--color-text-title);
-    font: 400 12px/16px ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font:
+      400 12px/16px ui-monospace,
+      'SF Mono',
+      SFMono-Regular,
+      Menlo,
+      Monaco,
+      Consolas,
+      monospace;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -221,7 +228,14 @@ export default defineComponent({
     margin: 0;
     overflow: auto;
     color: var(--color-text-title);
-    font: 400 12px/1.6 ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font:
+      400 12px/1.6 ui-monospace,
+      'SF Mono',
+      SFMono-Regular,
+      Menlo,
+      Monaco,
+      Consolas,
+      monospace;
     overflow-wrap: anywhere;
     white-space: pre-wrap;
     user-select: text;

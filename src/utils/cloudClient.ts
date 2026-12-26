@@ -2,9 +2,8 @@ import { ipcRenderer } from 'electron'
 import { cloudError } from './cloudErrors'
 import type { CloudDocument, CloudMethod, CloudParams, CloudResponse, CloudResults, CloudState } from '../types/cloud'
 
-type Arguments<M extends CloudMethod> = Record<string, never> extends CloudParams[M]
-  ? [args?: CloudParams[M]]
-  : [args: CloudParams[M]]
+type Arguments<M extends CloudMethod> =
+  Record<string, never> extends CloudParams[M] ? [args?: CloudParams[M]] : [args: CloudParams[M]]
 
 export async function invokeCloud<M extends CloudMethod>(method: M, ...args: Arguments<M>): Promise<CloudResults[M]> {
   const response = (await ipcRenderer.invoke('cloud:invoke', method, args[0] || {})) as CloudResponse<M>

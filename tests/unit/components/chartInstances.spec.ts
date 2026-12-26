@@ -114,8 +114,8 @@ describe('ECharts instances', () => {
         name === 'TreeVisual'
           ? { id: 'root', name: 'root', label: 'root', messageCount: 0, subTopicCount: 0, children: [] }
           : name === 'LineChartExtent'
-          ? series
-          : { value: 21, chartData: series },
+            ? series
+            : { value: 21, chartData: series },
       )
       wrapper = shallowMount(component as any, {
         attachTo: document.body,

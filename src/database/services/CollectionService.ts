@@ -249,7 +249,7 @@ export default class CollectionService {
     if (!query) {
       return
     }
-    const parent = updatedCollectionId ? (await this.collectionRepository.findOne(updatedCollectionId)) ?? null : null
+    const parent = updatedCollectionId ? ((await this.collectionRepository.findOne(updatedCollectionId)) ?? null) : null
     query.parent = parent
     await this.collectionRepository.save(query)
     return query as CollectionModel

@@ -187,7 +187,7 @@ export const createConnectionTools = (deps: AgentToolDeps, approval?: ApprovalCo
           clientId: connection.clientId,
           connected: isConnected(deps, connection.id),
           subscriptionCount: connection.subscriptions?.length ?? 0,
-          group: connection.parentId ? groupNames.get(connection.parentId) ?? null : null,
+          group: connection.parentId ? (groupNames.get(connection.parentId) ?? null) : null,
           groupId: connection.parentId ?? null,
         })),
       }
