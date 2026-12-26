@@ -1,4 +1,5 @@
 import { ipcRenderer } from 'electron'
+import { toRaw } from 'vue'
 
 /**
  * Renderer-side stand-in for the services (see main/databaseBridge.ts).
@@ -48,6 +49,43 @@ const registerCallback = (callback: (progress: unknown) => void): { [CALLBACK_TO
 }
 
 /**
+ * Deeply unwraps Vue 3 reactive Proxies so Electron IPC structured clone succeeds.
+ * Preserves Buffers, TypedArrays, Dates, RegExps, Maps, Sets, and circular references.
+ */
+const cloneForIpc = (value: unknown, seen = new WeakMap<object, unknown>()): unknown => {
+  if (value === null || typeof value !== 'object') return value
+  const raw = toRaw(value)
+  if (raw === null || typeof raw !== 'object') return raw
+  if (Buffer.isBuffer(raw) || ArrayBuffer.isView(raw) || raw instanceof ArrayBuffer) return raw
+  if (raw instanceof Date || raw instanceof RegExp) return raw
+  if (seen.has(raw)) return seen.get(raw)
+  if (Array.isArray(raw)) {
+    const out: unknown[] = []
+    seen.set(raw, out)
+    for (const item of raw) out.push(cloneForIpc(item, seen))
+    return out
+  }
+  if (raw instanceof Map) {
+    const out = new Map()
+    seen.set(raw, out)
+    raw.forEach((v, k) => out.set(cloneForIpc(k, seen), cloneForIpc(v, seen)))
+    return out
+  }
+  if (raw instanceof Set) {
+    const out = new Set()
+    seen.set(raw, out)
+    raw.forEach((v) => out.add(cloneForIpc(v, seen)))
+    return out
+  }
+  const out: Record<string, unknown> = {}
+  seen.set(raw, out)
+  for (const key of Object.keys(raw)) {
+    out[key] = cloneForIpc((raw as Record<string, unknown>)[key], seen)
+  }
+  return out
+}
+
+/**
  * Calls a service method in main. A function at a known callback position is
  * replaced by a token and wired to the `db:progress` events main sends back for
  * that call, so overlapping calls each keep their own callback. A function
@@ -59,7 +97,7 @@ export const callService = <T>(serviceName: string, method: string, args: unknow
   const callbackPosition = CALLBACK_POSITIONS[serviceName]?.[method]
   let callbackId: number | undefined
   const serialized = args.map((arg, index) => {
-    if (typeof arg !== 'function') return arg
+    if (typeof arg !== 'function') return cloneForIpc(arg)
     if (index !== callbackPosition) {
       throw new Error(`Function argument passed to ${serviceName}.${method} at position ${index}; cannot cross IPC`)
     }

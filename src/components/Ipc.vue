@@ -35,7 +35,7 @@ export default defineComponent({
         }
       })
       ipcRenderer.on('newConnections', () => {
-        this.$router.push({ path: '/recent_connections/0?oper=create' })
+        this.$router.push({ path: '/recent_connections/0', query: { oper: 'create' } })
       })
     },
     unbindIpcEvents(): void {

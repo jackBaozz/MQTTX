@@ -390,7 +390,11 @@ export default defineComponent({
         this.$log.info(`[MCP] Testing connection to server: ${serverName}`)
 
         // Call main process via IPC to test connection
-        const result = await ipcRenderer.invoke('mcp:test-connection', serverConfig, serverName)
+        const result = await ipcRenderer.invoke(
+          'mcp:test-connection',
+          JSON.parse(JSON.stringify(serverConfig)),
+          serverName,
+        )
 
         // Save test results in component state
         this.serverResults[serverName] = result

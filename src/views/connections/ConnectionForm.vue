@@ -347,9 +347,7 @@
                   </el-input-number>
                 </el-form-item>
               </el-col>
-              <el-col :span="2"
-                ><div class="unit">({{ $t('common.unitS') }})</div></el-col
-              >
+              <el-col :span="2"><div class="unit">({{ $t('common.unitS') }})</div></el-col>
               <el-col :span="22">
                 <el-form-item label="Keep Alive" prop="keepalive">
                   <el-input-number
@@ -362,9 +360,7 @@
                   </el-input-number>
                 </el-form-item>
               </el-col>
-              <el-col :span="2"
-                ><div class="unit">({{ $t('common.unitS') }})</div></el-col
-              >
+              <el-col :span="2"><div class="unit">({{ $t('common.unitS') }})</div></el-col>
               <el-col :span="22">
                 <el-form-item :label="$t('connections.autoReconnect')" prop="reconnect">
                   <el-switch
@@ -466,7 +462,8 @@
                 <el-col :span="22">
                   <el-form-item :label="$t('connections.requestResponseInformation')" prop="requestResponseInformation">
                     <el-switch
-                      v-model="record.properties.requestResponseInformation"
+                      :model-value="Boolean(record.properties.requestResponseInformation)"
+                      @update:model-value="record.properties.requestResponseInformation = Boolean($event)"
                       :style="{
                         '--el-switch-on-color': 'var(--color-action-green)',
                         '--el-switch-off-color': '#A2A9B0',
@@ -479,7 +476,8 @@
                 <el-col :span="22">
                   <el-form-item :label="$t('connections.requestProblemInformation')" prop="requestProblemInformation">
                     <el-switch
-                      v-model="record.properties.requestProblemInformation"
+                      :model-value="Boolean(record.properties.requestProblemInformation)"
+                      @update:model-value="record.properties.requestProblemInformation = Boolean($event)"
                       :style="{
                         '--el-switch-on-color': 'var(--color-action-green)',
                         '--el-switch-off-color': '#A2A9B0',
@@ -606,7 +604,8 @@
                     prop="payloadFormatIndicator"
                   >
                     <el-switch
-                      v-model="record.will.properties.payloadFormatIndicator"
+                      :model-value="Boolean(record.will.properties.payloadFormatIndicator)"
+                      @update:model-value="record.will.properties.payloadFormatIndicator = Boolean($event)"
                       :style="{
                         '--el-switch-on-color': 'var(--color-action-green)',
                         '--el-switch-off-color': '#A2A9B0',
@@ -632,9 +631,7 @@
                     </el-input>
                   </el-form-item>
                 </el-col>
-                <el-col :span="2"
-                  ><div class="unit">({{ $t('common.unitS') }})</div></el-col
-                >
+                <el-col :span="2"><div class="unit">({{ $t('common.unitS') }})</div></el-col>
                 <el-col :span="22">
                   <el-form-item
                     label-width="175px"

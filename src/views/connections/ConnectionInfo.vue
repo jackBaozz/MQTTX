@@ -11,7 +11,6 @@
         <el-col :span="8">
           <el-form-item label="Client ID" prop="clientId">
             <el-tooltip
-              class="icon-client-time"
               placement="top"
               :effect="theme !== 'light' ? 'light' : 'dark'"
               :show-after="500"
@@ -20,7 +19,7 @@
             >
               <a
                 href="javascript:;"
-                class="icon-oper"
+                class="icon-oper icon-client-time"
                 @click="reverseClientIDWithTime"
                 :class="{ 'icon-oper-active': clientIdWithTime }"
               >
@@ -316,8 +315,11 @@ export default defineComponent({
       .el-form-item__label {
         padding: 0;
         height: 35px;
+        line-height: 35px;
+        margin-bottom: 0;
       }
       .el-form-item__content {
+        position: relative;
         line-height: 35px;
         height: 35px;
       }
@@ -367,8 +369,12 @@ export default defineComponent({
     // adjust the position of the clientID timestamp element
     .icon-client-time {
       position: absolute;
-      top: -2.65em;
-      left: 5em;
+      top: -35px;
+      left: 60px;
+      height: 35px;
+      line-height: 35px;
+      display: inline-flex;
+      align-items: center;
     }
 
     .el-checkbox {
@@ -387,7 +393,9 @@ export default defineComponent({
       color: #fff;
       border: none;
       padding: 8px 16px;
-      box-shadow: #00000011 0px 1px 3px, #0000002e 0px 1px 2px;
+      box-shadow:
+        #00000011 0px 1px 3px,
+        #0000002e 0px 1px 2px;
       &.connect {
         background: var(--color-bg-btn-gradient);
         color: var(--color-action-foreground);

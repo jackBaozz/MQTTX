@@ -850,12 +850,12 @@ export default defineComponent({
 <style lang="scss" scoped>
 @import '@/assets/scss/variable.scss';
 
-.settings-view {
+.settings-view.rightbar {
   position: relative;
-  height: auto;
+  height: auto !important;
   min-height: 100%;
   box-sizing: border-box;
-  padding: 0 16px 48px;
+  padding: 0 16px 56px;
   -moz-user-select: none;
   -khtml-user-select: none;
   user-select: none;
@@ -912,11 +912,13 @@ export default defineComponent({
       // Label above its control; the wide row below keeps the side-by-side slider layout.
       &:not(.settings-item-wide) {
         flex-direction: column;
+        flex-wrap: nowrap;
         align-items: stretch;
         justify-content: flex-start;
         gap: 8px;
 
         > :deep(.el-col) {
+          flex: 0 0 auto;
           width: 100%;
           max-width: 100%;
           text-align: left;
@@ -948,6 +950,7 @@ export default defineComponent({
         border-radius: 0;
         background: transparent;
         flex-direction: column;
+        flex-wrap: nowrap;
         align-items: stretch;
         justify-content: flex-start;
         gap: 8px;
@@ -962,6 +965,7 @@ export default defineComponent({
         }
 
         > :deep(.el-col) {
+          flex: 0 0 auto;
           width: 100%;
           max-width: 100%;
           text-align: left;
@@ -1007,6 +1011,10 @@ export default defineComponent({
       background: transparent;
       font-size: $font-size--body;
       color: var(--color-text-default);
+    }
+
+    :deep(.el-select__wrapper) {
+      padding-left: 0;
     }
 
     :deep(.el-select__selected-item),

@@ -85,9 +85,8 @@
       <el-col :span="activeTab == schemaTab && currentSchema === 'protobuf' ? 15 : 18">
         <label>{{ $t('script.input') }}</label>
       </el-col>
-      <el-col :span="6">
+      <el-col v-if="activeTab == schemaTab && currentSchema === 'protobuf'" :span="6">
         <el-input
-          v-if="activeTab == schemaTab && currentSchema === 'protobuf'"
           :placeholder="$t('script.protoName')"
           v-model.trim="protoName"
           size="small"
@@ -133,7 +132,7 @@
     <el-row class="script-test-row script-test-output" :gutter="20">
       <el-col :span="24">
         <label>{{ $t('script.output') }}</label>
-        <el-input v-model="outputValue" type="textarea" rows="16" disabled></el-input>
+        <el-input v-model="outputValue" type="textarea" :rows="16" disabled></el-input>
       </el-col>
     </el-row>
 

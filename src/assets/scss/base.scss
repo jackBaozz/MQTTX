@@ -170,12 +170,27 @@ body.night {
   .el-dialog__body {
     padding: 0px;
   }
+  .visualize-tree-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+  }
+  .expand-level-input {
+    width: 110px;
+    flex-shrink: 0;
+    .el-input .el-input__inner {
+      text-align: center;
+    }
+  }
   .tooltip-topic-value {
-    color: var(--color-text-light);
+    color: var(--color-text-default);
+    font-weight: 500;
   }
   .visualize-tree-about {
+    display: inline-flex;
+    align-items: center;
     color: var(--color-text-default);
-    margin-left: 12px;
     cursor: pointer;
   }
 }
@@ -198,7 +213,9 @@ body.night {
   font-size: inherit;
   line-height: 1;
   cursor: pointer;
-  transition: opacity 0.15s ease, color 0.15s ease;
+  transition:
+    opacity 0.15s ease,
+    color 0.15s ease;
 
   &:hover,
   &.menu-open {

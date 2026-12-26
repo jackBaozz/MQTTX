@@ -6,13 +6,13 @@
     }"
   >
     <el-tooltip
+      v-if="!showConnectionList"
       placement="bottom"
       :effect="theme !== 'light' ? 'light' : 'dark'"
       :show-after="500"
       :content="$t('connections.showConnections')"
     >
       <a
-        v-if="!showConnectionList"
         href="javascript:;"
         class="show-connections-button"
         @click="toggleShowConnectionList({ showConnectionList: true })"

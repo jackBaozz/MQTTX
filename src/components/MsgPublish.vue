@@ -22,7 +22,8 @@
                   <el-form-item :label="$t('connections.payloadFormatIndicator')" prop="payloadFormatIndicator">
                     <el-switch
                       size="small"
-                      v-model="MQTT5PropsForm.payloadFormatIndicator"
+                      :model-value="Boolean(MQTT5PropsForm.payloadFormatIndicator)"
+                      @update:model-value="MQTT5PropsForm.payloadFormatIndicator = Boolean($event)"
                       :disabled="msgRecord.batch"
                       :title="msgRecord.batch ? $t('connections.batchProcessingDisabled') : ''"
                       style="--el-switch-on-color: var(--color-action-green); --el-switch-off-color: #a2a9b0"
@@ -953,17 +954,16 @@ export default defineComponent({
     align-items: center;
     &.required {
       .el-input.publish-topic-input {
-        .el-input__inner {
+        .el-input__wrapper {
+          border: 1px solid var(--color-minor-red) !important;
           border-right: none !important;
         }
       }
-      .el-select {
-        .el-input__inner {
+      .el-select.header-select {
+        .el-select__wrapper {
+          border: 1px solid var(--color-minor-red) !important;
           border-left: none !important;
         }
-      }
-      .el-input__inner {
-        border: 1px solid var(--color-minor-red) !important;
       }
     }
   }
@@ -971,18 +971,24 @@ export default defineComponent({
     flex: 1 1 0;
     min-width: 0;
     width: auto;
-    display: block;
+    display: flex;
     @include topic-input__inner;
-    .el-input__inner {
-      padding: 0px 16px;
+    .el-input__wrapper {
+      padding: 0 16px;
     }
   }
   .header-select.el-select {
-    flex: 0 0 20px;
-    width: 20px;
+    flex: 0 0 32px;
+    width: 32px;
     display: block;
-    .el-input {
-      @include topic-input__inner;
+    @include topic-input__inner;
+    .el-select__wrapper {
+      padding: 0 8px 0 0;
+      gap: 0;
+      justify-content: flex-end;
+    }
+    .el-select__selection {
+      display: none;
     }
   }
   .publish-body {
@@ -1011,7 +1017,9 @@ export default defineComponent({
       background: var(--color-bg-btn-gradient);
       border-radius: 50%;
       text-align: center;
-      box-shadow: #00000011 0px 1px 3px, #0000002e 0px 1px 2px;
+      box-shadow:
+        #00000011 0px 1px 3px,
+        #0000002e 0px 1px 2px;
       width: 28px;
       height: 28px;
       line-height: 29px;

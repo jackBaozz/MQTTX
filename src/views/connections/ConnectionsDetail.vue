@@ -11,13 +11,13 @@
         <div class="topbar">
           <div class="connection-head">
             <el-tooltip
+              v-if="!showConnectionList"
               placement="bottom"
               :effect="theme !== 'light' ? 'light' : 'dark'"
               :show-after="500"
               :content="$t('connections.showConnections')"
             >
               <a
-                v-if="!showConnectionList"
                 href="javascript:;"
                 class="show-connections-button"
                 @click="
@@ -654,8 +654,8 @@ export default defineComponent({
     batchProcessingActive(): boolean {
       return Boolean(
         this.scriptOption &&
-          ['all', 'publish'].includes(this.scriptOption.apply) &&
-          (this.scriptOption.function || this.scriptOption.schema),
+        ['all', 'publish'].includes(this.scriptOption.apply) &&
+        (this.scriptOption.function || this.scriptOption.schema),
       )
     },
     client: {
@@ -2270,7 +2270,7 @@ export default defineComponent({
       afterCallback?: () => void,
       input?: BatchInput,
     ): Promise<void> {
-      const batchInput = message.batch ? input ?? inspectBatchLines(message.payload, type) : undefined
+      const batchInput = message.batch ? (input ?? inspectBatchLines(message.payload, type)) : undefined
       const published = await this.publishMessage(
         { ...message },
         type,

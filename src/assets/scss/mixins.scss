@@ -117,7 +117,8 @@
 }
 
 @mixin dialog-icon-tip {
-  .el-tooltip.icon-tip {
+  .el-tooltip.icon-tip,
+  .icon-tip {
     position: absolute;
     right: 195px;
     font-size: 16px;
@@ -141,13 +142,25 @@
 }
 
 @mixin topic-input__inner {
+  .el-input__wrapper,
+  .el-select__wrapper {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none !important;
+    background: transparent;
+    border-bottom: 1px solid var(--color-border-default);
+  }
   .el-input__inner {
     border: 0px;
     border-radius: 0px;
     padding: 0px;
     height: 32px;
     line-height: 32px;
-    border-bottom: 1px solid var(--color-border-default);
   }
 }
 

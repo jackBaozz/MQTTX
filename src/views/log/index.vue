@@ -217,7 +217,14 @@ export default defineComponent({
     display: flex;
     align-items: center;
     justify-content: space-between;
+    h1 {
+      flex-shrink: 0;
+      white-space: nowrap;
+      margin-right: 16px;
+    }
     .el-select {
+      width: 120px;
+      flex-shrink: 0;
       -webkit-app-region: no-drag;
     }
   }

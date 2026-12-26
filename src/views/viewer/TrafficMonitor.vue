@@ -209,15 +209,15 @@ export default defineComponent({
       try {
         const { messageService } = useServices()
         const [startTime, endTime] = this.timeRange
-        const trafficMessages = await messageService.getMessagesByTopicPattern<MetricsModel>(
+        const rawMessages = await messageService.getMessagesByTopicPattern<MessageModel>(
           connectionId,
           '$SYS/brokers/+/metrics/bytes/+',
           {
             startTime,
             endTime,
-            transform: transformTrafficMessages,
           },
         )
+        const trafficMessages = transformTrafficMessages(rawMessages)
         if (trafficMessages.length === 0) {
           this.resetTrafficStats()
           return

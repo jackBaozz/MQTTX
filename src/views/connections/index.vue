@@ -201,7 +201,7 @@ export default defineComponent({
       }
     },
     toCreateConnection() {
-      this.$router.push({ path: '/recent_connections/0?oper=create' })
+      this.$router.push({ path: '/recent_connections/0', query: { oper: 'create' } })
     },
     async quickConnect() {
       if (this.isQuickConnecting) {
