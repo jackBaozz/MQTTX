@@ -146,6 +146,10 @@ export default defineComponent({
       type: Object as PropType<Record<string, ConnectionModel>>,
       default: () => ({}),
     },
+    globalCustomTopics: {
+      type: Array as PropType<string[]>,
+      default: () => [],
+    },
   },
   emits: ['update:visible', 'saved'],
   data() {
@@ -231,12 +235,13 @@ export default defineComponent({
     resetForm() {
       this.initializing = true
       this.formError = ''
+      const globalCustomTopics = Array.isArray(this.globalCustomTopics) ? this.globalCustomTopics : []
       if (this.source) {
         this.form = {
           id: this.source.id,
           connectionId: this.source.connectionId || '',
           subscribeTopics: [...(this.source.subscribeTopics || [])],
-          customTopics: [...(this.source.customTopics || [])],
+          customTopics: Array.from(new Set([...globalCustomTopics, ...(this.source.customTopics || [])])),
           decryptEnabled: Boolean(this.source.decryptEnabled),
           decryptKey: this.source.decryptKey || '',
           enabled: this.source.enabled !== false,
@@ -256,7 +261,7 @@ export default defineComponent({
           id: `src-${uuidv4().replace(/-/g, '').slice(0, 10)}`,
           connectionId: firstProducer ? firstProducer.connectionId : '',
           subscribeTopics: initialTopics,
-          customTopics: [],
+          customTopics: [...globalCustomTopics],
           decryptEnabled: Boolean(firstProducer?.encryptionEnabled),
           decryptKey: firstProducer?.encryptionKey || '',
           enabled: true,

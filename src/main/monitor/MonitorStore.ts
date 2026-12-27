@@ -349,8 +349,13 @@ export class MonitorStore {
       const err = validateMonitorPassphrase(normalized.decryptKey)
       if (err) throw new Error(err)
     }
-    const list = this.getConsumerSources().filter((s) => s.id !== normalized.id)
-    list.push(normalized)
+    const list = [...this.getConsumerSources()]
+    const existingIndex = list.findIndex((s) => s.id === normalized.id)
+    if (existingIndex !== -1) {
+      list[existingIndex] = normalized
+    } else {
+      list.push(normalized)
+    }
     this.saveConsumerSources(list)
     return normalized
   }

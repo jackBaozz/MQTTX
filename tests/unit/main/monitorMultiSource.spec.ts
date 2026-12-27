@@ -242,4 +242,34 @@ describe('Multi-source Node Monitor', () => {
     // getDefaultConsumerSources legacy helper sanity.
     expect(getDefaultConsumerSources()).to.deep.equal([])
   })
+
+  it('keeps card order stable when upserting existing sources', () => {
+    const kv = createMemoryStore() as KeyValueStore
+    const store = new MonitorStore(kv, fakeCodec)
+    const makeSource = (id: string, label: string, enabled = false) =>
+      normalizeConsumerSource({
+        id,
+        connectionId: `conn-${id}`,
+        subscribeTopics: [`telemetry/${id}/#`],
+        label,
+        enabled,
+      })
+
+    store.upsertConsumerSource(makeSource('src-a', 'first'))
+    store.upsertConsumerSource(makeSource('src-b', 'second'))
+    store.upsertConsumerSource(makeSource('src-c', 'third'))
+    expect(store.getConsumerSources().map((s) => s.id)).to.deep.equal(['src-a', 'src-b', 'src-c'])
+
+    // Editing a card updates fields in place without moving it to the end.
+    store.upsertConsumerSource(makeSource('src-a', 'first-renamed', true))
+    store.upsertConsumerSource(makeSource('src-b', 'second-updated'))
+    expect(store.getConsumerSources().map((s) => s.id)).to.deep.equal(['src-a', 'src-b', 'src-c'])
+    expect(store.getConsumerSources().map((s) => s.label)).to.deep.equal(['first-renamed', 'second-updated', 'third'])
+    expect(store.getConsumerSources()[0].enabled).to.equal(true)
+    expect(store.getConsumerSources()[0].subscribeTopics).to.deep.equal(['telemetry/src-a/#'])
+
+    // Appending a brand new card still goes to the end.
+    store.upsertConsumerSource(makeSource('src-d', 'fourth'))
+    expect(store.getConsumerSources().map((s) => s.id)).to.deep.equal(['src-a', 'src-b', 'src-c', 'src-d'])
+  })
 })

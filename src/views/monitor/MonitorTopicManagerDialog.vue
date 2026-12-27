@@ -25,7 +25,9 @@
       <div v-if="addError" class="inline-error">{{ addError }}</div>
 
       <div class="topic-add-meta">
-        <el-checkbox v-model="autoSelectOnAdd">{{ $t('monitor.autoSelectNewTopic') }}</el-checkbox>
+        <el-checkbox v-if="selectionEnabled" v-model="autoSelectOnAdd">{{
+          $t('monitor.autoSelectNewTopic')
+        }}</el-checkbox>
         <div class="format-hint">{{ $t('monitor.subscribeTopicTip') }}</div>
       </div>
 
@@ -36,6 +38,7 @@
         <div v-for="(topic, idx) in localCustomTopics" :key="topic" class="custom-topic-item">
           <div class="topic-item-row">
             <el-checkbox
+              v-if="selectionEnabled"
               :model-value="localSelectedTopics.includes(topic)"
               @update:model-value="toggleSelect(topic, Boolean($event))"
             />
@@ -58,7 +61,7 @@
             <template v-else>
               <span class="topic-text" :title="topic">{{ topic }}</span>
               <el-tag
-                v-if="localSelectedTopics.includes(topic)"
+                v-if="selectionEnabled && localSelectedTopics.includes(topic)"
                 size="small"
                 type="success"
                 effect="plain"
@@ -113,6 +116,10 @@ export default defineComponent({
     preservedTopics: {
       type: Array as PropType<string[]>,
       default: () => [],
+    },
+    selectionEnabled: {
+      type: Boolean,
+      default: true,
     },
   },
   emits: ['update:visible', 'change'],
@@ -200,7 +207,7 @@ export default defineComponent({
         }
       }
       this.localCustomTopics = [...this.localCustomTopics, ...normalizedBatch]
-      if (this.autoSelectOnAdd) {
+      if (this.autoSelectOnAdd && this.selectionEnabled) {
         const nextSelected = [...this.localSelectedTopics]
         for (const topic of normalizedBatch) {
           if (!nextSelected.includes(topic)) {

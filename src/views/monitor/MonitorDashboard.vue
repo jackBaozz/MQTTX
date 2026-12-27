@@ -14,6 +14,9 @@
           </span>
         </div>
         <div class="toolbar-actions">
+          <el-button size="small" icon="el-icon-setting" @click="globalTopicManagerVisible = true">
+            {{ $t('monitor.manageTopics') }}
+          </el-button>
           <el-button size="small" icon="el-icon-plus" class="add-source-btn" @click="openSourceEditor()">
             {{ $t('monitor.addSource') }}
           </el-button>
@@ -582,7 +585,14 @@
       :source="editingSource"
       :producers="producers"
       :connection-map="connectionMap"
+      :global-custom-topics="config.customTopics || []"
       @saved="handleSourceSaved"
+    />
+    <MonitorTopicManagerDialog
+      v-model:visible="globalTopicManagerVisible"
+      :custom-topics="globalCustomTopics"
+      :selection-enabled="false"
+      @change="handleGlobalTopicsChange"
     />
   </div>
 </template>
@@ -619,6 +629,7 @@ import type { TimelineBucket } from '@/utils/monitorTimeline'
 import MonitorMessageTimeline from './MonitorMessageTimeline.vue'
 import MonitorTrendChart, { MonitorTrendSeries } from './MonitorTrendChart.vue'
 import MonitorSourceDialog from './MonitorSourceDialog.vue'
+import MonitorTopicManagerDialog from './MonitorTopicManagerDialog.vue'
 
 export default defineComponent({
   name: 'MonitorDashboard',
@@ -626,6 +637,7 @@ export default defineComponent({
     MonitorMessageTimeline,
     MonitorTrendChart,
     MonitorSourceDialog,
+    MonitorTopicManagerDialog,
   },
   data() {
     return {
@@ -653,6 +665,7 @@ export default defineComponent({
       sourceToggleLoading: {} as Record<string, boolean>,
       sourceDialogVisible: false,
       editingSource: null as ConsumerSourceConfig | null,
+      globalTopicManagerVisible: false,
       messagesDialogVisible: false,
       inspectDecrypted: false,
       nodeMessages: [] as NodeRawMessage[],
@@ -666,6 +679,10 @@ export default defineComponent({
   computed: {
     isActive(): boolean {
       return this.runtime.status === 'running' || this.runtime.status === 'connecting'
+    },
+    globalCustomTopics(): string[] {
+      const fromSources = this.sources.reduce<string[]>((acc, s) => acc.concat(s.customTopics || []), [])
+      return Array.from(new Set([...(this.config.customTopics || []), ...fromSources]))
     },
     activeSourceCount(): number {
       return this.sources.filter((s) => {
@@ -980,6 +997,15 @@ export default defineComponent({
     },
     async handleSourceSaved() {
       await this.loadState()
+    },
+    async handleGlobalTopicsChange(payload: { customTopics: string[] }) {
+      const nextCustom = Array.from(new Set(payload.customTopics || []))
+      try {
+        await ipcRenderer.invoke('monitor:saveConsumerConfig', { customTopics: nextCustom })
+        this.config.customTopics = [...nextCustom]
+      } catch (err) {
+        this.$message.error(err instanceof Error ? err.message : String(err))
+      }
     },
 
     async handleToggleSourceEnabled(source: ConsumerSourceConfig, enabled: boolean) {
