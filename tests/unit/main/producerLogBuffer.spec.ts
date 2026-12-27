@@ -80,5 +80,17 @@ describe('ProducerLogBuffer', () => {
     }
 
     expect(formatMetricsLogSummary(payload)).to.equal('CPU 23.4% · MEM 73.1% · Disk 73.5% · Rx 2 KB/s Tx 1 KB/s')
+
+    const withPorts: MonitorMetricsPayload = {
+      ...payload,
+      ports: [
+        { protocol: 'tcp', address: '0.0.0.0', port: 80, state: 'LISTEN', pid: 100, processName: 'nginx' },
+        { protocol: 'tcp', address: '::', port: 80, state: 'LISTEN', pid: 100, processName: 'nginx' },
+        { protocol: 'udp', address: '0.0.0.0', port: 53, state: 'UNCONN', pid: 200, processName: 'dnsmasq' },
+      ],
+    }
+    expect(formatMetricsLogSummary(withPorts)).to.equal(
+      'CPU 23.4% · MEM 73.1% · Disk 73.5% · Rx 2 KB/s Tx 1 KB/s · Ports 2',
+    )
   })
 })

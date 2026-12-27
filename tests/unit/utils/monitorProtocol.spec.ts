@@ -3,6 +3,7 @@ import {
   DEFAULT_INTERVAL_SEC,
   DEFAULT_MONITOR_SUBSCRIBE_TOPIC,
   DEFAULT_MONITOR_TOPIC_PREFIX,
+  MAX_COLLECTED_PORTS,
   MAX_INTERVAL_SEC,
   MIN_INTERVAL_SEC,
   MONITOR_SCHEMA_VERSION,
@@ -10,6 +11,7 @@ import {
   buildStatusTopic,
   buildSubscribeTopics,
   computeNodeStatus,
+  countActivePorts,
   getDefaultConsumerConfig,
   isValidNodeId,
   normalizeConsumerTopicFilter,
@@ -608,6 +610,63 @@ describe('monitorProtocol', () => {
       expect(pickSystemDisk(posixDisks, 'linux')).to.deep.equal({ mount: '/', usagePercent: 35 })
       expect(pickSystemDisk(posixDisks, 'darwin')).to.deep.equal({ mount: '/', usagePercent: 35 })
       expect(pickSystemDisk([posixDisks[0]], 'linux')).to.deep.equal({ mount: '/data', usagePercent: 70 })
+    })
+
+    it('counts unique active ports per protocol and validates ports payload field', () => {
+      expect(countActivePorts(undefined)).to.deep.equal({ total: 0, tcp: 0, udp: 0, entries: 0 })
+      expect(countActivePorts([])).to.deep.equal({ total: 0, tcp: 0, udp: 0, entries: 0 })
+      expect(
+        countActivePorts([
+          { protocol: 'tcp', address: '0.0.0.0', port: 80, state: 'LISTEN', pid: 10 },
+          { protocol: 'tcp', address: '::', port: 80, state: 'LISTEN', pid: 10 },
+          { protocol: 'tcp', address: '127.0.0.1', port: 53, state: 'LISTEN', pid: 20 },
+          { protocol: 'udp', address: '127.0.0.1', port: 53, state: 'UNCONN', pid: 20 },
+        ]),
+      ).to.deep.equal({ total: 3, tcp: 2, udp: 1, entries: 4 })
+
+      const base = {
+        schemaVersion: MONITOR_SCHEMA_VERSION,
+        ts: 1_700_000_000_000,
+        nodeId: 'win-01',
+        hostname: 'WIN-01',
+        platform: 'win32',
+        osVersion: 'Windows Server 2016',
+        arch: 'x64',
+        source: 'local',
+        intervalSec: 3,
+        uptimeSec: 100,
+      }
+
+      expect(validateMetricsPayload({ ...base, ports: 'bad' })).to.equal(null)
+
+      const overflow = Array.from({ length: MAX_COLLECTED_PORTS + 10 }, (_, i) => ({
+        protocol: 'TCP',
+        address: '0.0.0.0',
+        port: (i % 60000) + 1,
+        state: 'LISTEN',
+        pid: i,
+        processName: `svc-${i}`,
+        processPath: `C:\\Program Files\\Svc\\svc-${i}.exe`,
+      }))
+      const validated = validateMetricsPayload({
+        ...base,
+        ports: [
+          { protocol: 'tcp', address: '0.0.0.0', port: 0, pid: 1 },
+          { protocol: 'tcp', address: '0.0.0.0', port: 70000, pid: 1 },
+          { protocol: 'sctp', address: '0.0.0.0', port: 8080, pid: 1 },
+          { protocol: ' TCP ', address: '  ', port: 1883, state: ' LISTEN ', pid: -1, processName: '  emqx  ' },
+          ...overflow,
+        ],
+      })
+      expect(validated).to.not.equal(null)
+      expect(validated?.ports).to.have.lengthOf(MAX_COLLECTED_PORTS)
+      expect(validated?.ports?.[0]).to.deep.equal({
+        protocol: 'tcp',
+        address: '*',
+        port: 1883,
+        state: 'LISTEN',
+        processName: 'emqx',
+      })
     })
   })
 })

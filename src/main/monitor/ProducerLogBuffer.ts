@@ -1,5 +1,5 @@
 import { formatBytes } from '@/utils/formatter'
-import { MonitorMetricsPayload, ProducerLogEntry } from '@/utils/monitorProtocol'
+import { MonitorMetricsPayload, ProducerLogEntry, countActivePorts } from '@/utils/monitorProtocol'
 
 export const DEFAULT_PRODUCER_LOG_LIMIT = 10
 export const MAX_PRODUCER_LOGS_PER_TASK = 100
@@ -34,6 +34,9 @@ export const formatMetricsLogSummary = (payload: MonitorMetricsPayload): string 
     } else {
       parts.push(`${payload.gpus.length} GPU`)
     }
+  }
+  if (payload.ports && payload.ports.length > 0) {
+    parts.push(`Ports ${countActivePorts(payload.ports).total}`)
   }
   return parts.length > 0 ? parts.join(' · ') : 'metrics'
 }

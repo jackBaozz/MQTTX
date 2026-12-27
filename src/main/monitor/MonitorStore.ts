@@ -6,6 +6,7 @@ import {
   ConsumerSourceConfig,
   DEFAULT_INTERVAL_SEC,
   DEFAULT_MONITOR_TOPIC_PREFIX,
+  DEFAULT_PRODUCER_METRIC_TOGGLES,
   DEFAULT_THRESHOLDS,
   MAX_INTERVAL_SEC,
   MIN_INTERVAL_SEC,
@@ -113,13 +114,7 @@ const normalizeProducer = (task: ProducerTaskConfig): ProducerTaskConfig => {
     ...(task.source === 'prometheus' && task.scrapeUrl ? { scrapeUrl: String(task.scrapeUrl).trim() } : {}),
     encryptionEnabled,
     ...(encryptionEnabled || encryptionKey ? { encryptionKey } : {}),
-    metrics: {
-      cpu: true,
-      memory: true,
-      disks: true,
-      network: true,
-      gpus: true,
-    },
+    metrics: { ...DEFAULT_PRODUCER_METRIC_TOGGLES },
   }
 }
 

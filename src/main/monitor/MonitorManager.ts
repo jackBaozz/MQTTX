@@ -14,6 +14,7 @@ import {
   ConsumerRuntimeState,
   ConsumerSourceConfig,
   ConsumerSourceRuntimeState,
+  DEFAULT_PRODUCER_METRIC_TOGGLES,
   MONITOR_SCHEMA_VERSION,
   MonitorMetricsPayload,
   MonitorStatePayload,
@@ -545,13 +546,7 @@ export class MonitorManager {
       if (runner.stopping || runner.inFlight || !runner.client.connected) return
       runner.inFlight = true
       try {
-        const allToggles: ProducerMetricToggles = {
-          cpu: true,
-          memory: true,
-          disks: true,
-          network: true,
-          gpus: true,
-        }
+        const allToggles: ProducerMetricToggles = { ...DEFAULT_PRODUCER_METRIC_TOGGLES }
         const payload =
           runner.collector instanceof PrometheusCollector
             ? await runner.collector.collect({
@@ -1524,13 +1519,7 @@ export class MonitorManager {
       const err = validateMonitorPassphrase(input.encryptionKey)
       if (err) throw new Error(err)
     }
-    const toggles: ProducerMetricToggles = {
-      cpu: true,
-      memory: true,
-      disks: true,
-      network: true,
-      gpus: true,
-    }
+    const toggles: ProducerMetricToggles = { ...DEFAULT_PRODUCER_METRIC_TOGGLES }
     let payload: MonitorMetricsPayload
     if (input.source === 'prometheus') {
       if (!input.scrapeUrl) throw new Error('Scrape URL is required')

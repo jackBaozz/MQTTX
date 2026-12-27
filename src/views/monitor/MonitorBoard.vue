@@ -351,6 +351,23 @@
                 </template>
               </el-table-column>
 
+              <el-table-column
+                :label="$t('monitor.boardColPorts')"
+                width="96"
+                align="right"
+                sortable
+                :sort-method="sortByPorts"
+              >
+                <template #default="{ row }">
+                  <el-tooltip v-if="hasPortInfo(row)" placement="top" :content="formatPortTooltip(row)">
+                    <span class="host-port-link mono-cell" @click.stop="handlePortsClick(row)">
+                      {{ portCountOf(row) }}
+                    </span>
+                  </el-tooltip>
+                  <span v-else class="cell-muted">—</span>
+                </template>
+              </el-table-column>
+
               <el-table-column :label="$t('monitor.boardColNetwork')" width="136" align="right">
                 <template #default="{ row }">
                   <div class="net-stack-cell">
@@ -680,6 +697,10 @@
                 <MonitorBoardChart height="180px" unit="iops" :series="diskIopsSeries" />
               </div>
 
+              <div v-if="hasSelectedPortInfo" ref="portsPanelWrap" class="chart-wide">
+                <MonitorPortsPanel :ports="selectedPorts" />
+              </div>
+
               <div v-if="selectedGpus.length > 0" class="panel-card chart-wide">
                 <div class="panel-header">
                   <span class="panel-title">{{ $t('monitor.boardChartGpuDetail') }} ({{ selectedGpus.length }})</span>
@@ -775,6 +796,7 @@ import {
   MonitorGpuMetric,
   MonitorNetworkMetric,
   MonitorPlatform,
+  MonitorPortMetric,
   MonitorProcessMetric,
   MonitorSocketMetric,
   MonitorStatePayload,
@@ -783,6 +805,7 @@ import {
   NodeHistoryPoint,
   NodeOnlineState,
   NodeSnapshot,
+  countActivePorts,
   extractHostIpsFromMetrics,
   getDefaultConsumerConfig,
   makeNodeKey,
@@ -790,6 +813,7 @@ import {
 } from '@/utils/monitorProtocol'
 import MonitorBoardChart, { BoardChartSeries } from './MonitorBoardChart.vue'
 import MonitorBoardGauge from './MonitorBoardGauge.vue'
+import MonitorPortsPanel from './MonitorPortsPanel.vue'
 
 const HOST_PALETTE = [
   '#34c388',
@@ -809,6 +833,7 @@ export default defineComponent({
   components: {
     MonitorBoardChart,
     MonitorBoardGauge,
+    MonitorPortsPanel,
   },
   data() {
     return {
@@ -892,6 +917,12 @@ export default defineComponent({
     },
     selectedSockets(): MonitorSocketMetric | undefined {
       return this.selectedNode?.latestMetrics?.sockets
+    },
+    selectedPorts(): MonitorPortMetric[] {
+      return this.selectedNode?.latestMetrics?.ports ?? []
+    },
+    hasSelectedPortInfo(): boolean {
+      return Array.isArray(this.selectedNode?.latestMetrics?.ports)
     },
     selectedMaxGpuPercent(): number | null {
       const usages = this.selectedGpus
@@ -1221,6 +1252,35 @@ export default defineComponent({
     },
     sortByProcesses(a: NodeSnapshot, b: NodeSnapshot): number {
       return (this.processCountOf(a) ?? -1) - (this.processCountOf(b) ?? -1)
+    },
+    hasPortInfo(node: NodeSnapshot): boolean {
+      return Array.isArray(node.latestMetrics?.ports) || (node.portCount ?? 0) > 0
+    },
+    portCountOf(node: NodeSnapshot): number {
+      if (Array.isArray(node.latestMetrics?.ports)) {
+        return countActivePorts(node.latestMetrics.ports).total
+      }
+      return node.portCount ?? 0
+    },
+    formatPortTooltip(node: NodeSnapshot): string {
+      const ports = node.latestMetrics?.ports
+      if (!Array.isArray(ports)) return `${this.portCountOf(node)}`
+      const summary = countActivePorts(ports)
+      const base = `TCP: ${summary.tcp} · UDP: ${summary.udp}`
+      return summary.entries !== summary.total
+        ? `${base} · ${this.$t('monitor.portsEntriesCount', { count: summary.entries })}`
+        : base
+    },
+    sortByPorts(a: NodeSnapshot, b: NodeSnapshot): number {
+      return (this.hasPortInfo(a) ? this.portCountOf(a) : -1) - (this.hasPortInfo(b) ? this.portCountOf(b) : -1)
+    },
+    handlePortsClick(row: NodeSnapshot) {
+      this.selectedNodeKey = this.nodeKeyOf(row)
+      this.detailExpanded = true
+      this.$nextTick(() => {
+        const el = this.$refs.portsPanelWrap as HTMLElement | undefined
+        el?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })
+      })
     },
     processCountOf(node: NodeSnapshot): number | null {
       return node.latestMetrics?.processes?.total ?? null
@@ -1733,6 +1793,13 @@ export default defineComponent({
       color: var(--color-text-default);
       background: var(--color-bg-tags);
       border: 1px solid var(--color-border-default);
+    }
+  }
+  .host-port-link {
+    color: var(--color-main-green);
+    cursor: pointer;
+    &:hover {
+      text-decoration: underline;
     }
   }
   .net-stack-cell {

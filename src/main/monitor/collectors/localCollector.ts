@@ -4,6 +4,7 @@ import os from 'os'
 import path from 'path'
 import {
   DEFAULT_INTERVAL_SEC,
+  DEFAULT_PRODUCER_METRIC_TOGGLES,
   MONITOR_SCHEMA_VERSION,
   MonitorCpuMetric,
   MonitorDiskIoMetric,
@@ -15,14 +16,33 @@ import {
   MonitorMetricsPayload,
   MonitorNetworkMetric,
   MonitorPlatform,
+  MonitorPortMetric,
   MonitorProcessMetric,
   MonitorSocketMetric,
   ProducerMetricToggles,
   isLinkLocalIpv6,
   isPreferredIpv4,
+  stripIpv6Scope,
 } from '@/utils/monitorProtocol'
+import { PORTS_CACHE_TTL_MS, collectLinuxPorts, collectMacPorts, collectWindowsPorts } from './portCollector'
 
-export { isLinkLocalIpv6, isPreferredIpv4 }
+export { isLinkLocalIpv6, isPreferredIpv4, stripIpv6Scope }
+export {
+  attachProcessInfoToPorts,
+  buildWindowsProcessLookupScript,
+  collectLinuxPorts,
+  collectMacPorts,
+  collectWindowsPorts,
+  normalizeAndDedupePorts,
+  parseLinuxProcNetPorts,
+  parseLinuxSsPorts,
+  parseMacNetstatPorts,
+  parseMacPsCommMap,
+  parseWindowsNetstatPorts,
+  parseWindowsPortsJson,
+  parseWindowsProcessMapJson,
+  type ProcessLookupInfo,
+} from './portCollector'
 
 export interface RawNetCounterSample {
   name: string
@@ -231,8 +251,6 @@ export const normalizeMac = (mac?: string): string | undefined => {
   return normalized
 }
 
-export const stripIpv6Scope = (addr: string): string => addr.trim().replace(/%[^/]+/, '')
-
 const sortIpv4s = (addrs: string[]): string[] =>
   uniqueStrings(addrs).sort((a, b) => Number(isPreferredIpv4(b)) - Number(isPreferredIpv4(a)))
 
@@ -254,7 +272,11 @@ const normalizeSpeedMbps = (rawBps: unknown): number | undefined => {
   return round2(num / 1_000_000)
 }
 
-const execFileAsync = (file: string, args: string[], options: { timeout?: number; windowsHide?: boolean } = {}) =>
+const execFileAsync = (
+  file: string,
+  args: string[],
+  options: { timeout?: number; windowsHide?: boolean; env?: NodeJS.ProcessEnv } = {},
+) =>
   new Promise<string>((resolve, reject) => {
     execFile(
       file,
@@ -264,6 +286,7 @@ const execFileAsync = (file: string, args: string[], options: { timeout?: number
         timeout: options.timeout ?? COMMAND_TIMEOUT_MS,
         maxBuffer: COMMAND_MAX_BUFFER,
         windowsHide: options.windowsHide ?? true,
+        ...(options.env ? { env: options.env } : {}),
       },
       (err, stdout) => {
         if (err) return reject(err)
@@ -299,8 +322,8 @@ class WindowsPowerShellSession {
   } | null = null
   private chain: Promise<void> = Promise.resolve()
 
-  public run(script: string): Promise<string> {
-    const execute = () => this.executeOnce(script)
+  public run(script: string, minTimeoutMs?: number): Promise<string> {
+    const execute = () => this.executeOnce(script, minTimeoutMs)
     const result = this.chain.then(execute, execute)
     this.chain = result.then(
       () => undefined,
@@ -391,7 +414,7 @@ class WindowsPowerShellSession {
     }
   }
 
-  private executeOnce(script: string): Promise<string> {
+  private executeOnce(script: string, minTimeoutMs?: number): Promise<string> {
     return new Promise<string>((resolve, reject) => {
       let child: ChildProcessWithoutNullStreams
       try {
@@ -400,7 +423,7 @@ class WindowsPowerShellSession {
         return reject(err instanceof Error ? err : new Error(String(err)))
       }
       const isCold = !this.initialized
-      const timeoutMs = isCold ? WINDOWS_COLD_TIMEOUT_MS : WINDOWS_WARM_TIMEOUT_MS
+      const timeoutMs = Math.max(isCold ? WINDOWS_COLD_TIMEOUT_MS : WINDOWS_WARM_TIMEOUT_MS, minTimeoutMs ?? 0)
       this.seq += 1
       const sentinel = `__MQTTX_MON_END_${this.seq}__`
       this.buffer = ''
@@ -715,7 +738,7 @@ export const parseMacNetstat = (
   return result
 }
 
-/** Parses macOS `netstat -an -p tcp` output into TCP socket state counts. */
+/** Parses macOS `netstat -an -p tcp` or `netstat -anv -p tcp` output into TCP socket state counts. */
 export const parseMacTcpStates = (output: string): MonitorSocketMetric => {
   const counts: MonitorSocketMetric = {
     tcpEstablished: 0,
@@ -730,7 +753,8 @@ export const parseMacTcpStates = (output: string): MonitorSocketMetric => {
     const line = rawLine.trim()
     if (!line.startsWith('tcp')) continue
     const tokens = line.split(/\s+/)
-    const state = tokens[tokens.length - 1]
+    if (tokens.length < 6) continue
+    const state = tokens[5]
     counts.tcpTotal += 1
     if (state === 'ESTABLISHED') counts.tcpEstablished += 1
     else if (state === 'LISTEN') counts.tcpListen += 1
@@ -2042,12 +2066,31 @@ export class LocalCollector {
   private nvidiaSmiExe: string | null | undefined = undefined
   private nvidiaSmiRetryAfterTs = 0
   private cachedMacDisplayGpus: MonitorGpuMetric[] | null = null
+  private cachedPorts: MonitorPortMetric[] | null = null
+  private lastPortsCollectTs = 0
+  private winPortsInitialized = false
 
   public dispose(): void {
+    this.winPortsInitialized = false
     if (this.winPsSession) {
       this.winPsSession.dispose()
       this.winPsSession = null
     }
+  }
+
+  private async collectWindowsPortsSafe(): Promise<MonitorPortMetric[] | null> {
+    if (!this.winPsSession) {
+      this.winPsSession = new WindowsPowerShellSession()
+    }
+    const result = await collectWindowsPorts({
+      execFn: execFileAsync,
+      runPs: (script, minTimeoutMs) => this.winPsSession!.run(script, minTimeoutMs),
+      initialized: this.winPortsInitialized,
+      coldTimeoutMs: WINDOWS_COLD_TIMEOUT_MS,
+      commandTimeoutMs: COMMAND_TIMEOUT_MS,
+    })
+    if (result.initialized) this.winPortsInitialized = true
+    return result.ports
   }
 
   private resolveNvidiaSmiCandidates(platform: MonitorPlatform): string[] {
@@ -2176,14 +2219,11 @@ export class LocalCollector {
   public async collect(options: LocalCollectOptions): Promise<MonitorMetricsPayload> {
     const now = Date.now()
     const elapsedSec = this.prevTs > 0 && now > this.prevTs ? (now - this.prevTs) / 1000 : 0
-    const toggles: ProducerMetricToggles = options.toggles ?? {
-      cpu: true,
-      memory: true,
-      disks: true,
-      network: true,
-      gpus: true,
-    }
+    const toggles: ProducerMetricToggles = options.toggles ?? { ...DEFAULT_PRODUCER_METRIC_TOGGLES }
     const collectGpus = toggles.gpus !== false
+    const collectPorts = toggles.ports !== false
+    const needRefreshPorts =
+      collectPorts && (this.cachedPorts === null || now - this.lastPortsCollectTs >= PORTS_CACHE_TTL_MS)
     const platform: MonitorPlatform =
       process.platform === 'darwin'
         ? 'darwin'
@@ -2212,6 +2252,7 @@ export class LocalCollector {
     let rawNet: RawNetCounterSample[] = []
     let load: MonitorLoadMetric | undefined
     let sockets: MonitorSocketMetric | undefined
+    let ports: MonitorPortMetric[] | undefined
     let processes: MonitorProcessMetric | undefined
     let fileDescriptors: MonitorFileDescriptorMetric | undefined
     let gpus: MonitorGpuMetric[] | undefined
@@ -2226,23 +2267,62 @@ export class LocalCollector {
         load15: round2(load15),
       }
       const needMacDisplayCache = collectGpus && this.cachedMacDisplayGpus === null
-      const [vmStatOut, swapOut, dfOut, iostatOut, netstatOut, tcpOut, psOut, fdOut, macDisplaysOut, ioregGpuOut] =
-        await Promise.all([
-          toggles.memory ? execFileAsync('vm_stat', []).catch(() => '') : Promise.resolve(''),
-          toggles.memory ? execFileAsync('sysctl', ['-n', 'vm.swapusage']).catch(() => '') : Promise.resolve(''),
-          toggles.disks ? execFileAsync('df', ['-kPi']).catch(() => '') : Promise.resolve(''),
-          toggles.disks ? execFileAsync('iostat', ['-d', '-I', '-c', '1']).catch(() => '') : Promise.resolve(''),
-          toggles.network ? execFileAsync('netstat', ['-ibn']).catch(() => '') : Promise.resolve(''),
-          toggles.network ? execFileAsync('netstat', ['-an', '-p', 'tcp']).catch(() => '') : Promise.resolve(''),
-          execFileAsync('ps', ['-A', '-o', 'stat=']).catch(() => ''),
-          execFileAsync('sysctl', ['-n', 'kern.num_files', 'kern.maxfiles']).catch(() => ''),
-          needMacDisplayCache
-            ? execFileAsync('system_profiler', ['SPDisplaysDataType', '-json']).catch(() => '')
-            : Promise.resolve(''),
-          collectGpus
-            ? execFileAsync('ioreg', ['-r', '-d', '1', '-w', '0', '-c', 'IOAccelerator']).catch(() => '')
-            : Promise.resolve(''),
-        ])
+      const [
+        vmStatOut,
+        swapOut,
+        dfOut,
+        iostatOut,
+        netstatOut,
+        tcpRes,
+        udpRes,
+        psOut,
+        fdOut,
+        macDisplaysOut,
+        ioregGpuOut,
+      ] = await Promise.all([
+        toggles.memory ? execFileAsync('vm_stat', []).catch(() => '') : Promise.resolve(''),
+        toggles.memory ? execFileAsync('sysctl', ['-n', 'vm.swapusage']).catch(() => '') : Promise.resolve(''),
+        toggles.disks ? execFileAsync('df', ['-kPi']).catch(() => '') : Promise.resolve(''),
+        toggles.disks ? execFileAsync('iostat', ['-d', '-I', '-c', '1']).catch(() => '') : Promise.resolve(''),
+        toggles.network ? execFileAsync('netstat', ['-ibn']).catch(() => '') : Promise.resolve(''),
+        toggles.network || needRefreshPorts
+          ? execFileAsync('netstat', ['-anv', '-p', 'tcp']).then(
+              (out) => ({ ok: true, out }),
+              () => ({ ok: false, out: '' }),
+            )
+          : Promise.resolve({ ok: false, out: '' }),
+        needRefreshPorts
+          ? execFileAsync('netstat', ['-anv', '-p', 'udp']).then(
+              (out) => ({ ok: true, out }),
+              () => ({ ok: false, out: '' }),
+            )
+          : Promise.resolve({ ok: false, out: '' }),
+        execFileAsync('ps', ['-A', '-o', 'stat=']).catch(() => ''),
+        execFileAsync('sysctl', ['-n', 'kern.num_files', 'kern.maxfiles']).catch(() => ''),
+        needMacDisplayCache
+          ? execFileAsync('system_profiler', ['SPDisplaysDataType', '-json']).catch(() => '')
+          : Promise.resolve(''),
+        collectGpus
+          ? execFileAsync('ioreg', ['-r', '-d', '1', '-w', '0', '-c', 'IOAccelerator']).catch(() => '')
+          : Promise.resolve(''),
+      ])
+      const tcpOut = tcpRes.out
+      if (needRefreshPorts) {
+        const nextPorts = await collectMacPorts(execFileAsync, {
+          tcpOut: tcpRes.out,
+          udpOut: udpRes.out,
+          tcpOk: tcpRes.ok,
+          udpOk: udpRes.ok,
+          commandTimeoutMs: COMMAND_TIMEOUT_MS,
+        }).catch(() => null)
+        if (nextPorts !== null) {
+          this.cachedPorts = nextPorts
+          this.lastPortsCollectTs = now
+        }
+      }
+      if (collectPorts && this.cachedPorts !== null) {
+        ports = this.cachedPorts
+      }
       if (needMacDisplayCache) {
         this.cachedMacDisplayGpus = macDisplaysOut ? parseMacDisplaysJson(macDisplaysOut) : []
       }
@@ -2346,6 +2426,22 @@ export class LocalCollector {
           sockets = parseLinuxTcpStates(tcpOut, tcp6Out)
         }
       }
+      if (needRefreshPorts) {
+        const nextPorts = await collectLinuxPorts(
+          execFileAsync,
+          tcpOut,
+          tcp6Out,
+          procEntries,
+          COMMAND_TIMEOUT_MS,
+        ).catch(() => null)
+        if (nextPorts !== null) {
+          this.cachedPorts = nextPorts
+          this.lastPortsCollectTs = now
+        }
+      }
+      if (collectPorts && this.cachedPorts !== null) {
+        ports = this.cachedPorts
+      }
       const pidCount = procEntries.filter((entry) => /^\d+$/.test(entry)).length
       if (pidCount > 0 || statOut) {
         processes = parseLinuxProcesses(statOut, pidCount)
@@ -2413,6 +2509,16 @@ export class LocalCollector {
       if (toggles.disks && (!disks || disks.length === 0)) {
         disks = await collectWindowsDisksFallback()
       }
+      if (needRefreshPorts) {
+        const nextPorts = await this.collectWindowsPortsSafe().catch(() => null)
+        if (nextPorts !== null) {
+          this.cachedPorts = nextPorts
+          this.lastPortsCollectTs = now
+        }
+      }
+      if (collectPorts && this.cachedPorts !== null) {
+        ports = this.cachedPorts
+      }
     } else if (toggles.memory) {
       const freeBytes = os.freemem()
       const usedBytes = Math.max(0, totalMem - freeBytes)
@@ -2458,6 +2564,7 @@ export class LocalCollector {
       ...(diskIo !== undefined ? { diskIo } : {}),
       ...(network !== undefined ? { network } : {}),
       ...(sockets ? { sockets } : {}),
+      ...(ports !== undefined ? { ports } : {}),
       ...(processes ? { processes } : {}),
       ...(fileDescriptors ? { fileDescriptors } : {}),
       ...(gpus && gpus.length > 0 ? { gpus } : {}),

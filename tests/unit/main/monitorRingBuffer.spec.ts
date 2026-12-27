@@ -568,4 +568,60 @@ describe('MonitorStore', () => {
     expect(corrupted.topicPrefix).to.equal('')
     expect(corrupted.customTopics).to.deep.equal([])
   })
+
+  it('tracks portCount on upsertMetrics and restores/resets it during encrypted reprocessing', () => {
+    const buffer = new MonitorRingBuffer(10)
+    const now = 1_700_000_000_000
+    const metricsWithPorts: MonitorMetricsPayload = {
+      ...makeMetrics('srv-01', now, 35),
+      ip: '10.0.0.12',
+      ips: ['10.0.0.12'],
+      gpus: [{ index: 0, name: 'RTX 4090', usagePercent: 60 }],
+      ports: [
+        { protocol: 'tcp', address: '0.0.0.0', port: 1883, state: 'LISTEN', pid: 100, processName: 'emqx' },
+        { protocol: 'tcp', address: '::', port: 1883, state: 'LISTEN', pid: 100, processName: 'emqx' },
+        { protocol: 'udp', address: '0.0.0.0', port: 53, state: 'UNCONN', pid: 200, processName: 'dnsmasq' },
+      ],
+    }
+
+    const snap = buffer.upsertMetrics(metricsWithPorts, now)
+    expect(snap.portCount).to.equal(2)
+
+    const encBuffer = new MonitorRingBuffer(10)
+    const envelope = encryptMonitorPayload(JSON.stringify(metricsWithPorts), 'secret-key')
+    const rawPayload = JSON.stringify(envelope)
+    encBuffer.recordMessage('srv-enc', {
+      ts: now,
+      topic: 'telemetry/nodes/srv-enc/metrics',
+      kind: 'metrics',
+      encrypted: true,
+      decryptState: 'locked',
+      rawPayload,
+    })
+    encBuffer.upsertEncryptedState('srv-enc', rawPayload, 'locked', undefined, now)
+    expect(encBuffer.getSnapshots(now)[0].portCount).to.equal(0)
+
+    expect(encBuffer.reprocessEncryptedMessages(true, 'secret-key', decryptMonitorPayload)).to.equal(true)
+    const unlocked = encBuffer.getSnapshots(now)[0]
+    expect(unlocked.portCount).to.equal(2)
+    expect(unlocked.gpuCount).to.equal(1)
+    expect(unlocked.maxGpuPercent).to.equal(60)
+    expect(unlocked.ip).to.equal('10.0.0.12')
+
+    expect(encBuffer.reprocessEncryptedMessages(false, '', decryptMonitorPayload)).to.equal(true)
+    const relocked = encBuffer.getSnapshots(now)[0]
+    expect(relocked.portCount).to.equal(0)
+    expect(relocked.gpuCount).to.equal(0)
+    expect(relocked.maxGpuPercent).to.equal(null)
+    expect(relocked.ip).to.equal(undefined)
+    expect(relocked.ips).to.equal(undefined)
+
+    expect(encBuffer.reprocessEncryptedMessages(true, 'wrong-key', decryptMonitorPayload)).to.equal(true)
+    const failed = encBuffer.getSnapshots(now)[0]
+    expect(failed.portCount).to.equal(0)
+    expect(failed.gpuCount).to.equal(0)
+    expect(failed.maxGpuPercent).to.equal(null)
+    expect(failed.ip).to.equal(undefined)
+    expect(failed.ips).to.equal(undefined)
+  })
 })

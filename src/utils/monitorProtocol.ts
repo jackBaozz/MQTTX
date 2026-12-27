@@ -6,9 +6,11 @@ export const MIN_INTERVAL_SEC = 1
 export const MAX_INTERVAL_SEC = 999
 export const MAX_HISTORY_POINTS = 720
 export const MIN_STALE_TIMEOUT_SEC = 30
+export const MAX_COLLECTED_PORTS = 256
 
 export type MonitorPlatform = 'darwin' | 'win32' | 'linux' | 'unknown'
 export type MonitorSource = 'local' | 'prometheus'
+export type MonitorPortProtocol = 'tcp' | 'udp'
 export type NodeOnlineState = 'online' | 'stale' | 'offline'
 export type NodeDecryptState = 'plaintext' | 'decrypted' | 'locked' | 'failed'
 export type MonitorWindowMinutes = 0 | 1 | 5 | 15 | 60
@@ -123,6 +125,16 @@ export interface MonitorSocketMetric {
   tcpTotal: number
 }
 
+export interface MonitorPortMetric {
+  protocol: MonitorPortProtocol
+  address: string
+  port: number
+  state?: string
+  pid?: number
+  processName?: string
+  processPath?: string
+}
+
 export interface MonitorProcessMetric {
   total: number
   running?: number
@@ -179,6 +191,7 @@ export interface MonitorMetricsPayload {
   diskIo?: MonitorDiskIoMetric[]
   network?: MonitorNetworkMetric[]
   sockets?: MonitorSocketMetric
+  ports?: MonitorPortMetric[]
   processes?: MonitorProcessMetric
   fileDescriptors?: MonitorFileDescriptorMetric
   gpus?: MonitorGpuMetric[]
@@ -266,6 +279,7 @@ export interface NodeSnapshot {
   maxDiskPercent: number | null
   gpuCount?: number
   maxGpuPercent?: number | null
+  portCount?: number
   rxBytesPerSec: number
   txBytesPerSec: number
   encrypted?: boolean
@@ -281,7 +295,17 @@ export interface ProducerMetricToggles {
   disks: boolean
   network: boolean
   gpus?: boolean
+  ports?: boolean
 }
+
+export const DEFAULT_PRODUCER_METRIC_TOGGLES: Readonly<Required<ProducerMetricToggles>> = Object.freeze({
+  cpu: true,
+  memory: true,
+  disks: true,
+  network: true,
+  gpus: true,
+  ports: true,
+})
 
 export interface ProducerTaskConfig {
   id: string
@@ -388,8 +412,10 @@ export interface MonitorUpdateEvent {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
+export const stripIpv6Scope = (addr: string): string => addr.trim().replace(/%[^/]+/, '')
+
 export const isLinkLocalIpv6 = (addr: string): boolean => {
-  const clean = addr.trim().replace(/%[^/]+/, '')
+  const clean = stripIpv6Scope(addr)
   return /^fe[89ab][0-9a-f]:/i.test(clean)
 }
 
@@ -461,6 +487,31 @@ export const pickSystemDisk = (
       : disks.find((d) => d.mount.trim() === '/')
   const picked = matched ?? disks[0]
   return { mount: picked.mount, usagePercent: picked.usagePercent }
+}
+
+/**
+ * Counts unique active ports per protocol so dual-stack bindings (0.0.0.0:80 + :::80)
+ * count once per protocol while tcp:53 + udp:53 count separately (`tcp + udp === total`).
+ */
+export const countActivePorts = (
+  ports?: MonitorPortMetric[],
+): { total: number; tcp: number; udp: number; entries: number } => {
+  if (!Array.isArray(ports) || ports.length === 0) {
+    return { total: 0, tcp: 0, udp: 0, entries: 0 }
+  }
+  const tcpPorts = new Set<number>()
+  const udpPorts = new Set<number>()
+  for (const item of ports) {
+    if (!item || !Number.isInteger(item.port) || item.port < 1 || item.port > 65535) continue
+    if (item.protocol === 'tcp') tcpPorts.add(item.port)
+    else if (item.protocol === 'udp') udpPorts.add(item.port)
+  }
+  return {
+    total: tcpPorts.size + udpPorts.size,
+    tcp: tcpPorts.size,
+    udp: udpPorts.size,
+    entries: ports.length,
+  }
 }
 
 const isFiniteNonNegative = (value: unknown): value is number =>
@@ -873,6 +924,33 @@ const normalizeSocketMetric = (value: unknown): MonitorSocketMetric | null => {
   }
 }
 
+const normalizePortMetric = (item: unknown): MonitorPortMetric | null => {
+  if (!isRecord(item)) return null
+  const rawProto = typeof item.protocol === 'string' ? item.protocol.trim().toLowerCase() : ''
+  if (rawProto !== 'tcp' && rawProto !== 'udp') return null
+  if (typeof item.port !== 'number' || !Number.isFinite(item.port) || !Number.isInteger(item.port)) return null
+  if (item.port < 1 || item.port > 65535) return null
+  const address = typeof item.address === 'string' && item.address.trim() ? item.address.trim() : '*'
+  const metric: MonitorPortMetric = {
+    protocol: rawProto,
+    address,
+    port: item.port,
+  }
+  if (typeof item.state === 'string' && item.state.trim()) {
+    metric.state = item.state.trim().slice(0, 32)
+  }
+  if (typeof item.pid === 'number' && Number.isFinite(item.pid) && Number.isInteger(item.pid) && item.pid >= 0) {
+    metric.pid = item.pid
+  }
+  if (typeof item.processName === 'string' && item.processName.trim()) {
+    metric.processName = item.processName.trim().slice(0, 256)
+  }
+  if (typeof item.processPath === 'string' && item.processPath.trim()) {
+    metric.processPath = item.processPath.trim().slice(0, 1024)
+  }
+  return metric
+}
+
 const normalizeProcessMetric = (value: unknown): MonitorProcessMetric | null => {
   if (!isRecord(value)) return null
   if (!isFiniteNonNegative(value.total)) return null
@@ -1063,6 +1141,14 @@ export const validateMetricsPayload = (input: unknown): MonitorMetricsPayload | 
   if (input.sockets !== undefined) {
     const sockets = normalizeSocketMetric(input.sockets)
     if (sockets) payload.sockets = sockets
+  }
+
+  if (input.ports !== undefined) {
+    if (!Array.isArray(input.ports)) return null
+    payload.ports = input.ports
+      .map(normalizePortMetric)
+      .filter((p): p is MonitorPortMetric => p !== null)
+      .slice(0, MAX_COLLECTED_PORTS)
   }
 
   if (input.processes !== undefined) {

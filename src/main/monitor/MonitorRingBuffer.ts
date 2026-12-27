@@ -11,6 +11,7 @@ import {
   NodeRawMessage,
   NodeSnapshot,
   computeNodeStatus,
+  countActivePorts,
   extractHostIpsFromMetrics,
   makeNodeKey,
   validateMetricsPayload,
@@ -142,6 +143,7 @@ const buildEmptySnapshot = (nodeId: string, now: number, meta?: SourceMeta): Nod
   maxDiskPercent: null,
   gpuCount: 0,
   maxGpuPercent: null,
+  portCount: 0,
   rxBytesPerSec: 0,
   txBytesPerSec: 0,
 })
@@ -256,6 +258,7 @@ export class MonitorRingBuffer {
     const netErrorsTotal = calcNetErrorsTotal(payload)
     const maxDiskPercent = calcMaxDiskPercent(payload)
     const gpuSummary = calcGpuSummary(payload)
+    const portCount = countActivePorts(payload.ports).total
     const hostIps = extractHostIpsFromMetrics(payload)
     const entryKey = makeNodeKey(sourceId, payload.nodeId)
     const existing = this.entries.get(entryKey)
@@ -284,6 +287,7 @@ export class MonitorRingBuffer {
       maxDiskPercent,
       gpuCount: gpuSummary.gpuCount,
       maxGpuPercent: gpuSummary.maxGpuPercent,
+      portCount,
       rxBytesPerSec: net.rx,
       txBytesPerSec: net.tx,
       ...(rawMeta
@@ -414,6 +418,8 @@ export class MonitorRingBuffer {
       lastSeenTs: now,
       explicitStatus: 'online',
       status: 'online',
+      ip: undefined,
+      ips: undefined,
       encrypted: true,
       decryptState,
       decryptError,
@@ -427,6 +433,7 @@ export class MonitorRingBuffer {
       maxDiskPercent: null,
       gpuCount: 0,
       maxGpuPercent: null,
+      portCount: 0,
       rxBytesPerSec: 0,
       txBytesPerSec: 0,
     }
@@ -490,11 +497,16 @@ export class MonitorRingBuffer {
             decryptError: undefined,
             lastDecryptedPayload: undefined,
             latestMetrics: undefined,
+            ip: undefined,
+            ips: undefined,
             cpuPercent: null,
             memPercent: null,
             memUsedBytes: null,
             memTotalBytes: null,
             maxDiskPercent: null,
+            gpuCount: 0,
+            maxGpuPercent: null,
+            portCount: 0,
             rxBytesPerSec: 0,
             txBytesPerSec: 0,
           }
@@ -564,6 +576,9 @@ export class MonitorRingBuffer {
         const p = latestMetricsPayload.payload
         const net = calcTotalNetworkRate(p)
         const maxDiskPercent = calcMaxDiskPercent(p)
+        const gpuSummary = calcGpuSummary(p)
+        const portCount = countActivePorts(p.ports).total
+        const hostIps = extractHostIpsFromMetrics(p)
         entry.history = rebuiltHistory.slice(-this.maxPoints)
         const lastSeenTs = Math.max(entry.snapshot.lastSeenTs, p.ts)
         entry.snapshot = {
@@ -573,6 +588,8 @@ export class MonitorRingBuffer {
           platform: p.platform,
           osVersion: p.osVersion,
           arch: p.arch,
+          ...(hostIps.ip ? { ip: hostIps.ip } : {}),
+          ...(hostIps.ips ? { ips: hostIps.ips } : {}),
           source: p.source,
           intervalSec: p.intervalSec || DEFAULT_INTERVAL_SEC,
           uptimeSec: p.uptimeSec,
@@ -585,6 +602,9 @@ export class MonitorRingBuffer {
           memUsedBytes: p.memory ? p.memory.usedBytes : null,
           memTotalBytes: p.memory ? p.memory.totalBytes : null,
           maxDiskPercent,
+          gpuCount: gpuSummary.gpuCount,
+          maxGpuPercent: gpuSummary.maxGpuPercent,
+          portCount,
           rxBytesPerSec: net.rx,
           txBytesPerSec: net.tx,
           encrypted: true,
@@ -615,11 +635,16 @@ export class MonitorRingBuffer {
           lastRawPayload: lastEncryptedMsg.rawPayload,
           lastDecryptedPayload: undefined,
           latestMetrics: undefined,
+          ip: undefined,
+          ips: undefined,
           cpuPercent: null,
           memPercent: null,
           memUsedBytes: null,
           memTotalBytes: null,
           maxDiskPercent: null,
+          gpuCount: 0,
+          maxGpuPercent: null,
+          portCount: 0,
           rxBytesPerSec: 0,
           txBytesPerSec: 0,
         }

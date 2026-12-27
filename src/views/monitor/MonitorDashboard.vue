@@ -390,6 +390,10 @@
                 <span class="ov-label">{{ $t('monitor.tcpSockets') }}</span>
                 <span class="ov-value">{{ selectedSocketText }}</span>
               </div>
+              <div v-if="selectedPortText" class="overview-item">
+                <span class="ov-label">{{ $t('monitor.activePorts') }}</span>
+                <span class="ov-value">{{ selectedPortText }}</span>
+              </div>
             </div>
           </div>
 
@@ -623,6 +627,8 @@
               </el-table-column>
             </el-table>
           </div>
+
+          <MonitorPortsPanel v-if="hasSelectedPortInfo" :ports="selectedPorts" />
         </template>
       </main>
     </div>
@@ -778,6 +784,7 @@ import {
   MonitorGpuMetric,
   MonitorNetworkMetric,
   MonitorPlatform,
+  MonitorPortMetric,
   MonitorStatePayload,
   MonitorTimelineMessage,
   MonitorUpdateEvent,
@@ -789,6 +796,7 @@ import {
   NodeSnapshot,
   ProducerRuntimeState,
   ProducerTaskConfig,
+  countActivePorts,
   extractHostIpsFromMetrics,
   getDefaultConsumerConfig,
   isLinkLocalIpv6,
@@ -799,6 +807,7 @@ import MonitorMessageTimeline from './MonitorMessageTimeline.vue'
 import MonitorTrendChart, { MonitorTrendSeries } from './MonitorTrendChart.vue'
 import MonitorSourceDialog from './MonitorSourceDialog.vue'
 import MonitorTopicManagerDialog from './MonitorTopicManagerDialog.vue'
+import MonitorPortsPanel from './MonitorPortsPanel.vue'
 
 export default defineComponent({
   name: 'MonitorDashboard',
@@ -807,6 +816,7 @@ export default defineComponent({
     MonitorTrendChart,
     MonitorSourceDialog,
     MonitorTopicManagerDialog,
+    MonitorPortsPanel,
   },
   data() {
     return {
@@ -1088,13 +1098,25 @@ export default defineComponent({
       if (!s) return ''
       return `EST:${s.tcpEstablished} · LSN:${s.tcpListen} · TW:${s.tcpTimeWait} · CW:${s.tcpCloseWait}`
     },
+    selectedPorts(): MonitorPortMetric[] {
+      return this.selectedNode?.latestMetrics?.ports ?? []
+    },
+    hasSelectedPortInfo(): boolean {
+      return Array.isArray(this.selectedNode?.latestMetrics?.ports)
+    },
+    selectedPortText(): string {
+      if (!this.hasSelectedPortInfo) return ''
+      const summary = countActivePorts(this.selectedPorts)
+      return `${summary.total} (TCP:${summary.tcp} · UDP:${summary.udp})`
+    },
     hasSystemOverview(): boolean {
       return Boolean(
         this.selectedLoadText ||
         this.selectedSwapText ||
         this.selectedProcessText ||
         this.selectedFdText ||
-        this.selectedSocketText,
+        this.selectedSocketText ||
+        this.selectedPortText,
       )
     },
     historyTimestamps(): number[] {

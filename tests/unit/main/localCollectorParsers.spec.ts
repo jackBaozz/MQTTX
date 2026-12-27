@@ -1,8 +1,12 @@
 import os from 'os'
 import { expect } from 'chai'
 import {
+  attachProcessInfoToPorts,
+  buildWindowsProcessLookupScript,
   collectInterfaceMaps,
+  collectMacPorts,
   collectWindowsDisksFallback,
+  collectWindowsPorts,
   computeCpuMetrics,
   computeCpuUsagePercent,
   computeDiskIoRates,
@@ -21,19 +25,26 @@ import {
   parseLinuxFileNr,
   parseLinuxMeminfo,
   parseLinuxNetDev,
+  parseLinuxProcNetPorts,
   parseLinuxProcesses,
+  parseLinuxSsPorts,
   parseLinuxTcpStates,
   parseMacDisplaysJson,
   parseMacFileDescriptors,
   parseMacIoregGpuStats,
   parseMacIostat,
   parseMacNetstat,
+  parseMacNetstatPorts,
   parseMacProcesses,
+  parseMacPsCommMap,
   parseMacSwapUsage,
   parseMacTcpStates,
   parseMacVmStat,
   parseNvidiaSmiCsv,
   parseWindowsDiskAndNetJson,
+  parseWindowsNetstatPorts,
+  parseWindowsPortsJson,
+  parseWindowsProcessMapJson,
   parseWindowsSystemJson,
 } from '@/main/monitor/collectors/localCollector'
 
@@ -845,5 +856,305 @@ describe('localCollector parsers', () => {
       temperatureC: 59,
       fanSpeedPercent: 40,
     })
+  })
+
+  it('parses Windows netstat -ano ports and process lookup JSON (English & localized)', () => {
+    const netstatOut = [
+      '活动连接',
+      '',
+      '  协议   本地地址               外部地址               状态           PID',
+      '  TCP    0.0.0.0:135            0.0.0.0:0              LISTENING       904',
+      '  TCP    0.0.0.0:1883           0.0.0.0:0              LISTENING       4120',
+      '  TCP    10.0.0.5:50000         10.0.0.8:1883          ESTABLISHED     4120',
+      '  TCP    127.0.0.1:8080         127.0.0.1:50001        TIME_WAIT       0',
+      '  TCP    [::]:1883              [::]:0                 LISTENING       4120',
+      '  TCP    [fe80::1%12]:445       [::]:0                 LISTENING       4',
+      '  UDP    0.0.0.0:53             *:*                                    1200',
+      '  UDP    [::]:53                *:*                                    1200',
+    ].join('\r\n')
+    const basePorts = parseWindowsNetstatPorts(netstatOut)
+    expect(basePorts).to.deep.equal([
+      { protocol: 'udp', address: '::', port: 53, state: 'UNCONN', pid: 1200 },
+      { protocol: 'udp', address: '0.0.0.0', port: 53, state: 'UNCONN', pid: 1200 },
+      { protocol: 'tcp', address: '0.0.0.0', port: 135, state: 'LISTEN', pid: 904 },
+      { protocol: 'tcp', address: 'fe80::1', port: 445, state: 'LISTEN', pid: 4 },
+      { protocol: 'tcp', address: '::', port: 1883, state: 'LISTEN', pid: 4120 },
+      { protocol: 'tcp', address: '0.0.0.0', port: 1883, state: 'LISTEN', pid: 4120 },
+    ])
+
+    const script = buildWindowsProcessLookupScript([4120, 4, 4120, -1])
+    expect(script).to.include('4120=$true')
+    expect(script).to.include('4=$true')
+    expect(script).to.not.include('-1=$true')
+    expect(script).to.include('Win32_Process')
+
+    const procMap = parseWindowsProcessMapJson(
+      `\uFEFF${JSON.stringify({
+        '4': { name: 'System', path: '' },
+        '904': { name: 'svchost.exe', path: 'C:\\Windows\\System32\\svchost.exe' },
+        '1200': { name: '', path: 'C:\\服务\\dns.exe' },
+        '4120': { name: 'node.exe', path: 'C:\\Program Files\\nodejs\\node.exe' },
+      })}`,
+    )
+    expect(parseWindowsProcessMapJson('{invalid')).to.deep.equal({})
+
+    const enriched = attachProcessInfoToPorts(basePorts, procMap)
+    expect(enriched.find((p) => p.port === 445)).to.deep.include({ pid: 4, processName: 'System' })
+    expect(enriched.find((p) => p.port === 445)?.processPath).to.equal(undefined)
+    expect(enriched.find((p) => p.port === 53 && p.address === '0.0.0.0')).to.deep.include({
+      processName: 'dns.exe',
+      processPath: 'C:\\服务\\dns.exe',
+    })
+    expect(enriched.find((p) => p.port === 1883 && p.address === '0.0.0.0')).to.deep.include({
+      processName: 'node.exe',
+      processPath: 'C:\\Program Files\\nodejs\\node.exe',
+    })
+  })
+
+  it('parses macOS netstat -anv TCP states, ports (Sequoia & legacy headers), and ps -ww paths', () => {
+    const sequoiaTcp = [
+      'Active Internet connections (including servers)',
+      'Proto Recv-Q Send-Q  Local Address          Foreign Address        (state)          rxbytes      txbytes  rhiwat  shiwat    pid   epid state',
+      'tcp4       0      0  127.0.0.1.58481        *.*                    LISTEN                 0            0  131072  131072  62926      0 00000',
+      'tcp46      0      0  *.1883                 *.*                    LISTEN                 0            0  131072  131072    465      0 00100',
+      'tcp4       0      0  127.0.0.1.80           127.0.0.1.50000        ESTABLISHED            0            0  131072  131072    465      0 00100',
+      'tcp6       0      0  ::1.8083               *.*                    LISTEN                 0            0  131072  131072    475      0 00100',
+    ].join('\n')
+    const sequoiaUdp = [
+      'Active Internet connections (including servers)',
+      'Proto Recv-Q Send-Q  Local Address          Foreign Address        (state)          rxbytes      txbytes  rhiwat  shiwat    pid   epid state',
+      'udp4       0      0  *.5353                 *.*                                           0          408  786896    9216    130      0 00180',
+      'udp4       0      0  192.168.1.5.63427      175.6.157.110.3478                            0          576 4194304 4194304   1114      0 00182',
+      'udp4       0      0  *.*                    *.*                                           0            0  786896    9216   9130      0 00080',
+    ].join('\n')
+    expect(parseMacTcpStates(sequoiaTcp)).to.deep.equal({
+      tcpEstablished: 1,
+      tcpListen: 3,
+      tcpTimeWait: 0,
+      tcpCloseWait: 0,
+      tcpSynSent: 0,
+      tcpTotal: 4,
+    })
+    const macPorts = parseMacNetstatPorts(sequoiaTcp, sequoiaUdp)
+    expect(macPorts).to.deep.equal([
+      { protocol: 'tcp', address: '*', port: 1883, state: 'LISTEN', pid: 465 },
+      { protocol: 'udp', address: '0.0.0.0', port: 5353, state: 'UNCONN', pid: 130 },
+      { protocol: 'tcp', address: '::1', port: 8083, state: 'LISTEN', pid: 475 },
+      { protocol: 'tcp', address: '127.0.0.1', port: 58481, state: 'LISTEN', pid: 62926 },
+    ])
+
+    const legacyTcp = [
+      'Proto Recv-Q Send-Q  Local Address          Foreign Address        (state)     rhiwat shiwat    pid   epid',
+      'tcp4       0      0  *.7000                 *.*                    LISTEN      131072 131072    475      0',
+      'tcp4       0      0  *.7000                 *.*                    LISTEN      131072 131072    475      0',
+    ].join('\n')
+    expect(parseMacNetstatPorts(legacyTcp, '')).to.deep.equal([
+      { protocol: 'tcp', address: '0.0.0.0', port: 7000, state: 'LISTEN', pid: 475 },
+    ])
+
+    const psOut = [
+      '  465 /usr/libexec/rapportd',
+      '  475 /Applications/My App.app/Contents/MacOS/My App',
+      '  130 syslogd',
+    ].join('\n')
+    const psMap = parseMacPsCommMap(psOut)
+    expect(psMap).to.deep.equal({
+      465: { name: 'rapportd', path: '/usr/libexec/rapportd' },
+      475: { name: 'My App', path: '/Applications/My App.app/Contents/MacOS/My App' },
+      130: { name: 'syslogd' },
+    })
+    const enriched = attachProcessInfoToPorts(macPorts, psMap)
+    expect(enriched[0]).to.deep.include({ processName: 'rapportd', processPath: '/usr/libexec/rapportd' })
+    expect(enriched[1]).to.deep.include({ processName: 'syslogd' })
+    expect(enriched[2]).to.deep.include({
+      processName: 'My App',
+      processPath: '/Applications/My App.app/Contents/MacOS/My App',
+    })
+  })
+
+  it('parses Windows PowerShell ports JSON and localized netstat listening states', async () => {
+    expect(parseWindowsPortsJson('')).to.deep.equal({ ok: false, tcpOk: false, udpOk: false, ports: [] })
+    expect(parseWindowsPortsJson('{bad')).to.deep.equal({ ok: false, tcpOk: false, udpOk: false, ports: [] })
+
+    const single = parseWindowsPortsJson(
+      `\uFEFF${JSON.stringify({
+        ok: true,
+        ports: { protocol: 'tcp', address: 'fe80::1%12', port: 445, state: 'LISTEN', pid: 4 },
+        procs: { '4': { name: 'System', path: '' } },
+      })}`,
+    )
+    expect(single).to.deep.equal({
+      ok: true,
+      tcpOk: true,
+      udpOk: true,
+      ports: [{ protocol: 'tcp', address: 'fe80::1', port: 445, state: 'LISTEN', pid: 4, processName: 'System' }],
+    })
+
+    const partial = parseWindowsPortsJson(
+      JSON.stringify({
+        ok: false,
+        tcpOk: false,
+        udpOk: true,
+        ports: [{ protocol: 'udp', address: '0.0.0.0', port: 53, state: 'UNCONN', pid: null }],
+        procs: {},
+      }),
+    )
+    expect(partial.ok).to.equal(false)
+    expect(partial.tcpOk).to.equal(false)
+    expect(partial.udpOk).to.equal(true)
+    expect(partial.ports[0].pid).to.equal(undefined)
+
+    const mergedWin = await collectWindowsPorts({
+      initialized: false,
+      coldTimeoutMs: 12000,
+      runPs: async (script) => {
+        if (script.includes('Get-NetTCPConnection')) {
+          return JSON.stringify({
+            ok: false,
+            tcpOk: false,
+            udpOk: true,
+            ports: [{ protocol: 'udp', address: '0.0.0.0', port: 53, state: 'UNCONN', pid: 1200 }],
+            procs: { '1200': { name: 'dns.exe', path: 'C:\\Windows\\dns.exe' } },
+          })
+        }
+        return JSON.stringify({ '4120': { name: 'node.exe', path: 'C:\\Program Files\\nodejs\\node.exe' } })
+      },
+      execFn: async () =>
+        ['  TCP    0.0.0.0:1883    0.0.0.0:0    LISTENING    4120', '  UDP    0.0.0.0:53    *:*    9999'].join('\r\n'),
+    })
+    expect(mergedWin.initialized).to.equal(false)
+    expect(mergedWin.ports).to.deep.equal([
+      {
+        protocol: 'udp',
+        address: '0.0.0.0',
+        port: 53,
+        state: 'UNCONN',
+        pid: 1200,
+        processName: 'dns.exe',
+        processPath: 'C:\\Windows\\dns.exe',
+      },
+      {
+        protocol: 'tcp',
+        address: '0.0.0.0',
+        port: 1883,
+        state: 'LISTEN',
+        pid: 4120,
+        processName: 'node.exe',
+        processPath: 'C:\\Program Files\\nodejs\\node.exe',
+      },
+    ])
+
+    const failedWin = await collectWindowsPorts({
+      initialized: false,
+      coldTimeoutMs: 12000,
+      runPs: async () => {
+        throw new Error('ps failed')
+      },
+      execFn: async () => {
+        throw new Error('netstat failed')
+      },
+    })
+    expect(failedWin).to.deep.equal({ ports: null, initialized: false })
+
+    const failedMac = await collectMacPorts(
+      async () => {
+        throw new Error('ps failed')
+      },
+      { tcpOut: '', udpOut: '', tcpOk: false, udpOk: false },
+    )
+    expect(failedMac).to.equal(null)
+
+    const multi = parseWindowsPortsJson(
+      JSON.stringify({
+        ok: true,
+        ports: [
+          { protocol: 'tcp', address: '0.0.0.0', port: 1883, state: 'LISTEN', pid: 4120 },
+          { protocol: 'udp', address: '::', port: 53, state: 'UNCONN', pid: 1200 },
+        ],
+        procs: {
+          '1200': { name: '', path: 'C:\\服务\\dns.exe' },
+          '4120': { name: 'node.exe', path: 'C:\\Program Files\\nodejs\\node.exe' },
+        },
+      }),
+    )
+    expect(multi.ok).to.equal(true)
+    expect(multi.tcpOk).to.equal(true)
+    expect(multi.udpOk).to.equal(true)
+    expect(multi.ports).to.deep.equal([
+      {
+        protocol: 'udp',
+        address: '::',
+        port: 53,
+        state: 'UNCONN',
+        pid: 1200,
+        processName: 'dns.exe',
+        processPath: 'C:\\服务\\dns.exe',
+      },
+      {
+        protocol: 'tcp',
+        address: '0.0.0.0',
+        port: 1883,
+        state: 'LISTEN',
+        pid: 4120,
+        processName: 'node.exe',
+        processPath: 'C:\\Program Files\\nodejs\\node.exe',
+      },
+    ])
+
+    const localizedNetstat = [
+      'Aktive Verbindungen',
+      '  TCP    0.0.0.0:8080           0.0.0.0:0              ABHÖREN         3333',
+      '  TCP    10.0.0.5:50000         10.0.0.8:443           HERGESTELLT     3333',
+      '  TCP    127.0.0.1:9000         0.0.0.0:0              TIME_WAIT       0',
+    ].join('\r\n')
+    expect(parseWindowsNetstatPorts(localizedNetstat)).to.deep.equal([
+      { protocol: 'tcp', address: '0.0.0.0', port: 8080, state: 'LISTEN', pid: 3333 },
+    ])
+  })
+
+  it('parses Linux ss -tulnp and /proc/net fallback ports', () => {
+    const ssOut = [
+      'Netid State  Recv-Q Send-Q Local Address:Port  Peer Address:Port Process',
+      'tcp   LISTEN 0      128    0.0.0.0:22          0.0.0.0:*',
+      'tcp   LISTEN 0      511    *:80                *:*               users:(("nginx",pid=101,fd=6),("nginx",pid=102,fd=6))',
+      'tcp   LISTEN 0      128    0.0.0.0:2222        0.0.0.0:*         users:(("sshd",1052,3))',
+      'tcp   LISTEN 0      128    127.0.0.1:9090      0.0.0.0:*         users:(("My  App",pid=707,fd=4))',
+      'tcp   ESTAB  0      0      10.0.0.2:443        10.0.0.9:51234    users:(("nginx",pid=101,fd=9))',
+      'udp   UNCONN 0      0      127.0.0.53%lo:53    0.0.0.0:*         users:(("systemd-resolve",pid=55,fd=12))',
+    ].join('\n')
+    expect(parseLinuxSsPorts(ssOut)).to.deep.equal([
+      { protocol: 'tcp', address: '0.0.0.0', port: 22, state: 'LISTEN' },
+      { protocol: 'udp', address: '127.0.0.53', port: 53, state: 'UNCONN', pid: 55, processName: 'systemd-resolve' },
+      { protocol: 'tcp', address: '*', port: 80, state: 'LISTEN', pid: 101, processName: 'nginx' },
+      { protocol: 'tcp', address: '*', port: 80, state: 'LISTEN', pid: 102, processName: 'nginx' },
+      { protocol: 'tcp', address: '0.0.0.0', port: 2222, state: 'LISTEN', pid: 1052, processName: 'sshd' },
+      { protocol: 'tcp', address: '127.0.0.1', port: 9090, state: 'LISTEN', pid: 707, processName: 'My  App' },
+    ])
+
+    const procTcp = [
+      '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode',
+      '   0: 00000000:075B 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 12345 1',
+      '   1: 0100007F:0050 0100007F:C350 01 00000000:00000000 00:00000000 00000000     0        0 12346 1',
+    ].join('\n')
+    const procTcp6 = [
+      '  sl  local_address                         remote_address                        st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode',
+      '   0: 00000000000000000000000000000000:01BB 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 22345 1',
+    ].join('\n')
+    const procUdp = [
+      '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode',
+      '   0: 0100007F:0035 00000000:0000 07 00000000:00000000 00:00000000 00000000     0        0 32345 1',
+      '   1: 0500A8C0:D431 08080808:0035 07 00000000:00000000 00:00000000 00000000     0        0 32346 1',
+    ].join('\n')
+    expect(
+      parseLinuxProcNetPorts(procTcp, procTcp6, procUdp, '', {
+        '12345': 888,
+        '22345': 999,
+        '32345': 777,
+      }),
+    ).to.deep.equal([
+      { protocol: 'udp', address: '127.0.0.1', port: 53, state: 'UNCONN', pid: 777 },
+      { protocol: 'tcp', address: '::', port: 443, state: 'LISTEN', pid: 999 },
+      { protocol: 'tcp', address: '0.0.0.0', port: 1883, state: 'LISTEN', pid: 888 },
+    ])
   })
 })

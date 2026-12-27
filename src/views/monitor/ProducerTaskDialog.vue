@@ -136,6 +136,7 @@ import { generateRandomMonitorKey, validateMonitorPassphrase } from '@/utils/mon
 import {
   DEFAULT_INTERVAL_SEC,
   DEFAULT_MONITOR_TOPIC_PREFIX,
+  DEFAULT_PRODUCER_METRIC_TOGGLES,
   MAX_INTERVAL_SEC,
   MIN_INTERVAL_SEC,
   MonitorRunStatus,
@@ -160,7 +161,7 @@ function createDefaultTaskForm(
     intervalSec: DEFAULT_INTERVAL_SEC,
     encryptionEnabled: false,
     encryptionKey: '',
-    metrics: { cpu: true, memory: true, disks: true, network: true, gpus: true },
+    metrics: { ...DEFAULT_PRODUCER_METRIC_TOGGLES },
   }
 }
 
@@ -299,7 +300,7 @@ export default defineComponent({
             source: 'local',
             encryptionEnabled: this.task.encryptionEnabled === true,
             encryptionKey: this.task.encryptionKey ?? '',
-            metrics: { cpu: true, memory: true, disks: true, network: true, gpus: true },
+            metrics: { ...DEFAULT_PRODUCER_METRIC_TOGGLES },
           }
         } else {
           this.form = this.createDefaultForm()
@@ -392,7 +393,7 @@ export default defineComponent({
       }
 
       this.form.source = 'local'
-      this.form.metrics = { cpu: true, memory: true, disks: true, network: true, gpus: true }
+      this.form.metrics = { ...DEFAULT_PRODUCER_METRIC_TOGGLES }
 
       this.saving = true
       try {
