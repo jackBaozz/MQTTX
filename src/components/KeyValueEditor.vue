@@ -151,15 +151,30 @@ export default defineComponent({
 <style lang="scss">
 .key-value-editor {
   .editor-header {
-    .editor-title {
-      color: var(--color-text-default);
-    }
+    min-height: 36px;
+    margin-bottom: 2px;
     display: flex;
     justify-content: space-between;
     align-items: center;
+    .editor-title {
+      color: var(--color-text-default);
+    }
+  }
+  .btn-props-plus,
+  .btn-delete {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    margin: 0;
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
   }
   .editor-row {
-    overflow: scroll;
+    overflow-y: auto;
+    overflow-x: hidden;
     white-space: nowrap;
     .editor-row {
       overflow: hidden;

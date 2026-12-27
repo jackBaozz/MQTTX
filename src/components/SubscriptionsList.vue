@@ -131,8 +131,8 @@
           </a>
         </template>
       </el-popover>
-      <el-row :gutter="20">
-        <el-form ref="form" :model="subRecord" :rules="rules">
+      <el-form ref="form" label-position="top" :model="subRecord" :rules="rules">
+        <el-row :gutter="20">
           <el-col :span="24">
             <el-form-item label="Topic" prop="topic">
               <el-tooltip
@@ -150,7 +150,6 @@
                 v-model="topicInput"
                 type="textarea"
                 placeholder="testtopic/#"
-                size="small"
                 @keydown.enter.prevent
                 @keyup.enter.prevent
               >
@@ -171,7 +170,7 @@
           <el-col :span="12">
             <el-form-item label="QoS" prop="qos">
               <span class="qos-tip">{{ $t(`connections.qos${subRecord.qos}`) }}</span>
-              <el-select class="qos-select" v-model="subRecord.qos" size="small">
+              <el-select class="qos-select" v-model="subRecord.qos">
                 <el-option v-for="qos in qosOption" :key="qos" :label="qos" :value="qos">
                   <span style="float: left">{{ qos }}</span>
                   <span style="float: right; color: #8492a6; font-size: 13px">{{ $t(`connections.qos${qos}`) }}</span>
@@ -183,7 +182,7 @@
             <el-form-item :label="$t('connections.color')">
               <el-color-picker v-model="topicColor" size="small" color-format="hex" :predefine="predefineColors">
               </el-color-picker>
-              <el-input v-model="topicColor" size="small" placeholder="#34c388">
+              <el-input v-model="topicColor" placeholder="#34c388">
                 <template #suffix>
                   <el-icon class="el-icon-refresh" :title="$t('common.refresh')" @click="setColor">
                     <el-icon-refresh />
@@ -205,13 +204,7 @@
                   <el-icon class="el-icon-warning-outline"><el-icon-warning-outline /></el-icon>
                 </a>
               </el-tooltip>
-              <el-input
-                v-model.trim="subRecord.alias"
-                type="textarea"
-                size="small"
-                @keydown.enter.prevent
-                @keyup.enter.prevent
-              >
+              <el-input v-model.trim="subRecord.alias" type="textarea" @keydown.enter.prevent @keyup.enter.prevent>
               </el-input>
             </el-form-item>
           </el-col>
@@ -220,15 +213,16 @@
             <div class="topic-mqtt5">
               <el-col :span="24">
                 <el-form-item
+                  label-position="left"
                   label-width="180px"
                   :label="$t('connections.subscriptionIdentifier')"
                   prop="subscriptionIdentifier"
                 >
-                  <el-input size="small" type="number" v-model.number="subRecord.subscriptionIdentifier"> </el-input>
+                  <el-input type="number" v-model.number="subRecord.subscriptionIdentifier"> </el-input>
                 </el-form-item>
               </el-col>
               <el-col :span="24">
-                <el-form-item label-width="180px" :label="$t('connections.noLocal')" prop="nl">
+                <el-form-item label-position="left" label-width="180px" :label="$t('connections.noLocal')" prop="nl">
                   <el-radio-group v-model="subRecord.nl">
                     <el-radio :value="true">true</el-radio>
                     <el-radio :value="false">false</el-radio>
@@ -236,7 +230,12 @@
                 </el-form-item>
               </el-col>
               <el-col :span="24">
-                <el-form-item label-width="180px" :label="$t('connections.retainAsPublished')" prop="rap">
+                <el-form-item
+                  label-position="left"
+                  label-width="180px"
+                  :label="$t('connections.retainAsPublished')"
+                  prop="rap"
+                >
                   <el-radio-group v-model="subRecord.rap">
                     <el-radio :value="true">true</el-radio>
                     <el-radio :value="false">false</el-radio>
@@ -244,8 +243,13 @@
                 </el-form-item>
               </el-col>
               <el-col :span="24">
-                <el-form-item label-width="180px" :label="$t('connections.retainHandling')" prop="rh">
-                  <el-select v-model="subRecord.rh" size="small">
+                <el-form-item
+                  label-position="left"
+                  label-width="180px"
+                  :label="$t('connections.retainHandling')"
+                  prop="rh"
+                >
+                  <el-select v-model="subRecord.rh">
                     <el-option
                       v-for="retainOps in retainHandling"
                       :key="retainOps"
@@ -261,8 +265,8 @@
               </el-col>
             </div>
           </template>
-        </el-form>
-      </el-row>
+        </el-row>
+      </el-form>
     </my-dialog>
   </div>
 </template>
@@ -987,44 +991,91 @@ export default defineComponent({
     }
   }
 }
-.topic-dialog {
+.el-dialog.topic-dialog {
   .el-dialog__header {
     padding-left: 44px;
   }
   .el-dialog__body {
-    padding: 20px 20px 0 20px;
+    padding: 20px 20px 8px 20px;
+    .el-form-item {
+      margin-bottom: 22px;
+    }
+    .el-form-item--label-top .el-form-item__label {
+      height: 40px;
+      line-height: 40px;
+      margin-bottom: 0;
+    }
+    .el-form-item--label-left .el-form-item__label {
+      height: 32px;
+      line-height: 32px;
+      margin-bottom: 0;
+    }
+    .el-form-item__content {
+      line-height: 32px;
+    }
     .qos-tip {
       position: absolute;
-      top: 40px;
-      right: 36px;
+      top: 0;
+      right: 32px;
+      z-index: 1;
+      height: 32px;
+      line-height: 32px;
+      font-size: 14px;
+      pointer-events: none;
     }
     .sub-info-tooltip {
       font-size: 14px;
       position: absolute;
-      top: 17px;
+      top: 0;
+      left: 20px;
+      height: 56px;
+      display: inline-flex;
+      align-items: center;
       color: var(--color-text-default);
       &:hover {
         color: var(--color-main-green);
       }
     }
     .qos-select {
-      .el-input .el-input__inner {
+      .el-input .el-input__inner,
+      .el-select__wrapper {
         background: transparent;
       }
     }
     .el-color-picker {
       position: absolute;
       right: 0;
-      top: 6px;
-    }
-    .topic-mqtt5-title {
-      margin: 0 0 10px 10px;
+      top: -34px;
+      width: 28px;
+      height: 28px;
+      .el-color-picker__trigger {
+        width: 28px;
+        height: 28px;
+        padding: 3px;
+      }
     }
     .topic-mqtt5 {
+      display: contents;
       .el-form-item {
         margin-bottom: 8px;
         .el-form-item__label {
           text-align: left;
+        }
+        .el-form-item__content {
+          min-height: 32px;
+          line-height: 32px;
+        }
+        .el-radio-group {
+          height: 32px;
+          align-items: center;
+        }
+      }
+      .key-value-editor {
+        .input-prop textarea {
+          min-height: 32px !important;
+          padding: 5px 12px;
+          line-height: 20px;
+          font-size: 13px;
         }
       }
     }
@@ -1032,7 +1083,14 @@ export default defineComponent({
     @include collapse-btn-transform(0deg, 180deg);
     .icon-oper {
       color: var(--color-text-default);
-      float: right;
+      position: absolute;
+      right: 0;
+      top: -40px;
+      height: 40px;
+      display: inline-flex;
+      align-items: center;
+      font-size: 14px;
+      z-index: 1;
       &:hover {
         color: var(--color-main-green);
       }
