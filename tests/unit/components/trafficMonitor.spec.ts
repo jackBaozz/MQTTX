@@ -4,6 +4,7 @@ import { Container } from 'typedi'
 import TrafficMonitor from '@/views/viewer/TrafficMonitor.vue'
 import MessageService from '@/database/services/MessageService'
 import { globalEventBus } from '@/utils/globalEventBus'
+import { getTodayTimeRange } from '@/utils/time'
 
 const options = TrafficMonitor as any
 
@@ -133,5 +134,15 @@ describe('TrafficMonitor hidden replay and persistence', () => {
     } finally {
       await runHook(options.beforeUnmount)
     }
+  })
+
+  it('defaults and resets timeRange to today 00:00:00:000 through 23:59:59:999', () => {
+    const expected = getTodayTimeRange()
+    expect(options.data().timeRange).to.deep.equal(expected)
+
+    const { ctx } = createContext()
+    ctx.timeRange = ['2026-01-01 00:00:00:000', '2026-01-02 23:59:59:999']
+    ctx.handleTimeRangeChange(null)
+    expect(ctx.timeRange).to.deep.equal(expected)
   })
 })

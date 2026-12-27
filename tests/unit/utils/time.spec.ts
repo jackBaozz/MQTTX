@@ -1,6 +1,13 @@
 import { expect } from 'chai'
 import moment from 'moment'
-import { getNowDate, toFormat, convertSecondsToMs, sqliteDateFormat, getDateBefore } from '@/utils/time'
+import {
+  getNowDate,
+  toFormat,
+  convertSecondsToMs,
+  sqliteDateFormat,
+  getDateBefore,
+  getTodayTimeRange,
+} from '@/utils/time'
 
 describe('time utility', () => {
   it('getNowDate should return current date in the specified format', () => {
@@ -92,5 +99,14 @@ describe('time utility', () => {
     expect(Math.abs(momentNow.diff(momentFormatted, 'seconds'))).to.be.at.most(1)
     expect(Math.abs(momentNow.diff(momentGetNow, 'seconds'))).to.be.at.most(1)
     expect(Math.abs(momentNow.diff(momentBefore, 'seconds'))).to.be.at.most(1)
+  })
+
+  it('getTodayTimeRange should return 00:00:00:000 to 23:59:59:999 for the given or current day', () => {
+    const fixedRange = getTodayTimeRange(new Date(2026, 11, 27, 15, 30, 45))
+    expect(fixedRange).to.deep.equal(['2026-12-27 00:00:00:000', '2026-12-27 23:59:59:999'])
+
+    const todayRange = getTodayTimeRange()
+    const todayStr = moment().format('YYYY-MM-DD')
+    expect(todayRange).to.deep.equal([`${todayStr} 00:00:00:000`, `${todayStr} 23:59:59:999`])
   })
 })

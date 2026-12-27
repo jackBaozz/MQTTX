@@ -76,7 +76,7 @@ export default defineComponent({
       subscription: null as Subscription | null,
       messageQueue: null as MessageQueue<StoreMessageModel> | null,
       pendingHiddenMetrics: [] as MetricsModel[],
-      timeRange: [time.getDateBefore(24 * 60), time.getNowDate()] as [string, string],
+      timeRange: time.getTodayTimeRange(),
     }
   },
   computed: {
@@ -297,7 +297,7 @@ export default defineComponent({
       if (val) {
         this.timeRange = val
       } else {
-        this.timeRange = [time.getDateBefore(24 * 60), time.getNowDate()]
+        this.timeRange = time.getTodayTimeRange()
       }
       this.resetTrafficStats()
       this.loadBrokerTrafficMetrics(this.selectedConnectionId)

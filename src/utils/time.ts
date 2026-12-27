@@ -6,6 +6,7 @@ interface TimeModel {
   sqliteDateFormat: string
   toFormat: (date: Date | string) => string
   getDateBefore: (minutes: number) => string
+  getTodayTimeRange: (now?: Date) => [string, string]
 }
 
 export const sqliteDateFormat = 'YYYY-MM-DD HH:mm:ss:SSS'
@@ -44,12 +45,19 @@ export const convertSecondsToMs = (seconds: number): number => seconds * 1000
 
 export const getDateBefore = (minutes: number): string => formatSqliteDate(new Date(Date.now() - minutes * 60000))
 
+export const getTodayTimeRange = (now: Date = new Date()): [string, string] => {
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0)
+  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999)
+  return [formatSqliteDate(start), formatSqliteDate(end)]
+}
+
 const time: TimeModel = {
   getNowDate,
   convertSecondsToMs,
   sqliteDateFormat,
   toFormat,
   getDateBefore,
+  getTodayTimeRange,
 }
 
 export default time
