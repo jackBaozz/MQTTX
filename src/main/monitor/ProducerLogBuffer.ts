@@ -22,6 +22,19 @@ export const formatMetricsLogSummary = (payload: MonitorMetricsPayload): string 
     const tx = payload.network.reduce((sum, iface) => sum + iface.txBytesPerSec, 0)
     parts.push(`Rx ${formatBytes(rx)}/s Tx ${formatBytes(tx)}/s`)
   }
+  if (payload.gpus && payload.gpus.length > 0) {
+    const usages = payload.gpus
+      .map((g) => g.usagePercent)
+      .filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
+    if (usages.length > 0) {
+      const peak = Math.max(...usages)
+      parts.push(
+        payload.gpus.length > 1 ? `GPU(${payload.gpus.length}) ${peak.toFixed(1)}%` : `GPU ${peak.toFixed(1)}%`,
+      )
+    } else {
+      parts.push(`${payload.gpus.length} GPU`)
+    }
+  }
   return parts.length > 0 ? parts.join(' · ') : 'metrics'
 }
 

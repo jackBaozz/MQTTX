@@ -135,6 +135,12 @@
               </el-icon>
               <span class="node-platform">{{ platformLabel(node.platform) }}</span>
             </div>
+            <div v-if="nodePrimaryIp(node)" class="node-card-ip">
+              <span class="node-ip-text" :title="nodePrimaryIp(node)">{{ nodePrimaryIp(node) }}</span>
+              <el-tooltip v-if="nodeIpsOf(node).length > 1" placement="top" :content="nodeIpsOf(node).join(' · ')">
+                <span class="node-ip-more">+{{ nodeIpsOf(node).length - 1 }}</span>
+              </el-tooltip>
+            </div>
             <div v-if="node.decryptState === 'locked' || node.decryptState === 'failed'" class="node-locked-hint">
               {{ decryptBadgeLabel(node.decryptState) }}
             </div>
@@ -167,6 +173,21 @@
                         config.thresholds.memWarn,
                         config.thresholds.memDanger,
                       ),
+                    }"
+                  ></div>
+                </div>
+              </div>
+              <div v-if="node.maxGpuPercent !== null && node.maxGpuPercent !== undefined" class="mini-metric">
+                <span>
+                  GPU<template v-if="(node.gpuCount || 0) > 1"> ×{{ node.gpuCount }}</template>
+                  {{ formatPercent(node.maxGpuPercent) }}
+                </span>
+                <div class="mini-bar">
+                  <div
+                    class="mini-fill"
+                    :style="{
+                      width: `${node.maxGpuPercent}%`,
+                      background: thresholdColor(node.maxGpuPercent, 75, 90),
                     }"
                   ></div>
                 </div>
@@ -216,6 +237,20 @@
             >
             <span>{{ $t('monitor.lastSeen') }}: {{ formatClock(selectedNode.lastSeenTs) }}</span>
           </div>
+          <div v-if="selectedNodeIpItems.length > 0" class="node-ip-row">
+            <span class="node-ip-label">IP</span>
+            <el-tooltip
+              v-for="item in selectedNodeIpItems"
+              :key="item.ip"
+              placement="top"
+              :content="item.tooltip || $t('monitor.clickToCopy')"
+            >
+              <span class="node-ip-chip" @click="copyText(item.ip)">
+                <span v-if="item.nic" class="ip-chip-nic">{{ item.nic }}</span>
+                <span class="ip-chip-addr">{{ item.ip }}</span>
+              </span>
+            </el-tooltip>
+          </div>
         </div>
 
         <div
@@ -253,7 +288,7 @@
         </div>
 
         <template v-else>
-          <div class="kpi-grid">
+          <div :class="['kpi-grid', { 'has-gpu': selectedGpus.length > 0 }]">
             <div class="kpi-card">
               <div class="kpi-label">{{ $t('monitor.cpuUsage') }}</div>
               <div
@@ -312,6 +347,23 @@
                 <span>↑ {{ formatRate(selectedNode.txBytesPerSec) }}</span>
               </div>
               <div class="kpi-sub">{{ networkSubText }}</div>
+            </div>
+            <div v-if="selectedGpus.length > 0" class="kpi-card">
+              <div class="kpi-label">{{ $t('monitor.gpuMax') }}</div>
+              <div
+                class="kpi-value"
+                :style="{
+                  color:
+                    selectedMaxGpuPercent !== null
+                      ? thresholdColor(selectedMaxGpuPercent, 75, 90)
+                      : 'var(--color-text-title)',
+                }"
+              >
+                {{
+                  selectedMaxGpuPercent !== null ? formatPercent(selectedMaxGpuPercent) : `${selectedGpus.length} GPU`
+                }}
+              </div>
+              <div class="kpi-sub">{{ gpuSubText }}</div>
             </div>
           </div>
 
@@ -378,6 +430,72 @@
             </div>
           </div>
 
+          <div v-if="selectedGpus.length > 0" class="panel-card">
+            <div class="panel-title">{{ $t('monitor.gpus') }} ({{ selectedGpus.length }})</div>
+            <el-table :data="selectedGpus" size="small" border>
+              <el-table-column :label="$t('monitor.colGpuIndex')" width="52" align="center">
+                <template #default="{ row }">{{ row.index }}</template>
+              </el-table-column>
+              <el-table-column :label="$t('monitor.colGpuModel')" min-width="180">
+                <template #default="{ row }">
+                  <el-tooltip placement="top" :content="formatGpuTooltip(row)">
+                    <span class="gpu-model-cell">{{ row.name }}</span>
+                  </el-tooltip>
+                </template>
+              </el-table-column>
+              <el-table-column v-if="hasGpuUsage" :label="$t('monitor.colGpuUtil')" min-width="140">
+                <template #default="{ row }">
+                  <el-progress
+                    v-if="row.usagePercent !== undefined"
+                    :percentage="row.usagePercent"
+                    :stroke-width="10"
+                    :color="thresholdColor(row.usagePercent, 75, 90)"
+                  />
+                  <span v-else>—</span>
+                </template>
+              </el-table-column>
+              <el-table-column v-if="hasGpuMemory" :label="$t('monitor.colGpuVram')" min-width="165">
+                <template #default="{ row }">
+                  <div v-if="formatGpuVram(row)" class="gpu-vram-cell">
+                    <span class="gpu-vram-text">{{ formatGpuVram(row) }}</span>
+                    <div v-if="row.memoryUsagePercent !== undefined" class="gpu-vram-bar">
+                      <div
+                        class="gpu-vram-fill"
+                        :style="{
+                          width: `${row.memoryUsagePercent}%`,
+                          background: thresholdColor(row.memoryUsagePercent, 75, 90),
+                        }"
+                      ></div>
+                    </div>
+                  </div>
+                  <span v-else>—</span>
+                </template>
+              </el-table-column>
+              <el-table-column v-if="hasGpuTemp" :label="$t('monitor.colGpuTemp')" width="78" align="center">
+                <template #default="{ row }">
+                  <span
+                    v-if="row.temperatureC !== undefined"
+                    :style="{ color: thresholdColor(row.temperatureC, 75, 85) }"
+                  >
+                    {{ row.temperatureC.toFixed(0) }}°C
+                  </span>
+                  <span v-else>—</span>
+                </template>
+              </el-table-column>
+              <el-table-column v-if="hasGpuPower" :label="$t('monitor.colGpuPower')" width="115" align="center">
+                <template #default="{ row }">{{ formatGpuPower(row) }}</template>
+              </el-table-column>
+              <el-table-column v-if="hasGpuFan" :label="$t('monitor.colGpuFan')" width="76" align="center">
+                <template #default="{ row }">
+                  {{ row.fanSpeedPercent !== undefined ? `${row.fanSpeedPercent.toFixed(0)}%` : '—' }}
+                </template>
+              </el-table-column>
+              <el-table-column v-if="hasGpuClock" :label="$t('monitor.colGpuClock')" width="125" align="center">
+                <template #default="{ row }">{{ formatGpuClocks(row) }}</template>
+              </el-table-column>
+            </el-table>
+          </div>
+
           <div class="panel-card">
             <div class="panel-title">{{ $t('monitor.disks') }}</div>
             <el-table :data="selectedDisks" size="small" border>
@@ -431,9 +549,56 @@
           <div class="panel-card">
             <div class="panel-title">{{ $t('monitor.networkInterfaces') }}</div>
             <el-table :data="selectedNetworks" size="small" border>
-              <el-table-column prop="name" :label="$t('monitor.colInterface')" min-width="115" show-overflow-tooltip />
-              <el-table-column prop="ip" label="IP" width="125">
-                <template #default="{ row }">{{ row.ip || '—' }}</template>
+              <el-table-column prop="name" :label="$t('monitor.colInterface')" min-width="140">
+                <template #default="{ row }">
+                  <el-tooltip v-if="formatInterfaceTooltip(row)" placement="top" :content="formatInterfaceTooltip(row)">
+                    <span class="nic-name-cell">
+                      <span
+                        v-if="row.operStatus === 'up' || row.operStatus === 'down'"
+                        :class="['nic-status-dot', `is-${row.operStatus}`]"
+                      ></span>
+                      <span class="nic-name-text">{{ row.name }}</span>
+                    </span>
+                  </el-tooltip>
+                  <span v-else class="nic-name-cell">
+                    <span
+                      v-if="row.operStatus === 'up' || row.operStatus === 'down'"
+                      :class="['nic-status-dot', `is-${row.operStatus}`]"
+                    ></span>
+                    <span class="nic-name-text">{{ row.name }}</span>
+                  </span>
+                </template>
+              </el-table-column>
+              <el-table-column prop="ip" label="IP" min-width="175">
+                <template #default="{ row }">
+                  <el-tooltip
+                    v-if="formatInterfaceIpLines(row).length > 0 && formatInterfaceIpTooltip(row)"
+                    placement="top"
+                    :content="formatInterfaceIpTooltip(row)"
+                  >
+                    <div class="nic-ip-stack">
+                      <span
+                        v-for="line in formatInterfaceIpLines(row)"
+                        :key="line.label"
+                        :class="['nic-ip-line', { 'is-v6': line.isV6 }]"
+                        @click.stop="copyText(line.copyValue)"
+                      >
+                        {{ line.label }}
+                      </span>
+                    </div>
+                  </el-tooltip>
+                  <div v-else-if="formatInterfaceIpLines(row).length > 0" class="nic-ip-stack">
+                    <span
+                      v-for="line in formatInterfaceIpLines(row)"
+                      :key="line.label"
+                      :class="['nic-ip-line', { 'is-v6': line.isV6 }]"
+                      @click.stop="copyText(line.copyValue)"
+                    >
+                      {{ line.label }}
+                    </span>
+                  </div>
+                  <span v-else>—</span>
+                </template>
               </el-table-column>
               <el-table-column :label="$t('monitor.colMac')" width="135" show-overflow-tooltip>
                 <template #default="{ row }">{{ row.mac || '—' }}</template>
@@ -472,8 +637,8 @@
     />
 
     <el-dialog
-      :title="$t('monitor.rawMessagesTitle')"
       v-model="messagesDialogVisible"
+      :title="$t('monitor.rawMessagesTitle')"
       width="760px"
       class="monitor-dialog"
       append-to-body
@@ -504,8 +669,8 @@
       </div>
     </el-dialog>
     <el-dialog
-      :title="$t('monitor.timelineDetailTitle')"
       v-model="timelineDetailVisible"
+      :title="$t('monitor.timelineDetailTitle')"
       width="820px"
       class="monitor-dialog timeline-detail-dialog"
       append-to-body
@@ -585,8 +750,9 @@
       :source="editingSource"
       :producers="producers"
       :connection-map="connectionMap"
-      :global-custom-topics="config.customTopics || []"
+      :global-custom-topics="globalCustomTopics"
       @saved="handleSourceSaved"
+      @custom-topics-updated="handleCustomTopicsUpdated"
     />
     <MonitorTopicManagerDialog
       v-model:visible="globalTopicManagerVisible"
@@ -609,6 +775,7 @@ import {
   ConsumerSourceRuntimeState,
   MonitorDiskIoMetric,
   MonitorDiskMetric,
+  MonitorGpuMetric,
   MonitorNetworkMetric,
   MonitorPlatform,
   MonitorStatePayload,
@@ -622,7 +789,9 @@ import {
   NodeSnapshot,
   ProducerRuntimeState,
   ProducerTaskConfig,
+  extractHostIpsFromMetrics,
   getDefaultConsumerConfig,
+  isLinkLocalIpv6,
   makeNodeKey,
 } from '@/utils/monitorProtocol'
 import type { TimelineBucket } from '@/utils/monitorTimeline'
@@ -681,8 +850,7 @@ export default defineComponent({
       return this.runtime.status === 'running' || this.runtime.status === 'connecting'
     },
     globalCustomTopics(): string[] {
-      const fromSources = this.sources.reduce<string[]>((acc, s) => acc.concat(s.customTopics || []), [])
-      return Array.from(new Set([...(this.config.customTopics || []), ...fromSources]))
+      return Array.from(new Set(this.config.customTopics || []))
     },
     activeSourceCount(): number {
       return this.sources.filter((s) => {
@@ -741,6 +909,41 @@ export default defineComponent({
     selectedKernelVersion(): string {
       return this.selectedNode?.latestMetrics?.kernelVersion ?? ''
     },
+    selectedNodeIps(): string[] {
+      return this.selectedNode ? this.nodeIpsOf(this.selectedNode) : []
+    },
+    selectedNodeIp(): string {
+      return this.selectedNodeIps[0] ?? ''
+    },
+    selectedNodeIpItems(): Array<{ ip: string; nic?: string; tooltip: string }> {
+      const ips = this.selectedNodeIps
+      if (ips.length === 0) return []
+      return ips.map((ip) => {
+        const nic = this.selectedNetworks.find(
+          (n) =>
+            n.ip === ip ||
+            n.ipv6 === ip ||
+            (Array.isArray(n.ipv4s) && n.ipv4s.includes(ip)) ||
+            (Array.isArray(n.ipv6s) && n.ipv6s.includes(ip)),
+        )
+        if (!nic) {
+          return { ip, tooltip: this.$t('monitor.clickToCopy') as string }
+        }
+        const parts: string[] = [nic.name]
+        const matchingCidr = Array.isArray(nic.cidrs)
+          ? nic.cidrs.find((c) => c === ip || c.startsWith(`${ip}/`))
+          : undefined
+        if (matchingCidr) parts.push(matchingCidr)
+        else if (nic.netmask && ip.includes('.')) parts.push(`Mask: ${nic.netmask}`)
+        if (nic.mac) parts.push(`MAC: ${nic.mac}`)
+        if (nic.speedMbps && nic.speedMbps > 0) parts.push(`${nic.speedMbps} Mbps`)
+        return {
+          ip,
+          nic: nic.name,
+          tooltip: parts.join(' · '),
+        }
+      })
+    },
     selectedCpuModel(): string {
       return this.selectedNode?.latestMetrics?.cpu?.model ?? ''
     },
@@ -762,6 +965,53 @@ export default defineComponent({
     },
     selectedDisks(): MonitorDiskMetric[] {
       return this.selectedNode?.latestMetrics?.disks ?? []
+    },
+    selectedGpus(): MonitorGpuMetric[] {
+      return this.selectedNode?.latestMetrics?.gpus ?? []
+    },
+    selectedMaxGpuPercent(): number | null {
+      const usages = this.selectedGpus
+        .map((g) => g.usagePercent)
+        .filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
+      return usages.length > 0 ? Math.max(...usages) : null
+    },
+    hasGpuUsage(): boolean {
+      return this.selectedGpus.some((g) => g.usagePercent !== undefined)
+    },
+    hasGpuMemory(): boolean {
+      return this.selectedGpus.some((g) => g.memoryTotalBytes !== undefined || g.memoryUsedBytes !== undefined)
+    },
+    hasGpuTemp(): boolean {
+      return this.selectedGpus.some((g) => g.temperatureC !== undefined)
+    },
+    hasGpuPower(): boolean {
+      return this.selectedGpus.some((g) => g.powerDrawW !== undefined || g.powerLimitW !== undefined)
+    },
+    hasGpuFan(): boolean {
+      return this.selectedGpus.some((g) => g.fanSpeedPercent !== undefined)
+    },
+    hasGpuClock(): boolean {
+      return this.selectedGpus.some((g) => g.clockGraphicsMhz !== undefined || g.clockMemoryMhz !== undefined)
+    },
+    gpuSubText(): string {
+      const gpus = this.selectedGpus
+      const parts = [`${gpus.length} ${this.$t('monitor.metricGpus')}`]
+      const totalVram = gpus.reduce((sum, g) => sum + (g.memoryTotalBytes ?? 0), 0)
+      const usedVram = gpus.reduce((sum, g) => sum + (g.memoryUsedBytes ?? 0), 0)
+      if (totalVram > 0 && gpus.some((g) => g.memoryUsedBytes !== undefined)) {
+        parts.push(`${formatBytes(usedVram)} / ${formatBytes(totalVram)}`)
+      } else if (usedVram > 0) {
+        parts.push(formatBytes(usedVram))
+      } else if (totalVram > 0) {
+        parts.push(formatBytes(totalVram))
+      }
+      const temps = gpus
+        .map((g) => g.temperatureC)
+        .filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
+      if (temps.length > 0) {
+        parts.push(`${Math.max(...temps).toFixed(0)}°C`)
+      }
+      return parts.join(' · ')
     },
     selectedDiskIo(): MonitorDiskIoMetric[] {
       return this.selectedNode?.latestMetrics?.diskIo ?? []
@@ -785,10 +1035,15 @@ export default defineComponent({
       return this.selectedNetworks.some((n) => n.rxErrorsTotal !== undefined || n.txErrorsTotal !== undefined)
     },
     networkSubText(): string {
-      const base = `${this.selectedNetworks.length} ${this.$t('monitor.metricNetwork')}`
+      const parts = [`${this.selectedNetworks.length} ${this.$t('monitor.colInterface')}`]
+      if (this.selectedNodeIps.length > 0) {
+        parts.push(`${this.selectedNodeIps.length} IP`)
+      }
       const sockets = this.selectedNode?.latestMetrics?.sockets
-      if (!sockets) return base
-      return `${base} · TCP Est ${sockets.tcpEstablished}`
+      if (sockets) {
+        parts.push(`TCP Est ${sockets.tcpEstablished}`)
+      }
+      return parts.join(' · ')
     },
     perCoreUsage(): number[] {
       return this.selectedNode?.latestMetrics?.cpu?.perCoreUsagePercent ?? []
@@ -846,7 +1101,7 @@ export default defineComponent({
       return this.history.map((point) => point.ts)
     },
     cpuMemSeries(): MonitorTrendSeries[] {
-      return [
+      const series: MonitorTrendSeries[] = [
         {
           name: this.$t('monitor.cpuSeries') as string,
           color: '#34c388',
@@ -858,6 +1113,14 @@ export default defineComponent({
           data: this.history.map((point) => point.memPercent),
         },
       ]
+      if (this.history.some((point) => point.maxGpuPercent !== null && point.maxGpuPercent !== undefined)) {
+        series.push({
+          name: this.$t('monitor.gpuSeries') as string,
+          color: '#8b5cf6',
+          data: this.history.map((point) => point.maxGpuPercent ?? null),
+        })
+      }
+      return series
     },
     networkSeries(): MonitorTrendSeries[] {
       return [
@@ -1005,6 +1268,16 @@ export default defineComponent({
         this.config.customTopics = [...nextCustom]
       } catch (err) {
         this.$message.error(err instanceof Error ? err.message : String(err))
+        // Trigger prop reference update so dialog re-syncs its local list from persisted state.
+        await this.loadState()
+        this.config.customTopics = [...(this.config.customTopics || [])]
+      }
+    },
+    handleCustomTopicsUpdated(nextCustom: string[] | null) {
+      if (nextCustom) {
+        this.config.customTopics = [...nextCustom]
+      } else {
+        this.config.customTopics = [...(this.config.customTopics || [])]
       }
     },
 
@@ -1095,6 +1368,122 @@ export default defineComponent({
       if (platform === 'win32') return 'Win'
       if (platform === 'linux') return 'Linux'
       return 'OS'
+    },
+    nodeIpsOf(node: NodeSnapshot): string[] {
+      const explicit = extractHostIpsFromMetrics({
+        ip: node.ip,
+        ips: [
+          ...(node.ips ?? []),
+          ...(node.latestMetrics?.ip ? [node.latestMetrics.ip] : []),
+          ...(node.latestMetrics?.ips ?? []),
+        ],
+        network: node.latestMetrics?.network,
+      })
+      return explicit.ips ?? []
+    },
+    nodePrimaryIp(node: NodeSnapshot): string {
+      return this.nodeIpsOf(node)[0] ?? ''
+    },
+    formatInterfaceTooltip(row: MonitorNetworkMetric): string {
+      const parts: string[] = []
+      if (row.description && row.description !== row.name) parts.push(row.description)
+      if (row.operStatus && row.operStatus !== 'unknown') parts.push(row.operStatus.toUpperCase())
+      if (row.speedMbps && row.speedMbps > 0) parts.push(`${row.speedMbps} Mbps`)
+      return parts.join(' · ')
+    },
+    formatGpuTooltip(row: MonitorGpuMetric): string {
+      const parts: string[] = [row.name]
+      if (row.vendor) parts.push(row.vendor)
+      if (row.pciBusId) parts.push(`PCI: ${row.pciBusId}`)
+      if (row.driverVersion) parts.push(`Driver: ${row.driverVersion}`)
+      if (row.uuid) parts.push(`UUID: ${row.uuid}`)
+      return parts.join(' · ')
+    },
+    formatGpuVram(row: MonitorGpuMetric): string {
+      if (row.memoryUsedBytes !== undefined && row.memoryTotalBytes !== undefined && row.memoryTotalBytes > 0) {
+        return `${formatBytes(row.memoryUsedBytes)} / ${formatBytes(row.memoryTotalBytes)}`
+      }
+      if (row.memoryUsedBytes !== undefined) {
+        return formatBytes(row.memoryUsedBytes)
+      }
+      if (row.memoryTotalBytes !== undefined && row.memoryTotalBytes > 0) {
+        return formatBytes(row.memoryTotalBytes)
+      }
+      return ''
+    },
+    formatGpuPower(row: MonitorGpuMetric): string {
+      if (row.powerDrawW !== undefined && row.powerLimitW !== undefined) {
+        return `${row.powerDrawW.toFixed(1)} / ${row.powerLimitW.toFixed(0)}W`
+      }
+      if (row.powerDrawW !== undefined) {
+        return `${row.powerDrawW.toFixed(1)}W`
+      }
+      if (row.powerLimitW !== undefined) {
+        return `/ ${row.powerLimitW.toFixed(0)}W`
+      }
+      return '—'
+    },
+    formatGpuClocks(row: MonitorGpuMetric): string {
+      if (row.clockGraphicsMhz !== undefined && row.clockMemoryMhz !== undefined) {
+        return `${row.clockGraphicsMhz} / ${row.clockMemoryMhz} MHz`
+      }
+      if (row.clockGraphicsMhz !== undefined) {
+        return `${row.clockGraphicsMhz} MHz`
+      }
+      if (row.clockMemoryMhz !== undefined) {
+        return `${row.clockMemoryMhz} MHz`
+      }
+      return '—'
+    },
+    formatInterfaceIpLines(row: MonitorNetworkMetric): Array<{ label: string; copyValue: string; isV6: boolean }> {
+      const cidrs = Array.isArray(row.cidrs) ? row.cidrs : []
+      const findCidr = (ip: string): string | undefined => {
+        const match = cidrs.find((c) => c === ip || c.startsWith(`${ip}/`))
+        if (match) return match
+        if (row.cidr && (row.cidr === ip || row.cidr.startsWith(`${ip}/`))) return row.cidr
+        return undefined
+      }
+      const v4s: string[] = []
+      const seenV4 = new Set<string>()
+      for (const ip of [...(row.ipv4s ?? []), ...(row.ip ? [row.ip] : [])]) {
+        const val = typeof ip === 'string' ? ip.trim() : ''
+        if (val && !seenV4.has(val)) {
+          seenV4.add(val)
+          v4s.push(val)
+        }
+      }
+      const v6All: string[] = []
+      const seenV6 = new Set<string>()
+      for (const ip of [...(row.ipv6s ?? []), ...(row.ipv6 ? [row.ipv6] : [])]) {
+        const val = typeof ip === 'string' ? ip.trim() : ''
+        if (val && !seenV6.has(val)) {
+          seenV6.add(val)
+          v6All.push(val)
+        }
+      }
+      const v6Global = v6All.filter((ip) => !isLinkLocalIpv6(ip) && ip !== '::1')
+      const lines: Array<{ label: string; copyValue: string; isV6: boolean }> = v4s.map((ip) => ({
+        label: findCidr(ip) || ip,
+        copyValue: ip,
+        isV6: false,
+      }))
+      const v6ToShow = v6Global.length > 0 ? v6Global : lines.length === 0 ? v6All : []
+      for (const ip of v6ToShow) {
+        lines.push({ label: findCidr(ip) || ip, copyValue: ip, isV6: true })
+      }
+      return lines
+    },
+    formatInterfaceIpTooltip(row: MonitorNetworkMetric): string {
+      const parts: string[] = []
+      if (row.ipv4s && row.ipv4s.length > 0) parts.push(`IPv4: ${row.ipv4s.join(', ')}`)
+      else if (row.ip) parts.push(`IPv4: ${row.ip}`)
+      if (row.netmask) parts.push(`Mask: ${row.netmask}`)
+      if (row.cidrs && row.cidrs.length > 0) parts.push(`CIDR: ${row.cidrs.join(', ')}`)
+      else if (row.cidr && row.cidr !== row.ip) parts.push(`CIDR: ${row.cidr}`)
+      if (row.ipv6s && row.ipv6s.length > 0) parts.push(`IPv6: ${row.ipv6s.join(', ')}`)
+      else if (row.ipv6) parts.push(`IPv6: ${row.ipv6}`)
+      if (parts.length <= 1 && !row.ipv6 && !row.netmask) return ''
+      return parts.join(' · ')
     },
     nodeStatusLabel(status: NodeOnlineState): string {
       if (status === 'online') return this.$t('monitor.statusOnline') as string
@@ -1593,6 +1982,31 @@ export default defineComponent({
           flex-shrink: 0;
         }
       }
+      .node-card-ip {
+        margin-top: 4px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        color: var(--color-text-light);
+        .node-ip-text {
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        .node-ip-more {
+          flex-shrink: 0;
+          padding: 0 5px;
+          line-height: 16px;
+          border-radius: 4px;
+          background: var(--color-bg-tags);
+          border: 1px solid var(--color-border-default);
+          color: var(--color-text-default);
+          font-size: 10px;
+        }
+      }
       .node-locked-hint {
         margin-top: 8px;
         font-size: 12px;
@@ -1677,11 +2091,93 @@ export default defineComponent({
         font-size: 12px;
         color: var(--color-text-light);
       }
+      .node-ip-row {
+        margin-top: 8px;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        .node-ip-label {
+          font-size: 11px;
+          font-weight: 500;
+          color: var(--color-text-light);
+          margin-right: 2px;
+        }
+        .node-ip-chip {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          padding: 1px 7px;
+          border-radius: 4px;
+          background: var(--color-bg-tags);
+          border: 1px solid var(--color-border-default);
+          font-size: 11px;
+          line-height: 18px;
+          cursor: pointer;
+          transition: border-color 0.15s ease;
+          &:hover {
+            border-color: var(--color-main-green);
+          }
+          .ip-chip-nic {
+            color: var(--color-text-light);
+          }
+          .ip-chip-addr {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            color: var(--color-text-default);
+          }
+        }
+      }
+    }
+    .nic-name-cell {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      .nic-status-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        flex-shrink: 0;
+        &.is-up {
+          background: var(--color-main-green);
+        }
+        &.is-down {
+          background: #a2a9b0;
+        }
+      }
+      .nic-name-text {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+    }
+    .nic-ip-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      .nic-ip-line {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 12px;
+        line-height: 1.35;
+        color: var(--color-text-default);
+        cursor: pointer;
+        word-break: break-all;
+        &:hover {
+          color: var(--color-main-green);
+        }
+        &.is-v6 {
+          font-size: 11px;
+          color: var(--color-text-light);
+        }
+      }
     }
     .kpi-grid {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 12px;
+      &.has-gpu {
+        grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      }
       .kpi-card {
         padding: 12px 14px;
         border: 1px solid var(--color-border-default);
@@ -1708,6 +2204,34 @@ export default defineComponent({
           font-size: 11px;
           color: var(--color-text-light);
         }
+      }
+    }
+    .gpu-model-cell {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-size: 12px;
+      color: var(--color-text-default);
+    }
+    .gpu-vram-cell {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      .gpu-vram-text {
+        font-size: 11px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        color: var(--color-text-default);
+      }
+      .gpu-vram-bar {
+        height: 4px;
+        border-radius: 2px;
+        background: var(--color-border-default);
+        overflow: hidden;
+      }
+      .gpu-vram-fill {
+        height: 100%;
+        border-radius: 2px;
       }
     }
     .system-strip .overview-grid {

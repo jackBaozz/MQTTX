@@ -1,5 +1,6 @@
 import { expect } from 'chai'
 import { MonitorRingBuffer } from '@/main/monitor/MonitorRingBuffer'
+import { formatMetricsLogSummary } from '@/main/monitor/ProducerLogBuffer'
 import { KeyValueStore, MonitorStore, SecretCodec } from '@/main/monitor/MonitorStore'
 import { clearMonitorCryptoCache, decryptMonitorPayload, encryptMonitorPayload } from '@/utils/monitorCrypto'
 import { MONITOR_SCHEMA_VERSION, MonitorMetricsPayload, ProducerTaskConfig } from '@/utils/monitorProtocol'
@@ -221,6 +222,71 @@ describe('MonitorRingBuffer', () => {
     expect(buffer.getWindowMessages(60, now)).to.have.lengthOf(300)
     expect(buffer.getWindowMessages(0, now)).to.have.lengthOf(60)
   })
+
+  it('propagates host ip and ips directly and falls back to network interfaces for legacy payloads', () => {
+    const buffer = new MonitorRingBuffer(10)
+    const now = 1_000_000
+    buffer.upsertMetrics(
+      {
+        ...makeMetrics('node-direct', now),
+        ip: '192.168.10.5',
+        ips: ['192.168.10.5', '2001:db8::5'],
+      },
+      now,
+    )
+    const direct = buffer.getSnapshots(now).find((s) => s.nodeId === 'node-direct')
+    expect(direct?.ip).to.equal('192.168.10.5')
+    expect(direct?.ips).to.deep.equal(['192.168.10.5', '2001:db8::5'])
+
+    buffer.upsertMetrics(
+      {
+        ...makeMetrics('node-legacy', now),
+        network: [
+          {
+            name: 'eth0',
+            ip: '10.0.0.8',
+            ipv6: 'fe80::1',
+            ipv6s: ['2001:db8::8', 'fe80::1'],
+            rxBytesPerSec: 1,
+            txBytesPerSec: 1,
+            rxTotalBytes: 10,
+            txTotalBytes: 10,
+          },
+        ],
+      },
+      now,
+    )
+    const legacy = buffer.getSnapshots(now).find((s) => s.nodeId === 'node-legacy')
+    expect(legacy?.ip).to.equal('10.0.0.8')
+    expect(legacy?.ips).to.deep.equal(['10.0.0.8', '2001:db8::8'])
+  })
+
+  it('aggregates multi-GPU summaries into NodeSnapshot, NodeHistoryPoint, and producer log summary', () => {
+    const buffer = new MonitorRingBuffer(10)
+    const now = 2_000_000
+    const payload: MonitorMetricsPayload = {
+      ...makeMetrics('gpu-node', now, 30),
+      gpus: [
+        { index: 0, name: 'NVIDIA A100', vendor: 'NVIDIA', usagePercent: 45 },
+        { index: 1, name: 'NVIDIA A100', vendor: 'NVIDIA', usagePercent: 82 },
+      ],
+    }
+    const snap = buffer.upsertMetrics(payload, now)
+    expect(snap.gpuCount).to.equal(2)
+    expect(snap.maxGpuPercent).to.equal(82)
+    const history = buffer.getHistory('gpu-node', 5, now + 1000)
+    expect(history[0].maxGpuPercent).to.equal(82)
+    expect(formatMetricsLogSummary(payload)).to.include('GPU(2) 82.0%')
+
+    const staticOnlyPayload: MonitorMetricsPayload = {
+      ...makeMetrics('mac-gpu', now, 15),
+      gpus: [{ index: 0, name: 'Apple M4', vendor: 'Apple' }],
+    }
+    const staticSnap = buffer.upsertMetrics(staticOnlyPayload, now)
+    expect(staticSnap.gpuCount).to.equal(1)
+    expect(staticSnap.maxGpuPercent).to.equal(null)
+    expect(formatMetricsLogSummary(staticOnlyPayload)).to.include('1 GPU')
+  })
 })
 
 describe('MonitorStore', () => {
@@ -241,8 +307,8 @@ describe('MonitorStore', () => {
       decryptKey: 'consumerSecret',
       thresholds: { cpuWarn: 80, cpuDanger: 70, memWarn: 75, memDanger: 90, diskWarn: 75, diskDanger: 95 },
     })
-    expect(savedConsumer.topicPrefix).to.equal('ops/monitor')
-    expect(savedConsumer.subscribeTopics).to.deep.equal(['ops/monitor'])
+    expect(savedConsumer.topicPrefix).to.equal('/ops/monitor')
+    expect(savedConsumer.subscribeTopics).to.deep.equal(['/ops/monitor'])
     expect(store.saveConsumerConfig({ topicPrefix: 'telemetry/nodes/prod-*/metrics' }).topicPrefix).to.equal(
       'telemetry/nodes/prod-*/metrics',
     )
@@ -257,25 +323,28 @@ describe('MonitorStore', () => {
       ],
     })
     expect(multiSaved.subscribeTopics).to.deep.equal([
-      'telemetry/nodes/mac-01/metrics',
+      '/telemetry/nodes/mac-01/metrics',
       'factory/edge/#',
+      'telemetry/nodes/mac-01/metrics',
       'ops/prod-*/metrics',
     ])
-    expect(multiSaved.topicPrefix).to.equal('telemetry/nodes/mac-01/metrics')
+    expect(multiSaved.topicPrefix).to.equal('/telemetry/nodes/mac-01/metrics')
     const reloadedMulti = store.getConsumerConfig()
     expect(reloadedMulti.subscribeTopics).to.deep.equal([
-      'telemetry/nodes/mac-01/metrics',
+      '/telemetry/nodes/mac-01/metrics',
       'factory/edge/#',
+      'telemetry/nodes/mac-01/metrics',
       'ops/prod-*/metrics',
     ])
-    expect(reloadedMulti.topicPrefix).to.equal('telemetry/nodes/mac-01/metrics')
+    expect(reloadedMulti.topicPrefix).to.equal('/telemetry/nodes/mac-01/metrics')
     const afterWindowUpdate = store.saveConsumerConfig({ windowMinutes: 5 })
     expect(afterWindowUpdate.subscribeTopics).to.deep.equal([
-      'telemetry/nodes/mac-01/metrics',
+      '/telemetry/nodes/mac-01/metrics',
       'factory/edge/#',
+      'telemetry/nodes/mac-01/metrics',
       'ops/prod-*/metrics',
     ])
-    expect(afterWindowUpdate.topicPrefix).to.equal('telemetry/nodes/mac-01/metrics')
+    expect(afterWindowUpdate.topicPrefix).to.equal('/telemetry/nodes/mac-01/metrics')
     expect(() => store.saveConsumerConfig({ subscribeTopics: ['telemetry/#/metrics'] })).to.throw(/wildcard/i)
 
     const commaSaved = store.saveConsumerConfig({ topicPrefix: 'team/a/metrics, team/b/metrics; team/a/metrics' })
@@ -406,8 +475,8 @@ describe('MonitorStore', () => {
     const customSaved = store.saveConsumerConfig({
       customTopics: [' ///ops/a/metrics/// ', 'ops/b/#, ops/a/metrics'],
     })
-    expect(customSaved.customTopics).to.deep.equal(['ops/a/metrics', 'ops/b/#'])
-    expect(store.getConsumerConfig().customTopics).to.deep.equal(['ops/a/metrics', 'ops/b/#'])
+    expect(customSaved.customTopics).to.deep.equal(['/ops/a/metrics', 'ops/b/#', 'ops/a/metrics'])
+    expect(store.getConsumerConfig().customTopics).to.deep.equal(['/ops/a/metrics', 'ops/b/#', 'ops/a/metrics'])
     expect(store.getConsumerConfig().subscribeTopics).to.deep.equal([])
 
     expect(() => store.saveConsumerConfig({ customTopics: ['telemetry/#/metrics'] })).to.throw(/wildcard/i)

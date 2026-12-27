@@ -92,8 +92,16 @@ export interface MonitorDiskIoMetric {
 export interface MonitorNetworkMetric {
   name: string
   ip?: string
+  ipv4s?: string[]
   ipv6?: string
+  ipv6s?: string[]
   mac?: string
+  netmask?: string
+  cidr?: string
+  cidrs?: string[]
+  description?: string
+  speedMbps?: number
+  operStatus?: 'up' | 'down' | 'unknown'
   rxBytesPerSec: number
   txBytesPerSec: number
   rxTotalBytes: number
@@ -128,6 +136,27 @@ export interface MonitorFileDescriptorMetric {
   usagePercent: number
 }
 
+export interface MonitorGpuMetric {
+  index: number
+  name: string
+  vendor?: string
+  uuid?: string
+  pciBusId?: string
+  driverVersion?: string
+  usagePercent?: number
+  memoryUtilizationPercent?: number
+  memoryTotalBytes?: number
+  memoryUsedBytes?: number
+  memoryFreeBytes?: number
+  memoryUsagePercent?: number
+  temperatureC?: number
+  powerDrawW?: number
+  powerLimitW?: number
+  fanSpeedPercent?: number
+  clockGraphicsMhz?: number
+  clockMemoryMhz?: number
+}
+
 export interface MonitorMetricsPayload {
   schemaVersion: typeof MONITOR_SCHEMA_VERSION
   ts: number
@@ -141,6 +170,8 @@ export interface MonitorMetricsPayload {
   uptimeSec: number
   bootTimeSec?: number
   kernelVersion?: string
+  ip?: string
+  ips?: string[]
   cpu?: MonitorCpuMetric
   load?: MonitorLoadMetric
   memory?: MonitorMemoryMetric
@@ -150,6 +181,7 @@ export interface MonitorMetricsPayload {
   sockets?: MonitorSocketMetric
   processes?: MonitorProcessMetric
   fileDescriptors?: MonitorFileDescriptorMetric
+  gpus?: MonitorGpuMetric[]
 }
 
 export interface NodeRawMessage {
@@ -189,6 +221,7 @@ export interface NodeHistoryPoint {
   rxBytesPerSec: number
   txBytesPerSec: number
   maxDiskPercent: number | null
+  maxGpuPercent?: number | null
 }
 
 export interface NodeSnapshot {
@@ -203,6 +236,8 @@ export interface NodeSnapshot {
   platform: MonitorPlatform
   osVersion: string
   arch: string
+  ip?: string
+  ips?: string[]
   source: MonitorSource
   intervalSec: number
   uptimeSec: number
@@ -215,6 +250,8 @@ export interface NodeSnapshot {
   memUsedBytes: number | null
   memTotalBytes: number | null
   maxDiskPercent: number | null
+  gpuCount?: number
+  maxGpuPercent?: number | null
   rxBytesPerSec: number
   txBytesPerSec: number
   encrypted?: boolean
@@ -229,6 +266,7 @@ export interface ProducerMetricToggles {
   memory: boolean
   disks: boolean
   network: boolean
+  gpus?: boolean
 }
 
 export interface ProducerTaskConfig {
@@ -336,6 +374,68 @@ export interface MonitorUpdateEvent {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
+export const isLinkLocalIpv6 = (addr: string): boolean => {
+  const clean = addr.trim().replace(/%[^/]+/, '')
+  return /^fe[89ab][0-9a-f]:/i.test(clean)
+}
+
+export const isPreferredIpv4 = (addr: string): boolean => {
+  const v = addr.trim()
+  if (!v) return false
+  return !v.startsWith('127.') && !v.startsWith('169.254.') && !v.startsWith('0.')
+}
+
+export const extractHostIpsFromMetrics = (payload: {
+  ip?: string
+  ips?: string[]
+  network?: Array<{ ip?: string; ipv4s?: string[]; ipv6?: string; ipv6s?: string[] }>
+}): { ip?: string; ips?: string[] } => {
+  const ips: string[] = []
+  const seen = new Set<string>()
+  const add = (raw?: string) => {
+    const val = typeof raw === 'string' ? raw.trim() : ''
+    if (val && !seen.has(val)) {
+      seen.add(val)
+      ips.push(val)
+    }
+  }
+  add(payload.ip)
+  if (Array.isArray(payload.ips)) {
+    for (const ip of payload.ips) add(ip)
+  }
+  if (ips.length === 0 && Array.isArray(payload.network)) {
+    const v4Preferred: string[] = []
+    const v4Fallback: string[] = []
+    const v6Global: string[] = []
+    const seenRaw = new Set<string>()
+    const collect = (raw?: string, isV6 = false) => {
+      const val = typeof raw === 'string' ? raw.trim() : ''
+      if (!val || seenRaw.has(val)) return
+      seenRaw.add(val)
+      if (isV6) {
+        if (!isLinkLocalIpv6(val) && val !== '::1') v6Global.push(val)
+      } else if (isPreferredIpv4(val)) {
+        v4Preferred.push(val)
+      } else if (val.startsWith('169.254.')) {
+        v4Fallback.push(val)
+      }
+    }
+    for (const iface of payload.network) {
+      if (Array.isArray(iface.ipv4s)) {
+        for (const ip of iface.ipv4s) collect(ip, false)
+      }
+      collect(iface.ip, false)
+      if (Array.isArray(iface.ipv6s)) {
+        for (const ip of iface.ipv6s) collect(ip, true)
+      }
+      collect(iface.ipv6, true)
+    }
+    const derived = v4Preferred.length > 0 || v6Global.length > 0 ? [...v4Preferred, ...v6Global] : v4Fallback
+    for (const ip of derived) add(ip)
+  }
+  return ips.length > 0 ? { ip: ips[0], ips } : {}
+}
+
 const isFiniteNonNegative = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0
 
@@ -375,14 +475,16 @@ export const normalizeTopicPrefix = (raw?: string): string => {
   if (input.includes('+') || input.includes('#') || input.includes('*')) {
     throw new Error('Topic prefix must not contain wildcards (+, #, or *)')
   }
-  const normalized = input.replace(/^\/+|\/+$/g, '').replace(/\/{2,}/g, '/')
+  const compact = input.replace(/\/{2,}/g, '/')
+  const normalized = compact.replace(/\/+$/g, '') || (compact.startsWith('/') ? '/' : '')
   return normalized || DEFAULT_MONITOR_TOPIC_PREFIX
 }
 
 export const normalizeConsumerTopicFilter = (raw?: string): string => {
   const input = (raw ?? '').trim()
   if (!input) return DEFAULT_MONITOR_SUBSCRIBE_TOPIC
-  const normalized = input.replace(/^\/+|\/+$/g, '').replace(/\/{2,}/g, '/')
+  const compact = input.replace(/\/{2,}/g, '/')
+  const normalized = compact.replace(/\/+$/g, '') || (compact.startsWith('/') ? '/' : '')
   if (!normalized) return DEFAULT_MONITOR_SUBSCRIBE_TOPIC
   const segments = normalized.split('/')
   for (let i = 0; i < segments.length; i += 1) {
@@ -517,7 +619,7 @@ export const buildStatusTopic = (prefix: string, nodeId: string): string => {
 }
 
 export const parseSingleNodeTopicFilter = (raw: string): { basePrefix: string; nodeId: string } | null => {
-  const clean = (raw ?? '').trim().replace(/^\/+|\/+$/g, '')
+  const clean = (raw ?? '').trim().replace(/\/+$/g, '')
   if (!clean) return null
   const segments = clean.split('/')
   if (segments.length < 3) return null
@@ -580,7 +682,7 @@ export const parseMonitorTopic = (
   filter?: string | string[],
 ): { nodeId: string; kind: 'metrics' | 'status' } | null => {
   if (typeof topic !== 'string' || !topic) return null
-  const cleanTopic = topic.replace(/^\/+|\/+$/g, '')
+  const cleanTopic = topic.replace(/\/+$/g, '')
   const segments = cleanTopic.split('/')
   if (segments.length < 2) return null
   const kind = segments[segments.length - 1]
@@ -653,6 +755,26 @@ const normalizeDiskIoMetric = (item: unknown): MonitorDiskIoMetric | null => {
   return metric
 }
 
+const normalizeStringList = (value: unknown): string[] => {
+  if (!Array.isArray(value)) return []
+  const result: string[] = []
+  const seen = new Set<string>()
+  for (const item of value) {
+    if (typeof item !== 'string') continue
+    const trimmed = item.trim()
+    if (trimmed && !seen.has(trimmed)) {
+      seen.add(trimmed)
+      result.push(trimmed)
+    }
+  }
+  return result
+}
+
+const normalizeOperStatus = (value: unknown): 'up' | 'down' | 'unknown' | undefined => {
+  if (value === 'up' || value === 'down' || value === 'unknown') return value
+  return undefined
+}
+
 const normalizeNetworkMetric = (item: unknown): MonitorNetworkMetric | null => {
   if (!isRecord(item)) return null
   if (typeof item.name !== 'string' || !item.name.trim()) return null
@@ -664,9 +786,21 @@ const normalizeNetworkMetric = (item: unknown): MonitorNetworkMetric | null => {
     rxTotalBytes: isFiniteNonNegative(item.rxTotalBytes) ? item.rxTotalBytes : 0,
     txTotalBytes: isFiniteNonNegative(item.txTotalBytes) ? item.txTotalBytes : 0,
   }
-  if (typeof item.ip === 'string' && item.ip) metric.ip = item.ip
-  if (typeof item.ipv6 === 'string' && item.ipv6) metric.ipv6 = item.ipv6
-  if (typeof item.mac === 'string' && item.mac) metric.mac = item.mac
+  if (typeof item.ip === 'string' && item.ip.trim()) metric.ip = item.ip.trim()
+  const ipv4s = normalizeStringList(item.ipv4s)
+  if (ipv4s.length > 0) metric.ipv4s = ipv4s
+  if (typeof item.ipv6 === 'string' && item.ipv6.trim()) metric.ipv6 = item.ipv6.trim()
+  const ipv6s = normalizeStringList(item.ipv6s)
+  if (ipv6s.length > 0) metric.ipv6s = ipv6s
+  if (typeof item.mac === 'string' && item.mac.trim()) metric.mac = item.mac.trim()
+  if (typeof item.netmask === 'string' && item.netmask.trim()) metric.netmask = item.netmask.trim()
+  if (typeof item.cidr === 'string' && item.cidr.trim()) metric.cidr = item.cidr.trim()
+  const cidrs = normalizeStringList(item.cidrs)
+  if (cidrs.length > 0) metric.cidrs = cidrs
+  if (typeof item.description === 'string' && item.description.trim()) metric.description = item.description.trim()
+  if (isFiniteNonNegative(item.speedMbps)) metric.speedMbps = item.speedMbps
+  const operStatus = normalizeOperStatus(item.operStatus)
+  if (operStatus) metric.operStatus = operStatus
   if (isFiniteNonNegative(item.rxPacketsPerSec)) metric.rxPacketsPerSec = item.rxPacketsPerSec
   if (isFiniteNonNegative(item.txPacketsPerSec)) metric.txPacketsPerSec = item.txPacketsPerSec
   if (isFiniteNonNegative(item.rxPacketsTotal)) metric.rxPacketsTotal = item.rxPacketsTotal
@@ -738,6 +872,57 @@ const normalizeFileDescriptorMetric = (value: unknown): MonitorFileDescriptorMet
   }
 }
 
+const normalizeGpuMetric = (item: unknown, fallbackIndex: number): MonitorGpuMetric | null => {
+  if (!isRecord(item)) return null
+  if (typeof item.name !== 'string' || !item.name.trim()) return null
+  const metric: MonitorGpuMetric = {
+    index: isFiniteNonNegative(item.index) ? Math.floor(item.index) : fallbackIndex,
+    name: item.name.trim(),
+  }
+  if (typeof item.vendor === 'string' && item.vendor.trim()) metric.vendor = item.vendor.trim()
+  if (typeof item.uuid === 'string' && item.uuid.trim()) metric.uuid = item.uuid.trim()
+  if (typeof item.pciBusId === 'string' && item.pciBusId.trim()) metric.pciBusId = item.pciBusId.trim()
+  if (typeof item.driverVersion === 'string' && item.driverVersion.trim()) {
+    metric.driverVersion = item.driverVersion.trim()
+  }
+  if (typeof item.usagePercent === 'number' && Number.isFinite(item.usagePercent)) {
+    metric.usagePercent = clampPercent(item.usagePercent)
+  }
+  if (typeof item.memoryUtilizationPercent === 'number' && Number.isFinite(item.memoryUtilizationPercent)) {
+    metric.memoryUtilizationPercent = clampPercent(item.memoryUtilizationPercent)
+  }
+  if (isFiniteNonNegative(item.memoryTotalBytes)) metric.memoryTotalBytes = item.memoryTotalBytes
+  if (isFiniteNonNegative(item.memoryUsedBytes)) metric.memoryUsedBytes = item.memoryUsedBytes
+  if (isFiniteNonNegative(item.memoryFreeBytes)) metric.memoryFreeBytes = item.memoryFreeBytes
+  if (typeof item.memoryUsagePercent === 'number' && Number.isFinite(item.memoryUsagePercent)) {
+    metric.memoryUsagePercent = clampPercent(item.memoryUsagePercent)
+  }
+  if (metric.memoryTotalBytes !== undefined && metric.memoryTotalBytes > 0 && metric.memoryUsedBytes !== undefined) {
+    if (metric.memoryFreeBytes === undefined) {
+      metric.memoryFreeBytes = Math.max(0, metric.memoryTotalBytes - metric.memoryUsedBytes)
+    }
+    if (metric.memoryUsagePercent === undefined) {
+      metric.memoryUsagePercent = clampPercent((metric.memoryUsedBytes / metric.memoryTotalBytes) * 100)
+    }
+  }
+  if (
+    typeof item.temperatureC === 'number' &&
+    Number.isFinite(item.temperatureC) &&
+    item.temperatureC >= -50 &&
+    item.temperatureC <= 200
+  ) {
+    metric.temperatureC = Number(item.temperatureC.toFixed(1))
+  }
+  if (isFiniteNonNegative(item.powerDrawW)) metric.powerDrawW = Number(item.powerDrawW.toFixed(1))
+  if (isFiniteNonNegative(item.powerLimitW)) metric.powerLimitW = Number(item.powerLimitW.toFixed(1))
+  if (typeof item.fanSpeedPercent === 'number' && Number.isFinite(item.fanSpeedPercent)) {
+    metric.fanSpeedPercent = clampPercent(item.fanSpeedPercent)
+  }
+  if (isFiniteNonNegative(item.clockGraphicsMhz)) metric.clockGraphicsMhz = Math.round(item.clockGraphicsMhz)
+  if (isFiniteNonNegative(item.clockMemoryMhz)) metric.clockMemoryMhz = Math.round(item.clockMemoryMhz)
+  return metric
+}
+
 export const validateMetricsPayload = (input: unknown): MonitorMetricsPayload | null => {
   if (!isRecord(input)) return null
   if (input.schemaVersion !== MONITOR_SCHEMA_VERSION) return null
@@ -763,6 +948,9 @@ export const validateMetricsPayload = (input: unknown): MonitorMetricsPayload | 
 
   if (isFiniteNonNegative(input.bootTimeSec)) payload.bootTimeSec = Math.floor(input.bootTimeSec)
   if (typeof input.kernelVersion === 'string' && input.kernelVersion) payload.kernelVersion = input.kernelVersion
+  if (typeof input.ip === 'string' && input.ip.trim()) payload.ip = input.ip.trim()
+  const ips = normalizeStringList(input.ips)
+  if (ips.length > 0) payload.ips = ips
 
   if (input.cpu !== undefined) {
     if (!isRecord(input.cpu)) return null
@@ -858,6 +1046,13 @@ export const validateMetricsPayload = (input: unknown): MonitorMetricsPayload | 
   if (input.fileDescriptors !== undefined) {
     const fileDescriptors = normalizeFileDescriptorMetric(input.fileDescriptors)
     if (fileDescriptors) payload.fileDescriptors = fileDescriptors
+  }
+
+  if (input.gpus !== undefined) {
+    if (!Array.isArray(input.gpus)) return null
+    payload.gpus = input.gpus
+      .map((item, idx) => normalizeGpuMetric(item, idx))
+      .filter((g): g is MonitorGpuMetric => g !== null)
   }
 
   return payload

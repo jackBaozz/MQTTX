@@ -60,7 +60,9 @@ describe('monitorProtocol', () => {
   describe('topic helpers', () => {
     it('normalizes topic prefixes and rejects wildcards for producers', () => {
       expect(normalizeTopicPrefix('')).to.equal('telemetry/nodes')
-      expect(normalizeTopicPrefix('///factory//edge///')).to.equal('factory/edge')
+      expect(normalizeTopicPrefix('///factory//edge///')).to.equal('/factory/edge')
+      expect(normalizeTopicPrefix('/usr/xxx/')).to.equal('/usr/xxx')
+      expect(normalizeTopicPrefix('/')).to.equal('/')
       expect(() => normalizeTopicPrefix('telemetry/+/nodes')).to.throw(/wildcard/i)
       expect(() => normalizeTopicPrefix('telemetry/#')).to.throw(/wildcard/i)
       expect(() => normalizeTopicPrefix('telemetry/*/nodes')).to.throw(/wildcard/i)
@@ -68,7 +70,7 @@ describe('monitorProtocol', () => {
 
     it('normalizes consumer topic filters and rejects invalid wildcard placements', () => {
       expect(normalizeConsumerTopicFilter('')).to.equal('telemetry/nodes/*/metrics')
-      expect(normalizeConsumerTopicFilter('///telemetry//nodes/*/metrics///')).to.equal('telemetry/nodes/*/metrics')
+      expect(normalizeConsumerTopicFilter('///telemetry//nodes/*/metrics///')).to.equal('/telemetry/nodes/*/metrics')
       expect(normalizeConsumerTopicFilter('telemetry/nodes/prod-*/metrics')).to.equal('telemetry/nodes/prod-*/metrics')
       expect(normalizeConsumerTopicFilter('telemetry/nodes/#')).to.equal('telemetry/nodes/#')
       expect(normalizeConsumerTopicFilter('telemetry/nodes/**')).to.equal('telemetry/nodes/**')
@@ -87,7 +89,12 @@ describe('monitorProtocol', () => {
         normalizeConsumerTopicFilters(
           '///telemetry/nodes/a/metrics///, telemetry/nodes/b/metrics; telemetry/nodes/a/metrics\nfactory/edge/#',
         ),
-      ).to.deep.equal(['telemetry/nodes/a/metrics', 'telemetry/nodes/b/metrics', 'factory/edge/#'])
+      ).to.deep.equal([
+        '/telemetry/nodes/a/metrics',
+        'telemetry/nodes/b/metrics',
+        'telemetry/nodes/a/metrics',
+        'factory/edge/#',
+      ])
       expect(
         normalizeConsumerTopicFilters([
           ' telemetry/nodes/a/metrics , telemetry/nodes/b/metrics ',
@@ -97,7 +104,7 @@ describe('monitorProtocol', () => {
         'telemetry/nodes/a/metrics',
         'telemetry/nodes/b/metrics',
         'factory/edge/#',
-        'ops/nodes/prod-*/metrics',
+        '/ops/nodes/prod-*/metrics',
       ])
       expect(() => normalizeConsumerTopicFilters('telemetry/nodes/a/metrics, telemetry/#/metrics')).to.throw(
         /wildcard/i,
@@ -114,8 +121,9 @@ describe('monitorProtocol', () => {
       expect(normalizeCustomTopicList([])).to.deep.equal([])
       expect(normalizeCustomTopicList(['', '   '])).to.deep.equal([])
       expect(normalizeCustomTopicList('///a/b/metrics///, c/d/#; a/b/metrics\n ops/prod-*/metrics')).to.deep.equal([
-        'a/b/metrics',
+        '/a/b/metrics',
         'c/d/#',
+        'a/b/metrics',
         'ops/prod-*/metrics',
       ])
       expect(normalizeCustomTopicList([' a/b/metrics , c/d/# ', 'c/d/#;ops/prod-*/metrics'])).to.deep.equal([
@@ -184,7 +192,7 @@ describe('monitorProtocol', () => {
 
     it('builds metric, status, and subscribe topics across full, wildcard, glob, and prefix modes', () => {
       expect(buildMetricTopic('telemetry/nodes/', 'node-01')).to.equal('telemetry/nodes/node-01/metrics')
-      expect(buildStatusTopic('/custom/prefix/', 'node-01')).to.equal('custom/prefix/node-01/status')
+      expect(buildStatusTopic('/custom/prefix/', 'node-01')).to.equal('/custom/prefix/node-01/status')
       expect(buildSubscribeTopics('custom/prefix')).to.deep.equal(['custom/prefix/+/metrics', 'custom/prefix/+/status'])
       expect(buildSubscribeTopics('telemetry/nodes/mac-01/metrics')).to.deep.equal([
         'telemetry/nodes/mac-01/metrics',
@@ -306,6 +314,36 @@ describe('monitorProtocol', () => {
       expect(parseMonitorTopic('telemetry/nodes/node-01/metrics', 'telemetry/#/metrics')).to.equal(null)
       expect(parseMonitorTopic('onlyone', 'onlyone')).to.equal(null)
     })
+
+    it('supports leading-slash prefixes on publish and subscribe consistently', () => {
+      expect(buildMetricTopic('/usr/telemetry/nodes/', 'gateway-01')).to.equal(
+        '/usr/telemetry/nodes/gateway-01/metrics',
+      )
+      expect(buildStatusTopic('/usr/telemetry/nodes', 'gateway-01')).to.equal('/usr/telemetry/nodes/gateway-01/status')
+
+      // Leading slash must be preserved in subscribe topics sent to MQTT.
+      expect(buildSubscribeTopics('/usr/telemetry/nodes')).to.deep.equal([
+        '/usr/telemetry/nodes/+/metrics',
+        '/usr/telemetry/nodes/+/status',
+      ])
+      expect(buildSubscribeTopics('/usr/telemetry/nodes/#')).to.deep.equal(['/usr/telemetry/nodes/#'])
+
+      // Matching must distinguish "/usr/..." from "usr/..." like MQTT brokers do.
+      expect(parseMonitorTopic('/usr/telemetry/nodes/gateway-01/metrics', '/usr/telemetry/nodes')).to.deep.equal({
+        nodeId: 'gateway-01',
+        kind: 'metrics',
+      })
+      expect(parseMonitorTopic('usr/telemetry/nodes/gateway-01/metrics', '/usr/telemetry/nodes')).to.equal(null)
+      expect(parseMonitorTopic('/usr/telemetry/nodes/gateway-01/metrics', 'usr/telemetry/nodes')).to.equal(null)
+      expect(parseMonitorTopic('/usr/telemetry/nodes/gateway-01/status', '/usr/telemetry/nodes/#')).to.deep.equal({
+        nodeId: 'gateway-01',
+        kind: 'status',
+      })
+      expect(parseMonitorTopic('/usr/telemetry/nodes/gateway-01/metrics', '#')).to.deep.equal({
+        nodeId: 'gateway-01',
+        kind: 'metrics',
+      })
+    })
   })
 
   describe('payload validation', () => {
@@ -322,6 +360,8 @@ describe('monitorProtocol', () => {
       uptimeSec: 120,
       bootTimeSec: 1735114380,
       kernelVersion: '24.6.0',
+      ip: ' 192.168.1.10 ',
+      ips: ['192.168.1.10', '2001:db8::10', '192.168.1.10', ''],
       cpu: {
         usagePercent: 120.4,
         cores: 8,
@@ -369,8 +409,16 @@ describe('monitorProtocol', () => {
         {
           name: 'en0',
           ip: '192.168.1.10',
+          ipv4s: ['192.168.1.10', '192.168.1.10'],
           ipv6: 'fe80::1',
+          ipv6s: ['2001:db8::10', 'fe80::1'],
           mac: 'aa:bb:cc:dd:ee:ff',
+          netmask: '255.255.255.0',
+          cidr: '192.168.1.10/24',
+          cidrs: ['192.168.1.10/24', '2001:db8::10/64', '192.168.1.10/24'],
+          description: 'Ethernet',
+          speedMbps: 1000,
+          operStatus: 'up',
           rxBytesPerSec: 512,
           txBytesPerSec: 256,
           rxTotalBytes: 10000,
@@ -401,6 +449,8 @@ describe('monitorProtocol', () => {
       expect(result).to.not.equal(null)
       expect(result?.bootTimeSec).to.equal(1735114380)
       expect(result?.kernelVersion).to.equal('24.6.0')
+      expect(result?.ip).to.equal('192.168.1.10')
+      expect(result?.ips).to.deep.equal(['192.168.1.10', '2001:db8::10'])
       expect(result?.cpu?.usagePercent).to.equal(100)
       expect(result?.cpu?.model).to.equal('Apple M4')
       expect(result?.cpu?.perCoreUsagePercent).to.deep.equal([10, 100, 0])
@@ -412,6 +462,14 @@ describe('monitorProtocol', () => {
       expect(result?.diskIo?.[0].device).to.equal('disk0')
       expect(result?.network).to.have.lengthOf(1)
       expect(result?.network?.[0].mac).to.equal('aa:bb:cc:dd:ee:ff')
+      expect(result?.network?.[0].ipv4s).to.deep.equal(['192.168.1.10'])
+      expect(result?.network?.[0].ipv6s).to.deep.equal(['2001:db8::10', 'fe80::1'])
+      expect(result?.network?.[0].netmask).to.equal('255.255.255.0')
+      expect(result?.network?.[0].cidr).to.equal('192.168.1.10/24')
+      expect(result?.network?.[0].cidrs).to.deep.equal(['192.168.1.10/24', '2001:db8::10/64'])
+      expect(result?.network?.[0].description).to.equal('Ethernet')
+      expect(result?.network?.[0].speedMbps).to.equal(1000)
+      expect(result?.network?.[0].operStatus).to.equal('up')
       expect(result?.sockets?.tcpEstablished).to.equal(10)
       expect(result?.processes).to.deep.equal({ total: 300, running: 4, blocked: 1, threads: 1200 })
       expect(result?.fileDescriptors).to.deep.equal({ allocated: 250, maximum: 1000, usagePercent: 25 })
@@ -426,6 +484,63 @@ describe('monitorProtocol', () => {
       expect(validateMetricsPayload({ ...baseMetrics, cpu: { usagePercent: 'high', cores: 4 } })).to.equal(null)
       expect(validateMetricsPayload({ ...baseMetrics, memory: { totalBytes: -100, usedBytes: 0 } })).to.equal(null)
       expect(validateMetricsPayload({ ...baseMetrics, disks: 'not-an-array' })).to.equal(null)
+      expect(validateMetricsPayload({ ...baseMetrics, gpus: 'not-an-array' })).to.equal(null)
+    })
+
+    it('validates multi-GPU metrics, derives VRAM usage, clamps percentages, and drops malformed items', () => {
+      const result = validateMetricsPayload({
+        ...baseMetrics,
+        gpus: [
+          {
+            index: 0,
+            name: ' NVIDIA RTX 4090 ',
+            vendor: 'NVIDIA',
+            usagePercent: 130,
+            memoryTotalBytes: 24000,
+            memoryUsedBytes: 6000,
+            temperatureC: 67.44,
+            powerDrawW: 210.56,
+            powerLimitW: 450,
+            fanSpeedPercent: -5,
+            clockGraphicsMhz: 2520.6,
+            clockMemoryMhz: 10500.2,
+          },
+          { index: 1, name: '' },
+          null,
+          {
+            name: 'AMD MI250',
+            usagePercent: 80,
+            memoryTotalBytes: 64000,
+            memoryUsedBytes: 32000,
+          },
+        ],
+      })
+      expect(result?.gpus).to.have.lengthOf(2)
+      expect(result?.gpus?.[0]).to.deep.equal({
+        index: 0,
+        name: 'NVIDIA RTX 4090',
+        vendor: 'NVIDIA',
+        usagePercent: 100,
+        memoryTotalBytes: 24000,
+        memoryUsedBytes: 6000,
+        memoryFreeBytes: 18000,
+        memoryUsagePercent: 25,
+        temperatureC: 67.4,
+        powerDrawW: 210.6,
+        powerLimitW: 450,
+        fanSpeedPercent: 0,
+        clockGraphicsMhz: 2521,
+        clockMemoryMhz: 10500,
+      })
+      expect(result?.gpus?.[1]).to.deep.equal({
+        index: 3,
+        name: 'AMD MI250',
+        usagePercent: 80,
+        memoryTotalBytes: 64000,
+        memoryUsedBytes: 32000,
+        memoryFreeBytes: 32000,
+        memoryUsagePercent: 50,
+      })
     })
 
     it('validates status payloads', () => {

@@ -540,7 +540,13 @@ export class MonitorManager {
       if (runner.stopping || runner.inFlight || !runner.client.connected) return
       runner.inFlight = true
       try {
-        const allToggles: ProducerMetricToggles = { cpu: true, memory: true, disks: true, network: true }
+        const allToggles: ProducerMetricToggles = {
+          cpu: true,
+          memory: true,
+          disks: true,
+          network: true,
+          gpus: true,
+        }
         const payload =
           runner.collector instanceof PrometheusCollector
             ? await runner.collector.collect({
@@ -752,6 +758,9 @@ export class MonitorManager {
       })
     }
     await closeMqttClient(runner.client)
+    if (runner.collector instanceof LocalCollector) {
+      runner.collector.dispose()
+    }
 
     runner.runtime.status = 'stopped'
     this.lastProducerRuntimes.set(taskId, { ...runner.runtime })
@@ -1515,6 +1524,7 @@ export class MonitorManager {
       memory: true,
       disks: true,
       network: true,
+      gpus: true,
     }
     let payload: MonitorMetricsPayload
     if (input.source === 'prometheus') {
@@ -1528,11 +1538,15 @@ export class MonitorManager {
       })
     } else {
       const collector = new LocalCollector()
-      payload = await collector.collect({
-        nodeId: input.nodeId || 'local-node',
-        intervalSec: input.intervalSec,
-        toggles,
-      })
+      try {
+        payload = await collector.collect({
+          nodeId: input.nodeId || 'local-node',
+          intervalSec: input.intervalSec,
+          toggles,
+        })
+      } finally {
+        collector.dispose()
+      }
     }
     const wirePayload = encodeWirePayload(payload, input.encryptionEnabled, input.encryptionKey)
     return { payload, wirePayload, durationMs: Math.max(0, Date.now() - started) }

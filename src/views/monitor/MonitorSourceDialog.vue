@@ -85,7 +85,7 @@
     </el-form>
     <MonitorTopicManagerDialog
       v-model:visible="topicManagerVisible"
-      :custom-topics="form.customTopics || []"
+      :custom-topics="customTopicOptions"
       :selected-topics="form.subscribeTopics || []"
       :preserved-topics="preservedTopicOptions"
       @change="handleTopicManagerChange"
@@ -115,7 +115,6 @@ interface SourceDraft {
   id: string
   connectionId: string
   subscribeTopics: string[]
-  customTopics: string[]
   decryptEnabled: boolean
   decryptKey: string
   enabled: boolean
@@ -151,7 +150,7 @@ export default defineComponent({
       default: () => [],
     },
   },
-  emits: ['update:visible', 'saved'],
+  emits: ['update:visible', 'saved', 'custom-topics-updated'],
   data() {
     return {
       showDialog: this.visible,
@@ -164,7 +163,6 @@ export default defineComponent({
         id: '',
         connectionId: '',
         subscribeTopics: [] as string[],
-        customTopics: [] as string[],
         decryptEnabled: false,
         decryptKey: '',
         enabled: true,
@@ -184,7 +182,7 @@ export default defineComponent({
       },
     },
     customTopicOptions(): string[] {
-      return Array.from(new Set((this.form.customTopics || []).map((s) => String(s).trim()).filter(Boolean)))
+      return Array.from(new Set((this.globalCustomTopics || []).map((s) => String(s || '').trim()).filter(Boolean)))
     },
     wildcardPresetOptions(): string[] {
       return [DEFAULT_MONITOR_SUBSCRIBE_TOPIC, 'telemetry/nodes/#']
@@ -235,13 +233,11 @@ export default defineComponent({
     resetForm() {
       this.initializing = true
       this.formError = ''
-      const globalCustomTopics = Array.isArray(this.globalCustomTopics) ? this.globalCustomTopics : []
       if (this.source) {
         this.form = {
           id: this.source.id,
           connectionId: this.source.connectionId || '',
           subscribeTopics: [...(this.source.subscribeTopics || [])],
-          customTopics: Array.from(new Set([...globalCustomTopics, ...(this.source.customTopics || [])])),
           decryptEnabled: Boolean(this.source.decryptEnabled),
           decryptKey: this.source.decryptKey || '',
           enabled: this.source.enabled !== false,
@@ -261,7 +257,6 @@ export default defineComponent({
           id: `src-${uuidv4().replace(/-/g, '').slice(0, 10)}`,
           connectionId: firstProducer ? firstProducer.connectionId : '',
           subscribeTopics: initialTopics,
-          customTopics: [...globalCustomTopics],
           decryptEnabled: Boolean(firstProducer?.encryptionEnabled),
           decryptKey: firstProducer?.encryptionKey || '',
           enabled: true,
@@ -317,13 +312,17 @@ export default defineComponent({
         if (!this.form.decryptKey) this.form.decryptKey = keys[0]
       }
     },
-    handleTopicManagerChange(payload: { customTopics: string[]; selectedTopics: string[] }) {
+    async handleTopicManagerChange(payload: { customTopics: string[]; selectedTopics: string[] }) {
       try {
-        this.form.customTopics = normalizeCustomTopicList(payload.customTopics)
+        const nextCustom = normalizeCustomTopicList(payload.customTopics)
         this.form.subscribeTopics = normalizeCustomTopicList(payload.selectedTopics)
         this.formError = ''
+        await ipcRenderer.invoke('monitor:saveConsumerConfig', { customTopics: nextCustom })
+        this.$emit('custom-topics-updated', nextCustom)
       } catch (err) {
-        this.formError = err instanceof Error ? err.message : String(err)
+        const message = err instanceof Error ? err.message : String(err)
+        this.$emit('custom-topics-updated', null)
+        this.formError = message
       }
     },
     async handleSave() {
@@ -347,7 +346,7 @@ export default defineComponent({
           id: this.form.id || `src-${uuidv4().replace(/-/g, '').slice(0, 10)}`,
           connectionId: this.form.connectionId,
           subscribeTopics: normalizedTopics,
-          customTopics: this.form.customTopics,
+          customTopics: [],
           decryptEnabled: this.form.decryptEnabled,
           decryptKey: this.form.decryptKey,
           enabled: this.form.enabled,

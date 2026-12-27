@@ -46,6 +46,7 @@ interface StoredConsumerSourceConfig extends Omit<ConsumerSourceConfig, 'decrypt
 const CONSUMER_KEY = 'monitor.consumer'
 const CONSUMER_SOURCES_KEY = 'monitor.consumerSources'
 const WINDOW_DEFAULT_MIGRATED_KEY = 'monitor.windowDefault1mMigrated'
+const GLOBAL_CUSTOM_TOPICS_MIGRATED_KEY = 'monitor.globalCustomTopicsMigrated'
 const PRODUCERS_KEY = 'monitor.producers'
 
 const defaultSecretCodec: SecretCodec = {
@@ -117,6 +118,7 @@ const normalizeProducer = (task: ProducerTaskConfig): ProducerTaskConfig => {
       memory: true,
       disks: true,
       network: true,
+      gpus: true,
     },
   }
 }
@@ -301,10 +303,14 @@ export class MonitorStore {
       const cleanRaw = raw.filter(
         (item) => !(item && typeof item === 'object' && (item as { auto?: boolean }).auto === true),
       )
-      if (cleanRaw.length !== raw.length) {
+      const migrated = this.migratePerSourceCustomTopics(cleanRaw)
+      if (migrated.changed) {
+        this.store.set(CONSUMER_SOURCES_KEY, migrated.stored)
+      } else if (cleanRaw.length !== raw.length) {
         this.store.set(CONSUMER_SOURCES_KEY, cleanRaw)
       }
-      return cleanRaw
+      const storedList = migrated.stored
+      return storedList
         .filter((item): item is StoredConsumerSourceConfig => Boolean(item) && typeof item === 'object' && 'id' in item)
         .map((item) => this.deserializeSource(item))
         .filter((item): item is ConsumerSourceConfig => item !== null)
@@ -312,6 +318,53 @@ export class MonitorStore {
     // First-run migration from legacy single-source consumer config.
     const legacy = this.getConsumerConfig()
     return getDefaultConsumerSources(legacy).map((source) => ({ ...source }))
+  }
+
+  /**
+   * Custom topic library lives globally in consumerConfig.customTopics. Absorb any
+   * legacy per-source customTopics into the global list once and clear source copies
+   * so deleting a custom topic never resurrects from an individual source.
+   */
+  private migratePerSourceCustomTopics(storedSources: object[]): { stored: object[]; changed: boolean } {
+    const alreadyMigrated = this.store.get<boolean>(GLOBAL_CUSTOM_TOPICS_MIGRATED_KEY, false)
+    const hasLegacySourceTopics = storedSources.some((item) => {
+      if (!item || typeof item !== 'object') return false
+      const rawCustom = (item as { customTopics?: unknown }).customTopics
+      return Array.isArray(rawCustom) && rawCustom.length > 0
+    })
+    if (alreadyMigrated && !hasLegacySourceTopics) {
+      return { stored: storedSources, changed: false }
+    }
+    let globalCustom: string[]
+    try {
+      globalCustom = this.getConsumerConfig().customTopics || []
+    } catch {
+      globalCustom = []
+    }
+    const extraGlobal = new Set<string>()
+    const migrated = storedSources.map((item) => {
+      if (!item || typeof item !== 'object') return item
+      const rawItem = item as StoredConsumerSourceConfig & { customTopics?: unknown }
+      if (!Array.isArray(rawItem.customTopics)) return item
+      for (const t of rawItem.customTopics) {
+        if (typeof t !== 'string' || !t.trim()) continue
+        try {
+          for (const norm of normalizeCustomTopicList(t)) {
+            if (!globalCustom.includes(norm) && !extraGlobal.has(norm)) extraGlobal.add(norm)
+          }
+        } catch {
+          // Skip invalid stored custom topic entries.
+        }
+      }
+      return { ...rawItem, customTopics: [] }
+    })
+    if (extraGlobal.size > 0) {
+      this.saveConsumerConfig({ customTopics: [...globalCustom, ...Array.from(extraGlobal)] })
+    }
+    if (!alreadyMigrated) {
+      this.store.set(GLOBAL_CUSTOM_TOPICS_MIGRATED_KEY, true)
+    }
+    return { stored: migrated, changed: hasLegacySourceTopics }
   }
 
   public saveConsumerSources(sources: ConsumerSourceConfig[]): ConsumerSourceConfig[] {
@@ -349,6 +402,16 @@ export class MonitorStore {
       const err = validateMonitorPassphrase(normalized.decryptKey)
       if (err) throw new Error(err)
     }
+    // Absorb incoming custom topics into the global library; never store per-source copies.
+    const incomingCustom = normalized.customTopics || []
+    if (incomingCustom.length > 0) {
+      const current = this.getConsumerConfig().customTopics || []
+      const merged = Array.from(new Set([...current, ...incomingCustom]))
+      if (merged.length !== current.length) {
+        this.saveConsumerConfig({ customTopics: merged })
+      }
+      normalized.customTopics = []
+    }
     const list = [...this.getConsumerSources()]
     const existingIndex = list.findIndex((s) => s.id === normalized.id)
     if (existingIndex !== -1) {
@@ -375,6 +438,7 @@ export class MonitorStore {
     const { decryptKey, ...rest } = source
     return {
       ...rest,
+      customTopics: [],
       decryptEnabled: source.decryptEnabled === true,
       ...(decryptKey ? { decryptKeyEnc: this.codec.encrypt(decryptKey) } : {}),
     }

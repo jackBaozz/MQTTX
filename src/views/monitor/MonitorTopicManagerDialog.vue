@@ -278,7 +278,20 @@ export default defineComponent({
       this.cancelEdit()
       this.emitChange()
     },
-    handleDelete(topic: string) {
+    async handleDelete(topic: string) {
+      try {
+        await this.$confirm(
+          String(this.$t('monitor.deleteTopicConfirm', { topic })),
+          String(this.$t('common.warning')),
+          {
+            type: 'warning',
+            confirmButtonText: String(this.$t('common.delete')),
+            cancelButtonText: String(this.$t('common.cancel')),
+          },
+        )
+      } catch {
+        return
+      }
       const deleteIdx = this.localCustomTopics.indexOf(topic)
       this.localCustomTopics = this.localCustomTopics.filter((t) => t !== topic)
       if (!this.preservedTopics.includes(topic)) {
@@ -337,8 +350,22 @@ export default defineComponent({
 }
 
 .custom-topic-list {
-  max-height: 300px;
+  max-height: 224px;
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
+  &::-webkit-scrollbar {
+    width: 8px;
+    display: block;
+  }
+  &::-webkit-scrollbar-track {
+    background: var(--color-bg-primary);
+    border-radius: 4px;
+  }
+  &::-webkit-scrollbar-thumb {
+    background: var(--color-bg-scrollbar, rgba(144, 147, 153, 0.4));
+    border-radius: 4px;
+  }
   border: 1px solid var(--color-border-default);
   border-radius: 6px;
   background: var(--color-bg-primary);

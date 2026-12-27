@@ -11,6 +11,7 @@ import {
   NodeRawMessage,
   NodeSnapshot,
   computeNodeStatus,
+  extractHostIpsFromMetrics,
   makeNodeKey,
   validateMetricsPayload,
   validateStatusPayload,
@@ -44,6 +45,19 @@ const STATUS_SORT_WEIGHT: Record<NodeOnlineState, number> = {
 const calcMaxDiskPercent = (payload: MonitorMetricsPayload): number | null => {
   if (!payload.disks || payload.disks.length === 0) return null
   return payload.disks.reduce((max, disk) => Math.max(max, disk.usagePercent), 0)
+}
+
+const calcGpuSummary = (payload: MonitorMetricsPayload): { gpuCount: number; maxGpuPercent: number | null } => {
+  if (!payload.gpus || payload.gpus.length === 0) {
+    return { gpuCount: 0, maxGpuPercent: null }
+  }
+  const usages = payload.gpus
+    .map((g) => g.usagePercent)
+    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v))
+  return {
+    gpuCount: payload.gpus.length,
+    maxGpuPercent: usages.length > 0 ? Math.max(...usages) : null,
+  }
 }
 
 const calcTotalNetworkRate = (payload: MonitorMetricsPayload): { rx: number; tx: number } => {
@@ -82,6 +96,8 @@ const buildEmptySnapshot = (nodeId: string, now: number, meta?: SourceMeta): Nod
   memUsedBytes: null,
   memTotalBytes: null,
   maxDiskPercent: null,
+  gpuCount: 0,
+  maxGpuPercent: null,
   rxBytesPerSec: 0,
   txBytesPerSec: 0,
 })
@@ -178,6 +194,8 @@ export class MonitorRingBuffer {
   ): NodeSnapshot {
     const net = calcTotalNetworkRate(payload)
     const maxDiskPercent = calcMaxDiskPercent(payload)
+    const gpuSummary = calcGpuSummary(payload)
+    const hostIps = extractHostIpsFromMetrics(payload)
     const entryKey = makeNodeKey(sourceId, payload.nodeId)
     const existing = this.entries.get(entryKey)
     const lastSeenTs = Math.max(now, payload.ts)
@@ -189,6 +207,8 @@ export class MonitorRingBuffer {
       platform: payload.platform,
       osVersion: payload.osVersion,
       arch: payload.arch,
+      ...(hostIps.ip ? { ip: hostIps.ip } : {}),
+      ...(hostIps.ips ? { ips: hostIps.ips } : {}),
       source: payload.source,
       intervalSec: payload.intervalSec || DEFAULT_INTERVAL_SEC,
       uptimeSec: payload.uptimeSec,
@@ -201,6 +221,8 @@ export class MonitorRingBuffer {
       memUsedBytes: payload.memory ? payload.memory.usedBytes : null,
       memTotalBytes: payload.memory ? payload.memory.totalBytes : null,
       maxDiskPercent,
+      gpuCount: gpuSummary.gpuCount,
+      maxGpuPercent: gpuSummary.maxGpuPercent,
       rxBytesPerSec: net.rx,
       txBytesPerSec: net.tx,
       ...(rawMeta
@@ -229,6 +251,7 @@ export class MonitorRingBuffer {
       rxBytesPerSec: net.rx,
       txBytesPerSec: net.tx,
       maxDiskPercent,
+      maxGpuPercent: gpuSummary.maxGpuPercent,
     }
 
     if (existing) {
@@ -327,6 +350,8 @@ export class MonitorRingBuffer {
       memUsedBytes: null,
       memTotalBytes: null,
       maxDiskPercent: null,
+      gpuCount: 0,
+      maxGpuPercent: null,
       rxBytesPerSec: 0,
       txBytesPerSec: 0,
     }

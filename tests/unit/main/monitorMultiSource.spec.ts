@@ -272,4 +272,60 @@ describe('Multi-source Node Monitor', () => {
     store.upsertConsumerSource(makeSource('src-d', 'fourth'))
     expect(store.getConsumerSources().map((s) => s.id)).to.deep.equal(['src-a', 'src-b', 'src-c', 'src-d'])
   })
+
+  it('consolidates per-source customTopics into the global library so deletions stick', () => {
+    const kv = createMemoryStore() as KeyValueStore
+    const codec = {
+      encrypt: (s: string) => s,
+      decrypt: (s: string) => s,
+    }
+    const store = new MonitorStore(kv, codec)
+
+    // Simulate legacy per-source customTopics written directly to storage.
+    kv.set('monitor.consumerSources', [
+      {
+        id: 'src-1',
+        connectionId: 'conn-1',
+        subscribeTopics: ['a/#'],
+        customTopics: ['usr/legacy/topic', '/usr/slash/topic'],
+        decryptEnabled: false,
+        enabled: false,
+      },
+      {
+        id: 'src-2',
+        connectionId: 'conn-2',
+        subscribeTopics: ['b/#'],
+        customTopics: ['usr/legacy/topic', 'other/topic'],
+        decryptEnabled: false,
+        enabled: false,
+      },
+    ])
+    store.saveConsumerConfig({ customTopics: ['already-global'] })
+
+    const sources = store.getConsumerSources()
+    expect(sources.every((s) => (s.customTopics || []).length === 0)).to.equal(true)
+    expect(store.getConsumerConfig().customTopics).to.deep.equal([
+      'already-global',
+      'usr/legacy/topic',
+      '/usr/slash/topic',
+      'other/topic',
+    ])
+
+    // Saving a source with customTopics merges them into the global library instead of duplicating storage.
+    store.upsertConsumerSource({
+      id: 'src-3',
+      connectionId: 'conn-3',
+      subscribeTopics: ['c/#'],
+      customTopics: ['from/source-dialog'],
+      enabled: false,
+    } as never)
+    expect(store.getConsumerConfig().customTopics).to.include('from/source-dialog')
+    expect(store.getConsumerSources().find((s) => s.id === 'src-3')?.customTopics).to.deep.equal([])
+
+    // Removing a topic from the global config never resurrects it from sources.
+    const remaining = (store.getConsumerConfig().customTopics || []).filter((t) => t !== 'usr/legacy/topic')
+    store.saveConsumerConfig({ customTopics: remaining })
+    store.getConsumerSources()
+    expect(store.getConsumerConfig().customTopics).to.not.include('usr/legacy/topic')
+  })
 })

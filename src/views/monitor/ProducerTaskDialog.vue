@@ -1,10 +1,10 @@
 <template>
   <my-dialog
-    :title="task ? $t('monitor.editTask') : $t('monitor.newTask')"
     v-model:visible="showDialog"
+    :title="task ? $t('monitor.editTask') : $t('monitor.newTask')"
     width="620px"
-    :confirmLoading="saving"
-    :btnDisabled="confirmDisabled"
+    :confirm-loading="saving"
+    :btn-disabled="confirmDisabled"
     class="monitor-dialog"
     append-to-body
     @confirm="handleSave"
@@ -30,6 +30,7 @@
       </el-form-item>
       <el-form-item :label="$t('monitor.topicPrefix')">
         <el-input v-model.trim="form.topicPrefix" />
+        <div class="topic-prefix-hint">{{ $t('monitor.topicPrefixTip') }}</div>
       </el-form-item>
       <el-form-item :label="$t('monitor.publishTopic')">
         <div class="topic-preview-box">
@@ -159,7 +160,7 @@ function createDefaultTaskForm(
     intervalSec: DEFAULT_INTERVAL_SEC,
     encryptionEnabled: false,
     encryptionKey: '',
-    metrics: { cpu: true, memory: true, disks: true, network: true },
+    metrics: { cpu: true, memory: true, disks: true, network: true, gpus: true },
   }
 }
 
@@ -205,9 +206,11 @@ export default defineComponent({
       return this.task && this.taskStatus === 'running' ? this.task.connectionId : ''
     },
     normalizedPreviewPrefix(): string {
-      const trimmed = (this.form.topicPrefix || '').trim()
-      const normalized = trimmed.replace(/^\/+|\/+$/g, '').replace(/\/{2,}/g, '/')
-      return normalized || DEFAULT_MONITOR_TOPIC_PREFIX
+      try {
+        return normalizeTopicPrefix(this.form.topicPrefix)
+      } catch {
+        return (this.form.topicPrefix || '').trim() || DEFAULT_MONITOR_TOPIC_PREFIX
+      }
     },
     previewNodeSegment(): string {
       return (this.form.nodeId || '').trim() || '<nodeId>'
@@ -296,7 +299,7 @@ export default defineComponent({
             source: 'local',
             encryptionEnabled: this.task.encryptionEnabled === true,
             encryptionKey: this.task.encryptionKey ?? '',
-            metrics: { cpu: true, memory: true, disks: true, network: true },
+            metrics: { cpu: true, memory: true, disks: true, network: true, gpus: true },
           }
         } else {
           this.form = this.createDefaultForm()
@@ -389,7 +392,7 @@ export default defineComponent({
       }
 
       this.form.source = 'local'
-      this.form.metrics = { cpu: true, memory: true, disks: true, network: true }
+      this.form.metrics = { cpu: true, memory: true, disks: true, network: true, gpus: true }
 
       this.saving = true
       try {
@@ -417,6 +420,12 @@ export default defineComponent({
 <style lang="scss" scoped>
 .producer-task-form {
   padding-top: 16px;
+}
+.topic-prefix-hint {
+  margin-top: 4px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--color-text-light);
 }
 .topic-preview-box {
   display: flex;
