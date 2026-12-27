@@ -167,7 +167,9 @@
 @mixin el-dropdown-menu-common {
   .el-dropdown-menu {
     .iconfont,
-    [class^='el-icon-'] {
+    .el-icon,
+    [class^='el-icon-'],
+    [class*=' el-icon-'] {
       font-size: 18px;
       font-weight: 400;
     }
@@ -175,12 +177,17 @@
       display: flex;
       align-items: center;
       .iconfont,
-      [class^='el-icon-'] {
+      .el-icon,
+      [class^='el-icon-'],
+      [class*=' el-icon-'] {
+        width: 18px;
         margin-right: 10px;
+        flex-shrink: 0;
       }
     }
     li.delete-item {
-      display: block;
+      display: flex;
+      align-items: center;
       color: var(--color-minor-red);
       &:hover {
         color: var(--color-minor-red);
