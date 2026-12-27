@@ -5,6 +5,7 @@
     </div>
     <div class="monitor-view-tabs">
       <el-tabs v-model="activeTab" @tab-click="handleTabClick">
+        <el-tab-pane :label="$t('monitor.tabBoard')" name="MonitorBoard"></el-tab-pane>
         <el-tab-pane :label="$t('monitor.tabDashboard')" name="MonitorDashboard"></el-tab-pane>
         <el-tab-pane :label="$t('monitor.tabProducer')" name="MonitorProducer"></el-tab-pane>
       </el-tabs>
@@ -19,13 +20,14 @@ import { defineComponent } from 'vue'
 enum MonitorTab {
   Dashboard = 'MonitorDashboard',
   Producer = 'MonitorProducer',
+  Board = 'MonitorBoard',
 }
 
 export default defineComponent({
   name: 'Monitor',
   data() {
     return {
-      activeTab: MonitorTab.Dashboard as MonitorTab,
+      activeTab: MonitorTab.Board as MonitorTab,
     }
   },
   watch: {
@@ -37,7 +39,7 @@ export default defineComponent({
   methods: {
     setDefaultTab() {
       const name = this.$route.name as MonitorTab
-      if (name === MonitorTab.Dashboard || name === MonitorTab.Producer) {
+      if (name === MonitorTab.Dashboard || name === MonitorTab.Producer || name === MonitorTab.Board) {
         this.activeTab = name
       }
     },

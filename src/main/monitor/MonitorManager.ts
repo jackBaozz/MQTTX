@@ -299,6 +299,11 @@ export class MonitorManager {
     return this.ringBuffer.getHistory(nodeId, minutes)
   }
 
+  public getAllNodeHistories(windowMinutes?: MonitorWindowMinutes): Record<string, NodeHistoryPoint[]> {
+    const minutes = windowMinutes ?? this.store.getConsumerConfig().windowMinutes
+    return this.ringBuffer.getAllHistories(minutes)
+  }
+
   public getNodeMessages(nodeId: string, sourceId?: string, nodeKey?: string): NodeRawMessage[] {
     if (nodeKey) return this.ringBuffer.getNodeMessagesByKey(nodeKey)
     if (sourceId) {

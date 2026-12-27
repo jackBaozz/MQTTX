@@ -216,12 +216,26 @@ export interface MonitorStatusPayload {
 export interface NodeHistoryPoint {
   ts: number
   cpuPercent: number | null
+  cpuUserPercent?: number | null
+  cpuSystemPercent?: number | null
   memPercent: number | null
   memUsedBytes: number | null
+  memAvailableBytes?: number | null
+  swapUsedBytes?: number | null
   rxBytesPerSec: number
   txBytesPerSec: number
   maxDiskPercent: number | null
   maxGpuPercent?: number | null
+  diskReadBytesPerSec?: number
+  diskWriteBytesPerSec?: number
+  diskTotalBytesPerSec?: number
+  diskIops?: number
+  processCount?: number | null
+  threadCount?: number | null
+  tcpEstablished?: number | null
+  tcpTimeWait?: number | null
+  processorQueueLength?: number | null
+  netErrorsTotal?: number
 }
 
 export interface NodeSnapshot {
@@ -434,6 +448,19 @@ export const extractHostIpsFromMetrics = (payload: {
     for (const ip of derived) add(ip)
   }
   return ips.length > 0 ? { ip: ips[0], ips } : {}
+}
+
+export const pickSystemDisk = (
+  disks?: MonitorDiskMetric[],
+  platform?: MonitorPlatform,
+): { mount: string; usagePercent: number } | null => {
+  if (!disks || disks.length === 0) return null
+  const matched =
+    platform === 'win32'
+      ? disks.find((d) => /^c:(\\|\/)?$/i.test(d.mount.trim()))
+      : disks.find((d) => d.mount.trim() === '/')
+  const picked = matched ?? disks[0]
+  return { mount: picked.mount, usagePercent: picked.usagePercent }
 }
 
 const isFiniteNonNegative = (value: unknown): value is number =>

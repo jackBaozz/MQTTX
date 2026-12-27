@@ -8,6 +8,8 @@ body.light {
   --monitor-surface-btn: #ffffff;
   --monitor-surface-btn-hover: #eef6f2;
   --monitor-table-hover: #eef6f2;
+  --monitor-table-selected: #e8f7f0;
+  --monitor-fixed-shadow: 6px 0 10px -4px rgba(0, 0, 0, 0.12);
 }
 
 body.dark {
@@ -20,6 +22,8 @@ body.dark {
   --monitor-surface-btn: #2e3033;
   --monitor-surface-btn-hover: #35383c;
   --monitor-table-hover: #2f3237;
+  --monitor-table-selected: #23332d;
+  --monitor-fixed-shadow: 6px 0 12px -4px rgba(0, 0, 0, 0.55);
 }
 
 body.night {
@@ -32,6 +36,8 @@ body.night {
   --monitor-surface-btn: #313440;
   --monitor-surface-btn-hover: #393d4b;
   --monitor-table-hover: #343744;
+  --monitor-table-selected: #243638;
+  --monitor-fixed-shadow: 6px 0 12px -4px rgba(0, 0, 0, 0.55);
 }
 
 .monitor-view,
@@ -135,6 +141,12 @@ body.night {
 
   /* Tables */
   .el-table {
+    --el-table-bg-color: var(--color-bg-normal);
+    --el-table-tr-bg-color: var(--color-bg-normal);
+    --el-table-header-bg-color: var(--color-bg-primary);
+    --el-table-row-hover-bg-color: var(--monitor-table-hover);
+    --el-table-current-row-bg-color: var(--monitor-table-selected);
+    --el-table-border-color: var(--color-border-default);
     background-color: var(--color-bg-normal);
     color: var(--color-text-default);
     border-color: var(--color-border-default);
@@ -163,6 +175,28 @@ body.night {
     td.el-table__cell {
       border-color: var(--color-border-default);
     }
+    th.el-table-fixed-column--left,
+    th.el-table-fixed-column--right {
+      background-color: var(--color-bg-primary);
+      z-index: 3;
+    }
+    td.el-table-fixed-column--left,
+    td.el-table-fixed-column--right {
+      background-color: var(--color-bg-normal);
+      z-index: 2;
+    }
+    &.is-scrolling-middle,
+    &.is-scrolling-right {
+      .el-table-fixed-column--left.is-last-column {
+        box-shadow: var(--monitor-fixed-shadow);
+      }
+    }
+    &.is-scrolling-left,
+    &.is-scrolling-middle {
+      .el-table-fixed-column--right.is-first-column {
+        box-shadow: -6px 0 12px -4px rgba(0, 0, 0, 0.35);
+      }
+    }
     .el-table__fixed-right::before {
       background-color: var(--color-border-default);
     }
@@ -175,11 +209,20 @@ body.night {
     .el-table__body tr:hover > td.el-table__cell,
     .el-table__body tr.hover-row > td,
     .el-table__body tr.hover-row > td.el-table__cell,
-    .el-table__body tr.hover-row.current-row > td,
-    .el-table__body tr.hover-row.el-table__row--striped > td,
-    .el-table__body tr.hover-row.el-table__row--striped.current-row > td,
-    .el-table__body tr.current-row > td {
+    .el-table__body tr.hover-row > td.el-table-fixed-column--left,
+    .el-table__body tr.hover-row > td.el-table-fixed-column--right,
+    .el-table__body tr:hover > td.el-table-fixed-column--left,
+    .el-table__body tr:hover > td.el-table-fixed-column--right,
+    .el-table__body tr.hover-row.el-table__row--striped > td {
       background-color: var(--monitor-table-hover);
+    }
+    .el-table__body tr.current-row > td,
+    .el-table__body tr.current-row > td.el-table__cell,
+    .el-table__body tr.current-row > td.el-table-fixed-column--left,
+    .el-table__body tr.current-row > td.el-table-fixed-column--right,
+    .el-table__body tr.hover-row.current-row > td,
+    .el-table__body tr.hover-row.el-table__row--striped.current-row > td {
+      background-color: var(--monitor-table-selected);
     }
   }
 

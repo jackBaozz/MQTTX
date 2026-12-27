@@ -287,6 +287,82 @@ describe('MonitorRingBuffer', () => {
     expect(staticSnap.maxGpuPercent).to.equal(null)
     expect(formatMetricsLogSummary(staticOnlyPayload)).to.include('1 GPU')
   })
+
+  it('stores extended board history fields and returns filtered getAllHistories across nodes', () => {
+    const buffer = new MonitorRingBuffer(10)
+    const now = 60 * 60 * 1000
+    const oldTs = now - 10 * 60 * 1000
+    const freshTs = now - 30 * 1000
+
+    buffer.upsertMetrics(
+      {
+        ...makeMetrics('win-01', oldTs, 25),
+        platform: 'win32',
+      },
+      oldTs,
+    )
+    buffer.upsertMetrics(
+      {
+        ...makeMetrics('win-01', freshTs, 64),
+        platform: 'win32',
+        cpu: { usagePercent: 64, cores: 16, userPercent: 48, systemPercent: 16 },
+        load: { load1: 0, load5: 0, load15: 0, processorQueueLength: 4 },
+        memory: {
+          totalBytes: 32000,
+          usedBytes: 16000,
+          availableBytes: 16000,
+          usagePercent: 50,
+          swapTotalBytes: 8000,
+          swapUsedBytes: 2000,
+          swapUsagePercent: 25,
+        },
+        diskIo: [
+          { device: '0 C:', readBytesPerSec: 1000, writeBytesPerSec: 500, totalBytesPerSec: 1500, iops: 40.25 },
+          { device: '1 D:', readBytesPerSec: 200, writeBytesPerSec: 300, totalBytesPerSec: 500, iops: 10.5 },
+        ],
+        processes: { total: 220, threads: 3400 },
+        sockets: { tcpEstablished: 35, tcpListen: 12, tcpTimeWait: 6, tcpCloseWait: 1, tcpSynSent: 0, tcpTotal: 54 },
+        network: [
+          {
+            name: 'Ethernet',
+            rxBytesPerSec: 500,
+            txBytesPerSec: 300,
+            rxTotalBytes: 5000,
+            txTotalBytes: 3000,
+            rxErrorsTotal: 2,
+            txErrorsTotal: 3,
+          },
+        ],
+      },
+      freshTs,
+    )
+    buffer.upsertMetrics(makeMetrics('mac-01', freshTs, 18), freshTs, undefined, 'src-a', 'Broker A')
+
+    const all1m = buffer.getAllHistories(1, now)
+    expect(Object.keys(all1m).sort()).to.deep.equal(['src-a::mac-01', 'win-01'])
+    expect(all1m['win-01']).to.have.lengthOf(1)
+    expect(all1m['win-01'][0]).to.deep.include({
+      cpuPercent: 64,
+      cpuUserPercent: 48,
+      cpuSystemPercent: 16,
+      memAvailableBytes: 16000,
+      swapUsedBytes: 2000,
+      diskReadBytesPerSec: 1200,
+      diskWriteBytesPerSec: 800,
+      diskTotalBytesPerSec: 2000,
+      diskIops: 50.75,
+      processCount: 220,
+      threadCount: 3400,
+      tcpEstablished: 35,
+      tcpTimeWait: 6,
+      processorQueueLength: 4,
+      netErrorsTotal: 5,
+    })
+
+    const all15m = buffer.getAllHistories(15, now)
+    expect(all15m['win-01']).to.have.lengthOf(2)
+    expect(buffer.getAllHistories(0, now)['win-01']).to.have.lengthOf(2)
+  })
 })
 
 describe('MonitorStore', () => {

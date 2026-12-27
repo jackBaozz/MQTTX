@@ -71,6 +71,50 @@ const calcTotalNetworkRate = (payload: MonitorMetricsPayload): { rx: number; tx:
   return { rx, tx }
 }
 
+const round2 = (value: number): number => (Number.isFinite(value) ? Math.max(0, Number(value.toFixed(2))) : 0)
+
+const calcDiskIoSummary = (
+  payload: MonitorMetricsPayload,
+): {
+  readBytesPerSec: number
+  writeBytesPerSec: number
+  totalBytesPerSec: number
+  iops: number
+} => {
+  if (!payload.diskIo || payload.diskIo.length === 0) {
+    return { readBytesPerSec: 0, writeBytesPerSec: 0, totalBytesPerSec: 0, iops: 0 }
+  }
+  let readBytesPerSec = 0
+  let writeBytesPerSec = 0
+  let totalBytesPerSec = 0
+  let iops = 0
+  for (const item of payload.diskIo) {
+    const read = Number.isFinite(item.readBytesPerSec) ? (item.readBytesPerSec as number) : 0
+    const write = Number.isFinite(item.writeBytesPerSec) ? (item.writeBytesPerSec as number) : 0
+    const total = Number.isFinite(item.totalBytesPerSec) ? (item.totalBytesPerSec as number) : read + write
+    const itemIops = Number.isFinite(item.iops) ? (item.iops as number) : 0
+    readBytesPerSec += read
+    writeBytesPerSec += write
+    totalBytesPerSec += total
+    iops += itemIops
+  }
+  return {
+    readBytesPerSec: Math.round(readBytesPerSec),
+    writeBytesPerSec: Math.round(writeBytesPerSec),
+    totalBytesPerSec: Math.round(totalBytesPerSec),
+    iops: round2(iops),
+  }
+}
+
+const calcNetErrorsTotal = (payload: MonitorMetricsPayload): number => {
+  if (!payload.network || payload.network.length === 0) return 0
+  let errors = 0
+  for (const iface of payload.network) {
+    errors += (iface.rxErrorsTotal ?? 0) + (iface.txErrorsTotal ?? 0)
+  }
+  return Math.max(0, Math.round(errors))
+}
+
 interface SourceMeta {
   sourceId?: string
   sourceLabel?: string
@@ -159,6 +203,21 @@ export class MonitorRingBuffer {
     return entry.history.filter((point) => point.ts >= cutoff)
   }
 
+  public getAllHistories(
+    windowMinutes: MonitorWindowMinutes,
+    now: number = Date.now(),
+  ): Record<string, NodeHistoryPoint[]> {
+    const result: Record<string, NodeHistoryPoint[]> = {}
+    const cutoff = windowMinutes > 0 ? now - windowMinutes * 60 * 1000 : -Infinity
+    for (const [entryKey, entry] of this.entries.entries()) {
+      result[entryKey] =
+        windowMinutes === 0
+          ? entry.history.slice(-REALTIME_HISTORY_POINTS)
+          : entry.history.filter((point) => point.ts >= cutoff)
+    }
+    return result
+  }
+
   public getWindowMessages(windowMinutes: MonitorWindowMinutes, now: number = Date.now()): MonitorTimelineMessage[] {
     const cutoff = windowMinutes > 0 ? now - windowMinutes * 60 * 1000 : -Infinity
     const collected: MonitorTimelineMessage[] = []
@@ -193,6 +252,8 @@ export class MonitorRingBuffer {
     sourceLabel?: string,
   ): NodeSnapshot {
     const net = calcTotalNetworkRate(payload)
+    const diskIoSummary = calcDiskIoSummary(payload)
+    const netErrorsTotal = calcNetErrorsTotal(payload)
     const maxDiskPercent = calcMaxDiskPercent(payload)
     const gpuSummary = calcGpuSummary(payload)
     const hostIps = extractHostIpsFromMetrics(payload)
@@ -246,12 +307,26 @@ export class MonitorRingBuffer {
     const point: NodeHistoryPoint = {
       ts: payload.ts,
       cpuPercent: snapshot.cpuPercent,
+      cpuUserPercent: payload.cpu?.userPercent ?? null,
+      cpuSystemPercent: payload.cpu?.systemPercent ?? null,
       memPercent: snapshot.memPercent,
       memUsedBytes: snapshot.memUsedBytes,
+      memAvailableBytes: payload.memory?.availableBytes ?? null,
+      swapUsedBytes: payload.memory?.swapUsedBytes ?? null,
       rxBytesPerSec: net.rx,
       txBytesPerSec: net.tx,
       maxDiskPercent,
       maxGpuPercent: gpuSummary.maxGpuPercent,
+      diskReadBytesPerSec: diskIoSummary.readBytesPerSec,
+      diskWriteBytesPerSec: diskIoSummary.writeBytesPerSec,
+      diskTotalBytesPerSec: diskIoSummary.totalBytesPerSec,
+      diskIops: diskIoSummary.iops,
+      processCount: payload.processes?.total ?? null,
+      threadCount: payload.processes?.threads ?? null,
+      tcpEstablished: payload.sockets?.tcpEstablished ?? null,
+      tcpTimeWait: payload.sockets?.tcpTimeWait ?? null,
+      processorQueueLength: payload.load?.processorQueueLength ?? null,
+      netErrorsTotal,
     }
 
     if (existing) {

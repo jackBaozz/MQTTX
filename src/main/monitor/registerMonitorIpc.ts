@@ -78,6 +78,9 @@ export const registerMonitorIpc = (): void => {
       )
     },
   )
+  ipcMain.handle('monitor:getAllNodeHistories', (_event, windowMinutes?: MonitorWindowMinutes) =>
+    monitorManager.getAllNodeHistories(windowMinutes),
+  )
   ipcMain.handle('monitor:getNodeMessages', (_event, nodeId: unknown, sourceId?: unknown, nodeKey?: unknown) => {
     if (typeof nodeId !== 'string' || !nodeId) return []
     return monitorManager.getNodeMessages(

@@ -17,6 +17,7 @@ import {
   normalizeCustomTopicList,
   normalizeTopicPrefix,
   parseMonitorTopic,
+  pickSystemDisk,
   sanitizeNodeId,
   validateMetricsPayload,
   validateStatusPayload,
@@ -583,6 +584,30 @@ describe('monitorProtocol', () => {
       expect(
         computeNodeStatus({ explicitStatus: 'offline', lastSeenTs: baseTime, intervalSec: 5 }, baseTime + 1_000),
       ).to.equal('offline')
+    })
+  })
+
+  describe('pickSystemDisk', () => {
+    it('picks C: on Windows, / on POSIX, and falls back gracefully', () => {
+      expect(pickSystemDisk(undefined, 'win32')).to.equal(null)
+      expect(pickSystemDisk([], 'darwin')).to.equal(null)
+
+      const winDisks = [
+        { mount: 'D:', totalBytes: 100, usedBytes: 80, freeBytes: 20, usagePercent: 80 },
+        { mount: 'c:\\', totalBytes: 100, usedBytes: 42, freeBytes: 58, usagePercent: 42 },
+      ]
+      expect(pickSystemDisk(winDisks, 'win32')).to.deep.equal({ mount: 'c:\\', usagePercent: 42 })
+
+      const winFallback = [{ mount: 'D:', totalBytes: 100, usedBytes: 60, freeBytes: 40, usagePercent: 60 }]
+      expect(pickSystemDisk(winFallback, 'win32')).to.deep.equal({ mount: 'D:', usagePercent: 60 })
+
+      const posixDisks = [
+        { mount: '/data', totalBytes: 100, usedBytes: 70, freeBytes: 30, usagePercent: 70 },
+        { mount: '/', totalBytes: 100, usedBytes: 35, freeBytes: 65, usagePercent: 35 },
+      ]
+      expect(pickSystemDisk(posixDisks, 'linux')).to.deep.equal({ mount: '/', usagePercent: 35 })
+      expect(pickSystemDisk(posixDisks, 'darwin')).to.deep.equal({ mount: '/', usagePercent: 35 })
+      expect(pickSystemDisk([posixDisks[0]], 'linux')).to.deep.equal({ mount: '/data', usagePercent: 70 })
     })
   })
 })

@@ -45,7 +45,7 @@ const routes: Routes[] = [
         path: '/monitor',
         name: 'Monitor',
         component: () => import('@/views/monitor/index.vue'),
-        redirect: '/monitor/dashboard',
+        redirect: '/monitor/board',
         children: [
           {
             path: 'dashboard',
@@ -56,6 +56,11 @@ const routes: Routes[] = [
             path: 'producer',
             name: 'MonitorProducer',
             component: () => import('@/views/monitor/MonitorProducer.vue'),
+          },
+          {
+            path: 'board',
+            name: 'MonitorBoard',
+            component: () => import('@/views/monitor/MonitorBoard.vue'),
           },
         ],
       },
