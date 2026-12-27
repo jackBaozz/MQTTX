@@ -1,5 +1,5 @@
 <template>
-  <div ref="chartContainer" :id="id" :style="{ width, height }"></div>
+  <div :id="id" ref="chartContainer" :style="{ width, height }"></div>
 </template>
 
 <script lang="ts">
@@ -131,6 +131,8 @@ export default defineComponent({
         animationDuration: 550,
         animationDurationUpdate: 750,
       }
+      const labelFormatter = (params: { data?: { label?: string }; name?: string }) =>
+        params.data?.label ?? params.name ?? ''
 
       // Base option for regular tree mode
       const baseOption = {
@@ -156,6 +158,7 @@ export default defineComponent({
               borderColor: '#53daa2',
             },
             label: {
+              formatter: labelFormatter,
               color: textColor,
               position: 'left',
               verticalAlign: 'middle',

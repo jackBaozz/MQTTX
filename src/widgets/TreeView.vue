@@ -60,8 +60,8 @@
               v-if="isTextOverflow(nodeData, node)"
               :content="
                 nodeData.connectionInfo && nodeData.connectionInfo.name
-                  ? `${nodeData.connectionInfo.name}@${node.label}`
-                  : node.label
+                  ? `${nodeData.connectionInfo.name}@${displayLabel(nodeData)}`
+                  : displayLabel(nodeData)
               "
               placement="top"
               :effect="currentTheme !== 'light' ? 'light' : 'dark'"
@@ -70,13 +70,13 @@
               <span class="tree-node-label">
                 <span v-if="nodeData.connectionInfo && nodeData.connectionInfo.name"
                   >{{ nodeData.connectionInfo.name }}@</span
-                >{{ node.label }}
+                >{{ displayLabel(nodeData) }}
               </span>
             </el-tooltip>
             <span v-else class="tree-node-label">
               <span v-if="nodeData.connectionInfo && nodeData.connectionInfo.name"
                 >{{ nodeData.connectionInfo.name }}@</span
-              >{{ node.label }}
+              >{{ displayLabel(nodeData) }}
             </span>
             <el-tag
               v-if="nodeData.message && !checkPayloadEmpty(nodeData.message.payload)"
@@ -153,7 +153,7 @@ import { defineComponent, PropType } from 'vue'
 import { mapGetters } from 'vuex'
 import debounce from 'lodash/debounce'
 import type { ElTree } from 'element-plus'
-import { getAllIDs, isPayloadEmpty } from '@/utils/topicTree'
+import { displayTopicLevelLabel, findFullTopicPath, getAllIDs, isPayloadEmpty } from '@/utils/topicTree'
 import { escapeHtml } from '@/utils/highlightSearch'
 import MyDialog from '@/components/MyDialog.vue'
 import TreeVisual from '@/components/charts/TreeVisual.vue'
@@ -222,10 +222,17 @@ export default defineComponent({
   },
   methods: {
     transformTreeAncestors(treeAncestors: { name: string }[]) {
-      return treeAncestors
-        .filter((ancestor, index) => ancestor.name !== '' && index !== 1)
+      if (treeAncestors.length <= 2) {
+        return treeAncestors[1]?.name ?? ''
+      }
+      const path = treeAncestors
+        .slice(2)
         .map((ancestor) => ancestor.name)
         .join('/')
+      return path === '' ? '/' : path
+    },
+    displayLabel(nodeData: TopicTreeNode): string {
+      return displayTopicLevelLabel(nodeData.label)
     },
     tooltipFormatter(params: Record<string, any>): string {
       const labelTitle = this.$t('viewer.nodeLabel')
@@ -287,9 +294,29 @@ export default defineComponent({
         this.treeRef.filter(this.filterText)
       }
     },
-    filterNode(value: string, data: TopicTreeNode) {
+    filterNode(value: string, data: TopicTreeNode, node?: { data?: TopicTreeNode; parent?: any }) {
       if (!value) return true
-      return data.label.toLowerCase().indexOf(value.toLowerCase()) !== -1
+      const keyword = value.toLowerCase()
+      if (
+        data.label.toLowerCase().includes(keyword) ||
+        this.displayLabel(data).toLowerCase().includes(keyword) ||
+        Boolean(data.message?.topic && data.message.topic.toLowerCase().includes(keyword))
+      ) {
+        return true
+      }
+      let fullPath: string | null = null
+      if (node) {
+        const parts: string[] = []
+        let cur: { data?: TopicTreeNode; parent?: any } | undefined = node
+        while (cur && cur.data && !cur.data.connectionInfo) {
+          parts.push(cur.data.label)
+          cur = cur.parent
+        }
+        fullPath = parts.reverse().join('/')
+      } else {
+        fullPath = findFullTopicPath(this.data, data.id)
+      }
+      return Boolean(fullPath && fullPath.toLowerCase().includes(keyword))
     },
     handleNodeClick(data: TopicTreeNode) {
       this.$emit('node-click', data)
@@ -340,8 +367,8 @@ export default defineComponent({
       return isPayloadEmpty(payload)
     },
     isTextOverflow(data: TopicTreeNode, node: any): boolean {
-      const fullText =
-        data.connectionInfo && data.connectionInfo.name ? `${data.connectionInfo.name}@${node.label}` : node.label
+      const label = data.connectionInfo ? data.label : displayTopicLevelLabel(node.label)
+      const fullText = data.connectionInfo && data.connectionInfo.name ? `${data.connectionInfo.name}@${label}` : label
       return fullText.length > 50
     },
     handleCommand(command: string) {
@@ -359,10 +386,13 @@ export default defineComponent({
       }
     },
     convertToEChartsFormat(node: TopicTreeNode): EChartsTreeNode {
+      // For topic levels, pass raw label into `name` so path joining stays lossless;
+      // empty levels are displayed as '/' via label formatting below.
+      const label = node.connectionInfo ? node.label : displayTopicLevelLabel(node.label)
       const result: EChartsTreeNode = {
-        name: node.label,
+        name: node.connectionInfo ? label : node.label,
         id: node.id,
-        label: node.label,
+        label,
         messageCount: node.messageCount || 0,
         subTopicCount: node.subTopicCount || 0,
         message: node.message,

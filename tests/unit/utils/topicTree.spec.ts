@@ -8,7 +8,8 @@ import {
   buildTopicTreeFromStats,
   flattenTopicTree,
   splitTopicLevels,
-  normalizeEmptyLabelNodes,
+  displayTopicLevelLabel,
+  needsTopicTreeRebuild,
 } from '@/utils/topicTree'
 import { IPublishPacket } from 'mqtt-packet'
 
@@ -721,128 +722,98 @@ describe('Topic Tree In-Place Updates', () => {
     expect(result.newNodeParentId).to.equal(undefined)
   })
 
-  it('splits topic levels consistently and ignores empty leading/repeated slashes', () => {
+  it('splits topic levels preserving leading, trailing, and repeated slashes per MQTT spec', () => {
     expect(splitTopicLevels('a/b')).to.deep.equal(['a', 'b'])
-    expect(splitTopicLevels('/tjk/a')).to.deep.equal(['tjk', 'a'])
-    expect(splitTopicLevels('/usr/plcnet/GSRXJ')).to.deep.equal(['usr', 'plcnet', 'GSRXJ'])
-    expect(splitTopicLevels('//usr//plcnet/')).to.deep.equal(['usr', 'plcnet'])
-    expect(splitTopicLevels('/')).to.deep.equal(['/'])
+    expect(splitTopicLevels('/tjk/a')).to.deep.equal(['', 'tjk', 'a'])
+    expect(splitTopicLevels('/usr/plcnet/GSRXJ')).to.deep.equal(['', 'usr', 'plcnet', 'GSRXJ'])
+    expect(splitTopicLevels('//usr//plcnet/')).to.deep.equal(['', '', 'usr', '', 'plcnet', ''])
+    expect(splitTopicLevels('/')).to.deep.equal(['', ''])
+    expect(splitTopicLevels('a/b').join('/')).to.equal('a/b')
+    expect(splitTopicLevels('/tjk/a').join('/')).to.equal('/tjk/a')
+    expect(displayTopicLevelLabel('')).to.equal('/')
+    expect(displayTopicLevelLabel('usr')).to.equal('usr')
   })
 
-  it('merges leading-slash topics into the same hierarchy as non-leading-slash topics', () => {
+  it('keeps leading-slash topics in separate branches from non-leading-slash topics', () => {
     const liveTree: TopicTreeNode[] = []
     updateTopicTreeNode(liveTree, { packet: makePublishPacket('tjk/sub1'), connectionInfo })
     updateTopicTreeNode(liveTree, { packet: makePublishPacket('/tjk/sub1'), connectionInfo })
-    updateTopicTreeNode(liveTree, { packet: makePublishPacket('/usr/plcnet/GSRXJ'), connectionInfo })
+    updateTopicTreeNode(liveTree, { packet: makePublishPacket('/usr/plcnet/bsz_2_jqts2/edge/u'), connectionInfo })
+    updateTopicTreeNode(liveTree, { packet: makePublishPacket('usr/plcnet/bsz_2_jqts2/edge/v'), connectionInfo })
 
     const statsTree = buildTopicTreeFromStats(connectionInfo, [
       { msgTopic: 'tjk/sub1', msgCount: 1, lastTime: '2026-01-01 00:00:00' },
       { msgTopic: '/tjk/sub1', msgCount: 1, lastTime: '2026-01-01 00:00:01' },
-      { msgTopic: '/usr/plcnet/GSRXJ', msgCount: 1, lastTime: '2026-01-01 00:00:02' },
+      { msgTopic: '/usr/plcnet/bsz_2_jqts2/edge/u', msgCount: 1, lastTime: '2026-01-01 00:00:02' },
     ])
 
-    const liveTopLabels = liveTree[0].children!.map((c) => c.label)
-    const statsTopLabels = statsTree.children!.map((c) => c.label)
-    expect(liveTopLabels).to.deep.equal(['tjk', 'usr'])
-    expect(statsTopLabels).to.deep.equal(['tjk', 'usr'])
-    expect(liveTree[0].children![0].messageCount).to.equal(2)
-    expect(liveTree[0].children![0].children![0].message!.topic).to.equal('/tjk/sub1')
+    // Top level labels are '' (leading slash namespace) and 'tjk' / 'usr' separately.
+    expect(liveTree[0].children!.map((c) => c.label).sort()).to.deep.equal(['', 'tjk', 'usr'])
+    expect(statsTree.children!.map((c) => c.label).sort()).to.deep.equal(['', 'tjk'])
+
+    // Folder (non-leaf) and leaf paths both include the leading slash.
+    const slashBranch = liveTree[0].children!.find((c) => c.label === '')!
+    const usrNode = slashBranch.children!.find((c) => c.label === 'usr')!
+    const plcnetNode = usrNode.children!.find((c) => c.label === 'plcnet')!
+    const bszNode = plcnetNode.children!.find((c) => c.label === 'bsz_2_jqts2')!
+    const edgeNode = bszNode.children!.find((c) => c.label === 'edge')!
+    const uNode = edgeNode.children!.find((c) => c.label === 'u')!
+
+    expect(findFullTopicPath(liveTree, edgeNode.id)).to.equal('/usr/plcnet/bsz_2_jqts2/edge')
+    expect(findFullTopicPath(liveTree, uNode.id)).to.equal('/usr/plcnet/bsz_2_jqts2/edge/u')
+    // Leaf's own message topic and path-derived topic agree.
+    expect(uNode.message!.topic).to.equal(findFullTopicPath(liveTree, uNode.id))
+
+    // Non-leading branch stays separate and does not carry a leading slash.
+    const plainUsr = liveTree[0].children!.find((c) => c.label === 'usr')!
+    const plainEdge = plainUsr.children![0].children![0].children![0]
+    expect(findFullTopicPath(liveTree, plainEdge.id)).to.equal('usr/plcnet/bsz_2_jqts2/edge')
+    expect(needsTopicTreeRebuild(liveTree[0])).to.equal(false)
   })
 
-  it('normalizes legacy empty-label nodes by merging duplicates and re-keying IDs', () => {
+  it('detects legacy merged trees that mix leading-slash and non-leading-slash topics', () => {
     const root: TopicTreeNode = {
       id: 'conn-1',
       label: '223.69.161.241',
       messageCount: 100,
       subTopicCount: 0,
-      connectionInfo,
+      connectionInfo: { ...connectionInfo, id: 'conn-1' },
       children: [
         {
           id: 'conn-1_0',
-          label: 'tjk',
+          label: 'usr',
           messageCount: 10,
           subTopicCount: 0,
           children: [
             {
               id: 'conn-1_0_0',
-              label: 'a',
+              label: 'plcnet',
               messageCount: 10,
               subTopicCount: 0,
+              children: [],
               message: {
-                payload: 'old',
+                payload: 'p',
                 qos: 0,
                 retain: false,
                 createAt: '2026-01-01 00:00:00',
                 out: false,
-                topic: 'tjk/a',
+                topic: '/usr/plcnet',
               },
-              children: [],
-            },
-          ],
-        },
-        {
-          id: 'conn-1_1',
-          label: 'usr',
-          messageCount: 20,
-          subTopicCount: 0,
-          children: [],
-        },
-        {
-          id: 'conn-1_2',
-          label: '',
-          messageCount: 5,
-          subTopicCount: 0,
-          children: [
-            {
-              id: 'conn-1_2_0',
-              label: 'tjk',
-              messageCount: 3,
-              subTopicCount: 0,
-              children: [
-                {
-                  id: 'conn-1_2_0_0',
-                  label: 'a',
-                  messageCount: 3,
-                  subTopicCount: 0,
-                  message: {
-                    payload: 'new',
-                    qos: 0,
-                    retain: false,
-                    createAt: '2026-01-02 00:00:00',
-                    out: false,
-                    topic: '/tjk/a',
-                  },
-                  children: [],
-                },
-              ],
-            },
-            {
-              id: 'conn-1_2_1',
-              label: 'usr',
-              messageCount: 2,
-              subTopicCount: 0,
-              children: [],
             },
           ],
         },
       ],
     }
 
-    const changed = normalizeEmptyLabelNodes(root)
-    expect(changed).to.equal(true)
-    expect(root.children!.map((c) => c.label)).to.deep.equal(['tjk', 'usr'])
-    const tjk = root.children![0]
-    const usr = root.children![1]
-    expect(tjk.id).to.equal('conn-1_0')
-    expect(tjk.parentId).to.equal('conn-1')
-    expect(tjk.messageCount).to.equal(13)
-    expect(tjk.children![0].id).to.equal('conn-1_0_0')
-    expect(tjk.children![0].parentId).to.equal('conn-1_0')
-    expect(tjk.children![0].messageCount).to.equal(13)
-    expect(tjk.children![0].message!.payload).to.equal('new')
-    expect(tjk.children![0].message!.topic).to.equal('/tjk/a')
-    expect(usr.id).to.equal('conn-1_1')
-    expect(usr.messageCount).to.equal(22)
-    expect(normalizeEmptyLabelNodes(root)).to.equal(false)
+    // Leaf path `usr/plcnet` does not match stored message topic `/usr/plcnet`.
+    expect(needsTopicTreeRebuild(root)).to.equal(true)
+
+    // Building from stats separates them so rebuild is no longer needed afterwards.
+    const rebuilt = buildTopicTreeFromStats(connectionInfo, [
+      { msgTopic: '/usr/plcnet', msgCount: 5, lastTime: '2026-01-02 00:00:00' },
+      { msgTopic: 'usr/plcnet', msgCount: 5, lastTime: '2026-01-01 00:00:00' },
+    ])
+    expect(rebuilt.children!.map((c) => c.label).sort()).to.deep.equal(['', 'usr'])
+    expect(needsTopicTreeRebuild(rebuilt)).to.equal(false)
   })
 })

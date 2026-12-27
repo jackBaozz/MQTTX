@@ -58,7 +58,7 @@
           class="mr-2 mb-2"
           disable-transitions
         >
-          {{ child.label }}
+          {{ displayTopicLevelLabel(child.label) }}
         </el-tag>
         <div v-if="hiddenSubTopicsCount > 0" class="more-sub-topics">
           {{ $tc('viewer.moreSubTopics', hiddenSubTopicsCount, { count: hiddenSubTopicsCount }) }}
@@ -109,7 +109,7 @@
 <script lang="ts">
 import { defineComponent, PropType } from 'vue'
 import { mapGetters } from 'vuex'
-import { findFullTopicPath, isPayloadEmpty } from '@/utils/topicTree'
+import { displayTopicLevelLabel, findFullTopicPath, isPayloadEmpty } from '@/utils/topicTree'
 import Prism from '@/utils/prism'
 import { jsonStringify, jsonParse } from '@/utils/jsonUtils'
 import { isXML, escapeXmlForHtml } from '@/utils/xmlUtils'
@@ -172,7 +172,11 @@ export default defineComponent({
       }
     },
     fullTopicPath(): string {
-      return this.node.message?.topic || findFullTopicPath(this.treeData, this.node.id) || this.node.label
+      const path = findFullTopicPath(this.treeData, this.node.id)
+      if (path !== null) {
+        return path === '' ? '/' : path
+      }
+      return this.node.message?.topic || ''
     },
     subTopics(): TopicTreeNode[] {
       return this.node.children ?? []
@@ -233,6 +237,7 @@ export default defineComponent({
     checkPayloadEmpty(payload: string | Buffer | null | undefined): boolean {
       return isPayloadEmpty(payload)
     },
+    displayTopicLevelLabel,
     copyPayload(): void {
       const payload = this.node.message?.payload
       if (payload === undefined || payload === null) return

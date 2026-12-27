@@ -25,7 +25,12 @@ import { defineComponent } from 'vue'
 import { globalEventBus } from '@/utils/globalEventBus'
 import { AGENT_DATA_CHANGED, AgentDataChangedPayload } from '@/utils/ai/agent/agentEvents'
 import TreeView from '@/widgets/TreeView.vue'
-import { normalizeEmptyLabelNodes, updateSubTopicCounts, updateTopicTreeNode } from '@/utils/topicTree'
+import {
+  buildTopicTreeFromStats,
+  needsTopicTreeRebuild,
+  updateSubTopicCounts,
+  updateTopicTreeNode,
+} from '@/utils/topicTree'
 import { Packet } from 'mqtt-packet/types'
 import TreeNodeInfo from '@/widgets/TreeNodeInfo.vue'
 import { MessageQueue } from '@/utils/messageQueue'
@@ -158,29 +163,31 @@ export default defineComponent({
       this.messageQueue?.queueMessage(updatedNodes)
     },
     async loadTopicTree() {
-      const { topicNodeService } = useServices()
+      const { topicNodeService, messageService } = useServices()
       try {
         const res = await topicNodeService.getTree()
-        const normalizedRoots: TopicTreeNode[] = []
-        res.forEach((root) => {
-          if (normalizeEmptyLabelNodes(root)) {
-            normalizedRoots.push(root)
+        const nextRoots: TopicTreeNode[] = []
+        for (const root of res) {
+          const connectionId = root.connectionInfo?.id
+          if (connectionId && needsTopicTreeRebuild(root)) {
+            // Legacy merged tree mixed `usr/...` and `/usr/...`; rebuild from stored messages.
+            try {
+              const stats = await messageService.getMessageTopicNodeStats(connectionId)
+              const rebuilt = stats ? buildTopicTreeFromStats(stats.connection, stats.topicStats) : root
+              nextRoots.push(rebuilt)
+              await topicNodeService.updateTopicNodes(rebuilt)
+              continue
+            } catch (rebuildError) {
+              this.$log.error(`Topic Tree: Failed to rebuild topic tree: ${(rebuildError as Error).toString()}`)
+            }
           }
           // Persisted counts may be stale; recompute before incremental updates.
           updateSubTopicCounts(root)
-        })
+          nextRoots.push(root)
+        }
         this.pendingSyncParentIds.clear()
         this.needsFullTreeSync = false
-        this.data = res
-        for (const root of normalizedRoots) {
-          if (root.connectionInfo?.id) {
-            try {
-              await topicNodeService.updateTopicNodes(root)
-            } catch (saveError) {
-              this.$log.error(`Topic Tree: Failed to persist normalized topic tree: ${(saveError as Error).toString()}`)
-            }
-          }
-        }
+        this.data = nextRoots
       } catch (error) {
         this.$message.error(`Failed to get topic tree: ${(error as Error).toString()}`)
         this.$log.error(`Topic Tree: Failed to get topic tree: ${(error as Error).toString()}`)

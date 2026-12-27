@@ -37,9 +37,22 @@ function getChildIndex(node: TopicTreeNode): Map<string, TopicTreeNode> {
   return map
 }
 
+/**
+ * Splits an MQTT topic into topic levels per the MQTT specification.
+ * Leading or repeated slashes produce empty-string levels (`''`), so
+ * `/usr/a` -> `['', 'usr', 'a']` while `usr/a` -> `['usr', 'a']`, and
+ * `levels.join('/')` always reconstructs the exact original topic.
+ */
 export function splitTopicLevels(topic: string): string[] {
-  const segments = topic.split('/').filter(Boolean)
-  return segments.length > 0 ? segments : [topic || '/']
+  return topic.split('/')
+}
+
+/**
+ * Display text for a tree node label. The empty topic level produced by a
+ * leading slash is rendered as '/' so the tree never shows a blank row.
+ */
+export function displayTopicLevelLabel(label: string): string {
+  return label === '' ? '/' : label
 }
 
 /**
@@ -362,72 +375,25 @@ export function buildTopicTreeFromStats(
 }
 
 /**
- * Merges legacy empty-label topic nodes (created when leading `/` topics were split
- * with `topic.split('/')`) into their parent and re-keys affected subtrees.
+ * Detects persisted trees built before leading-slash topics were kept distinct
+ * (where `/usr/...` and `usr/...` were merged into the same `usr` directory).
+ * Such trees are rebuilt from message stats so each node path matches its real topic.
  */
-export function normalizeEmptyLabelNodes(root: TopicTreeNode): boolean {
-  let changed = false
-
-  function mergeChildIntoParent(parentChildren: TopicTreeNode[], incoming: TopicTreeNode): void {
-    const existing = parentChildren.find((child) => child.label === incoming.label)
-    if (!existing) {
-      parentChildren.push(incoming)
-      return
+export function needsTopicTreeRebuild(root: TopicTreeNode): boolean {
+  const stack: Array<{ node: TopicTreeNode; segments: string[] }> = [{ node: root, segments: [] }]
+  while (stack.length > 0) {
+    const { node, segments } = stack.pop()!
+    const topic = node.message?.topic
+    if (typeof topic === 'string' && topic !== '' && segments.join('/') !== topic) {
+      return true
     }
-    existing.messageCount = (existing.messageCount || 0) + (incoming.messageCount || 0)
-    if (incoming.message) {
-      const existingAt = existing.message?.createAt || ''
-      const incomingAt = incoming.message.createAt || ''
-      if (!existing.message || incomingAt >= existingAt) {
-        existing.message = incoming.message
-      }
-    }
-    if (incoming.children && incoming.children.length > 0) {
-      if (!existing.children) existing.children = []
-      for (const grandChild of incoming.children) {
-        mergeChildIntoParent(existing.children, grandChild)
-      }
+    for (const child of node.children ?? []) {
+      const isTopicNode = !child.connectionInfo
+      const nextSegments = isTopicNode ? [...segments, child.label] : segments
+      stack.push({ node: child, segments: nextSegments })
     }
   }
-
-  function walk(node: TopicTreeNode): void {
-    if (!node.children || node.children.length === 0) return
-    const nextChildren: TopicTreeNode[] = []
-    for (const child of node.children) {
-      walk(child)
-      if (child.label === '') {
-        changed = true
-        if (child.children && child.children.length > 0) {
-          for (const grandChild of child.children) {
-            mergeChildIntoParent(nextChildren, grandChild)
-          }
-        } else if (child.message) {
-          child.label = '/'
-          mergeChildIntoParent(nextChildren, child)
-        }
-      } else {
-        mergeChildIntoParent(nextChildren, child)
-      }
-    }
-    node.children = nextChildren
-  }
-
-  walk(root)
-
-  if (changed) {
-    const rekey = (parent: TopicTreeNode) => {
-      childIndex.delete(parent)
-      if (!parent.children) return
-      parent.children.forEach((child, index) => {
-        child.id = `${parent.id}_${index}`
-        child.parentId = parent.id
-        rekey(child)
-      })
-    }
-    rekey(root)
-  }
-
-  return changed
+  return false
 }
 
 /**
