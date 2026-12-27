@@ -137,7 +137,7 @@ const commonOptions = {
   format: 'cjs',
   sourcemap: isDev,
   minify: false,
-  logLevel: 'info',
+  logLevel: 'warning',
   define: isDev ? {} : { 'process.env.NODE_ENV': '"production"' },
   plugins: [
     srcAliasPlugin,
@@ -156,23 +156,28 @@ export async function createBuildOptions() {
   const mainOptions = {
     ...commonOptions,
     entryPoints: [path.join(rootDir, 'src/background.ts')],
-    outfile: path.join(rootDir, 'dist_electron/background.js'),
+    outfile: path.join(rootDir, 'dist/background.js'),
     banner: { js: staticBanner },
   }
 
   const workerOptions = {
     ...commonOptions,
     entryPoints: [path.join(rootDir, 'src/main/cloud/installer-worker.ts')],
-    outfile: path.join(rootDir, 'dist_electron/cloud-install-worker.js'),
+    outfile: path.join(rootDir, 'dist/cloud-install-worker.js'),
   }
 
   return { mainOptions, workerOptions }
 }
 
 async function run() {
-  const outDir = path.join(rootDir, 'dist_electron')
+  const outDir = path.join(rootDir, 'dist')
   if (!isDev && !isWatch) {
-    await fs.promises.rm(outDir, { recursive: true, force: true })
+    // Only remove Electron main/worker artifacts so Vite's renderer output in dist/ is preserved.
+    await Promise.all(
+      ['background.js', 'background.js.map', 'cloud-install-worker.js', 'cloud-install-worker.js.map'].map((file) =>
+        fs.promises.rm(path.join(outDir, file), { force: true }),
+      ),
+    )
   }
   await fs.promises.mkdir(outDir, { recursive: true })
   const { mainOptions, workerOptions } = await createBuildOptions()
@@ -184,6 +189,7 @@ async function run() {
   }
 
   await Promise.all([esbuild.build(mainOptions), esbuild.build(workerOptions)])
+  console.log('[build-electron] Built dist/background.js & dist/cloud-install-worker.js')
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.meta.filename)) {

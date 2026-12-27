@@ -369,9 +369,17 @@ export default defineConfig({
     emptyOutDir: true,
     sourcemap: false,
     target: 'es2020',
+    chunkSizeWarningLimit: 2000,
     rolldownOptions: {
       // Keep dynamic require() for AI SDK providers intact for Electron Node runtime
       external: [],
+      onwarn(warning, defaultHandler) {
+        const source = warning.id || warning.loc?.file || warning.message || ''
+        if (warning.code === 'COMMONJS_VARIABLE_IN_ESM' && source.includes('monaco-editor')) {
+          return
+        }
+        defaultHandler(warning)
+      },
     },
   },
   server: {

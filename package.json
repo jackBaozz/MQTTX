@@ -17,12 +17,12 @@
     "electron:serve:sql_debug": "cross-env VUE_APP_SQL_DEBUG=true yarn electron:serve",
     "postinstall": "electron-builder install-app-deps && node scripts/patch-mcp-sdk.js && node scripts/patch-monaco-clipboard.js && node scripts/patch-typeorm-uml.js",
     "postuninstall": "electron-builder install-app-deps && node scripts/patch-mcp-sdk.js && node scripts/patch-monaco-clipboard.js && node scripts/patch-typeorm-uml.js",
-    "format": "oxfmt --write src tests/unit vite.config.ts",
-    "format:check": "oxfmt --check src tests/unit vite.config.ts",
+    "format": "oxfmt --write src tests/unit vite.config.mts",
+    "format:check": "oxfmt --check src tests/unit vite.config.mts",
     "typecheck": "vue-tsc --noEmit -p tsconfig.json",
-    "lint:ox": "oxlint -c .oxlintrc.json src tests/unit vite.config.ts",
-    "lint": "oxfmt --write src tests/unit vite.config.ts && oxlint -c .oxlintrc.json --fix src tests/unit vite.config.ts && eslint --fix --ext .ts,.vue src",
-    "lint:check": "oxfmt --check src tests/unit vite.config.ts && oxlint -c .oxlintrc.json src tests/unit vite.config.ts && eslint --ext .ts,.vue src",
+    "lint:ox": "oxlint -c .oxlintrc.json src tests/unit vite.config.mts",
+    "lint": "oxfmt --write src tests/unit vite.config.mts && oxlint -c .oxlintrc.json --fix src tests/unit vite.config.mts && eslint --fix --ext .ts,.vue src",
+    "lint:check": "oxfmt --check src tests/unit vite.config.mts && oxlint -c .oxlintrc.json src tests/unit vite.config.mts && eslint --ext .ts,.vue src",
     "test:unit": "vitest run",
     "test:build": "mocha tests/build/**/*.spec.js",
     "typeorm": "ts-node -P tsconfig.commonjs.json ./node_modules/typeorm/cli.js -f ormconfig.ts",
@@ -36,7 +36,7 @@
     "db:migration:clean": "yarn typeorm schema:drop",
     "db:diagram": "ts-node -P tsconfig.commonjs.json ./node_modules/typeorm-uml/bin/run ormconfig.ts -d ./src/database/database.png"
   },
-  "main": "dist_electron/background.js",
+  "main": "dist/background.js",
   "engines": {
     "node": "^20.19.0 || >=22.12.0"
   },
@@ -167,7 +167,7 @@
     }
   },
   "lint-staged": {
-    "*.{vue,ts,js,scss}": "oxfmt --write"
+    "*.{vue,ts,mts,js,scss}": "oxfmt --write"
   },
   "license": "Apache-2.0",
   "repository": "https://github.com/emqx/MQTTX",

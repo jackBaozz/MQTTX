@@ -428,11 +428,10 @@ yarn run electron:serve
 yarn run electron:build
 ```
 
-构建输出分为三个互相隔离的目录：
+构建输出分为两个互相隔离的目录：
 
-- `dist/`：Vite 渲染进程构建产物（每次 `yarn build` 会自动清空）
-- `dist_electron/`：Electron 主进程与 worker 构建产物（每次生产构建会自动清空）
-- `release/`：`electron-builder` 最终安装包输出目录（多平台按顺序构建时不会相互覆盖或清空）
+- `dist/`：编译产物目录，包含 Vite 渲染进程产物以及 Electron 主进程与 worker（`background.js`、`cloud-install-worker.js`）
+- `dist_electron/`：`electron-builder` 最终安装包输出目录（多平台按顺序构建时不会相互覆盖或清空）
 
 如果只需构建单个平台，请运行以下命令之一：
 
@@ -442,7 +441,7 @@ yarn run electron:build-linux
 yarn run electron:build-mac
 ```
 
-> **注意**：不要同时并发执行多个 `electron:build*` 命令，请按顺序逐个运行，因为它们共享 `dist/`、`dist_electron/` 与 `node_modules` 原生依赖重编译状态，并发会导致 `app.asar` 损坏或产物异常。
+> **注意**：不要同时并发执行多个 `electron:build*` 命令，请按顺序逐个运行，因为它们共享 `dist/` 与 `node_modules` 原生依赖重编译状态，并发会导致 `app.asar` 损坏或产物异常。
 
 ### 跨平台打包说明（macOS 主机）
 

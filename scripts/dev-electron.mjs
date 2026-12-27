@@ -15,7 +15,7 @@ const { createBuildOptions } = await import('./build-electron.mjs')
 async function start() {
   const server = await createServer({
     root: rootDir,
-    configFile: path.join(rootDir, 'vite.config.ts'),
+    configFile: path.join(rootDir, 'vite.config.mts'),
   })
   await server.listen()
   const address = server.httpServer.address()
@@ -38,7 +38,7 @@ async function start() {
       NODE_ENV: process.env.NODE_ENV || 'development',
       WEBPACK_DEV_SERVER_URL: devServerUrl,
     }
-    electronProcess = spawn(electronPath, [path.join(rootDir, 'dist_electron/background.js')], {
+    electronProcess = spawn(electronPath, [path.join(rootDir, 'dist/background.js')], {
       stdio: 'inherit',
       env,
     })

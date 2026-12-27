@@ -1,14 +1,21 @@
 const prepareKeyring = require('./scripts/prepare-keyring')
 
+// msgpackr-extract is an optional native addon for msgpackr (falls back to pure JS).
+// Setting MSGPACKR_EXTRACT tells node-gyp-build-optional-packages' build-test.js to exit 0
+// during cross-arch rebuilds instead of invoking node-gyp on Python 3.12 (no distutils).
+if (!process.env.MSGPACKR_EXTRACT) {
+  process.env.MSGPACKR_EXTRACT = '1'
+}
+
 const isLinuxHost = process.platform === 'linux'
-const appFiles = ['dist/**/*', 'dist_electron/background.js', 'dist_electron/cloud-install-worker.js', 'package.json']
+const appFiles = ['dist/**/*', 'package.json']
 
 /** @type {import('electron-builder').Configuration} */
 module.exports = {
   beforePack: prepareKeyring,
   productName: 'MQTTX',
   directories: {
-    output: 'release',
+    output: 'dist_electron',
   },
   publish: [
     {
@@ -28,6 +35,7 @@ module.exports = {
     files: [
       ...appFiles,
       '!node_modules/@napi-rs/keyring-!(win32-${arch}-msvc)/**/*',
+      '!node_modules/@msgpackr-extract/msgpackr-extract-!(win32-${arch})/**/*',
       '!node_modules/sqlite3/lib/binding/!(napi-v*-win32-*-${arch})/**/*',
     ],
     artifactName: 'MQTTX-${version}-${arch}-win.${ext}',
@@ -53,6 +61,7 @@ module.exports = {
     files: [
       ...appFiles,
       '!node_modules/@napi-rs/keyring-!(darwin-${arch})/**/*',
+      '!node_modules/@msgpackr-extract/msgpackr-extract-!(darwin-${arch})/**/*',
       '!node_modules/sqlite3/lib/binding/!(napi-v*-darwin-*-${arch})/**/*',
     ],
     artifactName: 'MQTTX-${version}-${arch}-mac.${ext}',
@@ -78,6 +87,7 @@ module.exports = {
     files: [
       ...appFiles,
       '!node_modules/@napi-rs/keyring-!(linux-${arch}-gnu)/**/*',
+      '!node_modules/@msgpackr-extract/msgpackr-extract-!(linux-${arch})/**/*',
       '!node_modules/sqlite3/lib/binding/!(napi-v*-linux-*-${arch})/**/*',
     ],
     // The directory lets electron-builder infer the icon size from its filename.

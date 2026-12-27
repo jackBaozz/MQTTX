@@ -26,11 +26,17 @@ module.exports = ({ packager }) => {
     fs.copyFileSync(path.join(projectDir, 'yarn.lock'), path.join(directory, 'yarn.lock'))
     // Yarn normally skips other CPUs/OSes. Prepare every supported binary before
     // electron-builder caches the dependency tree for the first architecture.
-    execFileSync(
-      'yarn',
-      ['install', '--frozen-lockfile', '--ignore-platform', '--ignore-scripts', '--non-interactive', '--no-progress'],
-      { cwd: directory, stdio: 'inherit', shell: process.platform === 'win32' },
-    )
+    try {
+      execFileSync(
+        'yarn',
+        ['install', '--frozen-lockfile', '--ignore-platform', '--ignore-scripts', '--non-interactive', '--no-progress'],
+        { cwd: directory, stdio: 'pipe', shell: process.platform === 'win32' },
+      )
+    } catch (err) {
+      if (err.stdout) process.stderr.write(err.stdout)
+      if (err.stderr) process.stderr.write(err.stderr)
+      throw err
+    }
     for (const name of packages) {
       fs.copySync(path.join(directory, 'node_modules', name), path.join(projectDir, 'node_modules', name))
     }
