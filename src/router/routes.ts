@@ -64,6 +64,7 @@ const routes: Routes[] = [
           },
         ],
       },
+      { path: '/history', name: 'MessageHistory', component: () => import('@/views/history/index.vue') },
       { path: '/settings', name: 'Settings', component: () => import('@/views/settings/index.vue') },
       { path: '/about', name: 'About', component: () => import('@/views/about/index.vue') },
       { path: '/script', name: 'Script', component: () => import('@/views/script/index.vue') },

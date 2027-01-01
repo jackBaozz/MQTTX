@@ -6,15 +6,19 @@ import { v4 as uuidv4 } from 'uuid'
 import ConnectionEntity from '../models/ConnectionEntity'
 import ConnectionService from './ConnectionService'
 
+import {
+  containsPattern,
+  readHistory,
+  historyConnections,
+  setRetention,
+  pruneHistory,
+  type HistoryFilter,
+  type HistoryPage,
+  type HistoryRow,
+} from '../messageHistory'
+
 // Keep each query within SQLite's 999 bind-parameter limit.
 const SQLITE_MAX_PARAMETERS = 999
-
-/**
- * Wraps a search term as a LIKE pattern that matches the term literally.
- * `%` and `_` are wildcards in LIKE, so without escaping a search for "100%"
- * also matched "100x" and "a_b" matched "axb". Used with `ESCAPE '\\'`.
- */
-const containsPattern = (term: string): string => `%${term.replace(/[\\%_]/g, (char) => `\\${char}`)}%`
 
 @Service()
 export default class MessageService {
@@ -26,6 +30,31 @@ export default class MessageService {
     @InjectRepository(ConnectionEntity)
     private connectionRepository: Repository<ConnectionEntity>,
   ) {}
+
+  historyPage(filter: HistoryFilter, page: HistoryPage) {
+    return readHistory(this.messageRepository.manager, filter, page)
+  }
+
+  async historyDetail(id: string): Promise<HistoryRow | undefined> {
+    return (
+      await this.messageRepository.query(
+        'SELECT id,connection_id AS connectionId,createAt,topic,out,CAST(qos AS integer) AS qos,retain,payload,meta FROM MessageEntity WHERE id=?',
+        [id],
+      )
+    )[0]
+  }
+
+  historyConnections(stats = false) {
+    return historyConnections(this.messageRepository.manager, stats)
+  }
+
+  setHistoryRetention(id: string, days: number) {
+    return setRetention(this.messageRepository.manager, id, days)
+  }
+
+  pruneHistory(id: string) {
+    return pruneHistory(this.messageRepository.manager, id)
+  }
 
   public static modelToEntity(model: MessageModel, connectionId: string | undefined): MessageEntity {
     const { properties, ...rest } = model

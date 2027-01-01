@@ -1,3 +1,4 @@
+import { messageHistory1798675200000 } from './migration/1798675200000-messageHistory'
 import { join } from 'path'
 import { getUnifiedAppDataPath, ensureAppDataDir } from '../main/appDataPath'
 import ConnectionEntity from './models/ConnectionEntity'
@@ -132,6 +133,7 @@ const ORMConfig = {
     batchPublishing1794317483954,
     messageIndexes1796515200000,
     messageIndexes1797571200000,
+    messageHistory1798675200000,
   ],
   migrationsTableName: 'temp_migration_table',
   entities: [

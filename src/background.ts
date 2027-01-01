@@ -26,7 +26,7 @@ import {
   normalizeLanguagePreference,
   resolveEffectiveLanguage,
 } from '@/utils/settings'
-import { registerDatabaseBridge, drainDatabaseBridge } from './main/databaseBridge'
+import { registerDatabaseBridge, drainDatabaseBridge, startHistoryRetention } from './main/databaseBridge'
 import { lowGraphicsOverride, normalizeLowGraphicsPreference } from '@/utils/lowGraphics'
 import { decryptAPIKey, encryptAPIKey, migrateAPIKey } from '@/utils/apiKey'
 import { initializeCloud } from './main/cloud'
@@ -407,6 +407,7 @@ async function initializeDatabase() {
       // A keychain failure must not block startup; the legacy value stays readable
       console.warn('[Settings] Failed to migrate the AI API key to safeStorage:', migrationError)
     }
+    startHistoryRetention()
     const langPreference = getLanguagePreferenceSetting(electronStore)
     const systemLocale = getSystemLocale()
     const systemLang = detectSystemLanguage(systemLocale)

@@ -1,4 +1,6 @@
+import historyCenter from './historyCenter'
 export default {
+  historyCenter,
   topicFilter: {
     zh: '主题筛选',
     en: 'Topic filter',

@@ -67,6 +67,27 @@ const createContext = (overrides: Record<string, any> = {}) => {
 }
 
 describe('ConnectionsDetail autoScroll toggle', () => {
+  it('restores each connection independently on navigation and remount', async () => {
+    const restore = (ConnectionsDetail as any).watch.curConnectionId
+    expect(restore.immediate).to.equal(true)
+    const { context } = createContext()
+    const select = (id: string) => {
+      context.curConnectionId = id
+      restore.handler.call(context, id)
+      return context.autoScroll
+    }
+    expect(select('scroll-a')).to.equal(true)
+    await methods.handleAutoScrollChange.call(context, false)
+    expect(select('scroll-b')).to.equal(true)
+    expect(context.followingBottom).to.equal(true)
+    expect(select('scroll-a')).to.equal(false)
+    const reopened = createContext({ curConnectionId: 'scroll-a' }).context
+    restore.handler.call(reopened, reopened.curConnectionId)
+    expect(reopened.autoScroll).to.equal(false)
+    await methods.handleAutoScrollChange.call(reopened, true)
+    expect(select('scroll-a')).to.equal(true)
+  })
+
   it('freezes the reading window and counts incoming received messages when autoScroll is false', () => {
     const { context, appended, scrollRequests } = createContext({ autoScroll: false })
 

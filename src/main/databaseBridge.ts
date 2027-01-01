@@ -1,4 +1,4 @@
-import { ipcMain } from 'electron'
+import { BrowserWindow, ipcMain } from 'electron'
 import useServices from '@/database/useServices'
 import ConnectionService from '@/database/services/ConnectionService'
 import ConnectionTransferService from '@/database/services/ConnectionTransferService'
@@ -140,8 +140,46 @@ const serialized = <T>(task: () => Promise<T>): Promise<T> => {
 }
 
 let closing = false
+let cleanupRunning = false
+let retentionTimer: ReturnType<typeof setInterval> | undefined
+
+// Yield to pending writes and reads between small transactions on the shared SQLite runner.
+async function cleanupHistory() {
+  if (closing || cleanupRunning) return
+  cleanupRunning = true
+  try {
+    const { messageService } = useServices()
+    const connections = await serialized(() => messageService.historyConnections())
+    for (const connection of connections) {
+      if (!connection.days) continue
+      let removed = 0
+      while (!closing) {
+        const n = await serialized(() => messageService.pruneHistory(connection.id))
+        removed += n
+        if (n < 500) break
+        await new Promise((resolve) => setTimeout(resolve, 20))
+      }
+      if (removed && !closing) {
+        for (const win of BrowserWindow.getAllWindows()) {
+          if (!win.isDestroyed()) win.webContents.send('history:pruned', connection.id)
+        }
+      }
+    }
+  } catch (error) {
+    console.error('Message history cleanup failed', error)
+  } finally {
+    cleanupRunning = false
+  }
+}
+export function startHistoryRetention() {
+  if (retentionTimer) return
+  retentionTimer = setInterval(cleanupHistory, 3600000)
+  void cleanupHistory()
+}
+
 export const drainDatabaseBridge = () => {
   closing = true
+  clearInterval(retentionTimer)
   return databaseTail
 }
 

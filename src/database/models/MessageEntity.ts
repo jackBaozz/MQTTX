@@ -4,6 +4,7 @@ import ConnectionEntity from './ConnectionEntity'
 type QoS = 0 | 1 | 2
 
 @Entity('MessageEntity')
+@Index('IDX_MessageEntity_time_id', ['createAt', 'id'])
 // (connectionId, createAt, id, out) covers ORDER BY createAt DESC, id DESC and
 // the row-value (createAt, id) cursor without a temp b-tree, and still serves
 // the COUNT(*)/SUM(out) aggregate as a covering index.

@@ -339,6 +339,7 @@ import useServices from '@/database/useServices'
 import { emptyToNull } from '@/utils/handleString'
 import { prepareBatchPublish, formatBatchPublishError, inspectBatchLines } from '@/utils/batchPayload'
 import { setPublishMQTT5Properties } from '@/utils/mqtt5Properties'
+import { takeHistoryDraft } from '@/utils/historyDraft'
 import { getMsgHeader } from '@/utils/historyRecordUtils'
 import { mqttVersionDict } from '@/utils/constant'
 import { hasMarker } from '@/utils/batchPublishing'
@@ -781,6 +782,7 @@ export default defineComponent({
      */
     async loadData() {
       const connectionId = this.connectionId
+      const replay = takeHistoryDraft(connectionId)
       const { connectionService } = useServices()
       const [saved] = await Promise.all([
         connectionId ? connectionService.getPushMessage(connectionId) : undefined,
@@ -789,15 +791,17 @@ export default defineComponent({
       if (connectionId !== this.connectionId) return
       const header = last(this.headersHistory)
       const payload = last(this.payloadsHistory)
-      this.msgRecord = saved
-        ? { ...saved, batch: Boolean(saved.batch) }
-        : {
-            ...getDefaultMsgRecord(),
-            ...(header && getMsgHeader(header)),
-            ...(payload && getMsgPayload(payload)),
-          }
+      this.msgRecord =
+        replay ??
+        (saved
+          ? { ...saved, batch: Boolean(saved.batch) }
+          : {
+              ...getDefaultMsgRecord(),
+              ...(header && getMsgHeader(header)),
+              ...(payload && getMsgPayload(payload)),
+            })
       this.savedMsgRecord = { ...this.msgRecord }
-      this.historyIndex = saved || !payload ? -1 : this.payloadsHistory.length - 1
+      this.historyIndex = replay || saved || !payload ? -1 : this.payloadsHistory.length - 1
       this.headerValue = getMsgHeader(this.msgRecord)
     },
     async loadHistoryData(selectLatest?: boolean) {

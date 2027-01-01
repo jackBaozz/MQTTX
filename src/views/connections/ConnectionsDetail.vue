@@ -66,7 +66,8 @@
                   <span>{{ messagesCount.publish }}</span>
                 </div>
                 <template #reference>
-                  <el-badge :value="messagesCount.count" class="connection-message-count" type="primary"> </el-badge>
+                  <el-badge :value="String(messagesCount.count)" class="connection-message-count" type="primary">
+                  </el-badge>
                 </template>
               </el-popover>
             </transition>
@@ -122,6 +123,21 @@
             >
               <a class="remove-script-btn" href="javascript:;" @click="removeScript">
                 <i class="iconfont icon-stop-script"></i>
+              </a>
+            </el-tooltip>
+            <el-tooltip
+              placement="bottom"
+              :effect="theme !== 'light' ? 'light' : 'dark'"
+              :show-after="500"
+              :content="$t('connections.searchContent')"
+            >
+              <a
+                class="search-history-btn"
+                href="javascript:;"
+                :aria-label="$t('connections.searchContent')"
+                @click="handleSearchOpen"
+              >
+                <i class="iconfont icon-search"></i>
               </a>
             </el-tooltip>
             <template v-if="!isNewWindow">
@@ -753,6 +769,15 @@ export default defineComponent({
         this.handleIdChanged(to, from)
       },
     },
+    curConnectionId: {
+      immediate: true,
+      handler(id: string) {
+        this.messageScroll?.cancel()
+        this.reloadOnVisible = false
+        this.autoScroll = !id || id === '0' || localStorage.getItem(`messageAutoScroll:${id}`) !== 'false'
+        this.followingBottom = this.autoScroll
+      },
+    },
     '$route.params.id'() {
       this.resetTopicFilter()
     },
@@ -778,6 +803,7 @@ export default defineComponent({
     this.connectionView = this.createConnectionView()
     connectionBridge.register(this.connectionView)
     globalEventBus.on(AGENT_DATA_CHANGED, this.onAgentDataChanged)
+    ipcRenderer.on('history:pruned', this.onHistoryPruned)
     ipcRenderer.on('searchContent', () => {
       this.handleSearchOpen()
     })
@@ -824,6 +850,7 @@ export default defineComponent({
       connectionBridge.unregister(this.connectionView)
       this.connectionView = null
     }
+    ipcRenderer.removeListener('history:pruned', this.onHistoryPruned)
     ipcRenderer.removeAllListeners('searchContent')
     globalEventBus.off(AGENT_DATA_CHANGED, this.onAgentDataChanged)
     // The message listeners stay on the clients: leaving the page must not stop receiving and saving
@@ -1791,6 +1818,12 @@ export default defineComponent({
       this.handleAutoScrollChange(this.autoScroll)
     },
     async handleAutoScrollChange(enabled: boolean) {
+      const id = this.curConnectionId
+      if (id && id !== '0') {
+        const key = `messageAutoScroll:${id}`
+        if (enabled) localStorage.removeItem(key)
+        else localStorage.setItem(key, 'false')
+      }
       if (!enabled) {
         this.messageScroll?.cancel()
         this.followingBottom = false
@@ -2772,6 +2805,12 @@ export default defineComponent({
       this.$router.push({ path: `/recent_connections/${connectionId}` })
     },
     /** The agent cleared this connection's messages: empty the list without touching the database again */
+    onHistoryPruned(_event: unknown, id: string) {
+      if (id !== this.curConnectionId) return
+      this.countersConnectionId = ''
+      // Do not replace the reading window when the user has paused or scrolled up.
+      if (this.autoScroll && this.isScrollBottom()) void this.loadMessages({ flush: true })
+    },
     onAgentDataChanged({ domain, connectionId }: AgentDataChangedPayload) {
       if (domain === 'messages' && connectionId === this.curConnectionId) this.resetMessages()
     },
@@ -2916,6 +2955,7 @@ export default defineComponent({
         .edit-btn,
         .connect-btn,
         .new-window-btn,
+        .search-history-btn,
         .clear-history-btn {
           margin-right: 16px;
         }

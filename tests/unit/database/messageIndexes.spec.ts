@@ -75,6 +75,21 @@ describe('Message indexes (SQLite)', () => {
     if (database?.isConnected) await database.close()
   })
 
+  it('reads existing messages and uses the global time index after migration', async () => {
+    const result = await service.historyPage({ connectionId: 'conn', qos: 0, retain: 0 }, { limit: 3 })
+    expect(result.total).to.equal(12)
+    expect(result.rows).to.have.length(3)
+    const detail = await service.historyDetail(result.rows[0].id)
+    expect(detail?.connectionId).to.equal('conn')
+    expect(detail?.payload).to.equal(result.rows[0].payload)
+    expect((await service.historyConnections(true))[0]).to.include({ id: 'conn', count: 12, days: 0 })
+    const plan = await database.query(
+      'EXPLAIN QUERY PLAN SELECT id FROM MessageEntity WHERE rowid<=? ORDER BY createAt DESC,id DESC LIMIT 50',
+      [result.snapshot.maxRowId],
+    )
+    expect(plan.map((row: { detail: string }) => row.detail).join(' ')).to.include('IDX_MessageEntity_time_id')
+  })
+
   it('migrates both indexes with matching metadata, and reverts idempotently', async () => {
     const indexes = await database.query(`PRAGMA index_list('MessageEntity')`)
     expect(indexes.map((index: any) => index.name)).to.include.members(indexNames)
@@ -94,6 +109,7 @@ describe('Message indexes (SQLite)', () => {
   })
 
   it('upgrades an existing database without changing messages and runs the index migration only once', async () => {
+    await database.undoLastMigration() // History center
     await database.undoLastMigration()
     const before = await repository.find({ order: { id: 'ASC' } })
     expect(before).to.have.length(12)
@@ -102,7 +118,10 @@ describe('Message indexes (SQLite)', () => {
     ).not.to.include.members(indexNames)
 
     const applied = await database.runMigrations()
-    expect(applied.map((migration) => migration.name)).to.deep.equal(['messageIndexes1797571200000'])
+    expect(applied.map((migration) => migration.name)).to.deep.equal([
+      'messageIndexes1797571200000',
+      'messageHistory1798675200000',
+    ])
     expect(await repository.find({ order: { id: 'ASC' } })).to.deep.equal(before)
     expect(
       (await database.query(`PRAGMA index_list('MessageEntity')`)).map((index: any) => index.name),

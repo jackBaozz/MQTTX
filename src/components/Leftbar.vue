@@ -7,7 +7,11 @@
     </div>
     <section v-if="!isNewWindow" class="leftbar-center">
       <div v-for="item in menuItems" :key="item.path" :class="['leftbar-item', { active: isActive(item) }]">
-        <a href="javascript:;" @click="routeToPage(item.path, item.query)">
+        <a
+          href="javascript:;"
+          :title="item.path === '/history' ? String($t('connections.historyCenter.title')) : undefined"
+          @click="routeToPage(item.path, item.query)"
+        >
           <i :class="['iconfont', item.icon]"></i>
         </a>
       </div>
@@ -82,6 +86,7 @@ export default defineComponent({
       menuItems: [
         { path: '/recent_connections', icon: 'icon-connections', name: 'Connections' },
         { path: '/recent_connections/0', icon: 'icon-new', query: { oper: 'create' }, name: 'ConnectionDetails' },
+        { path: '/history', icon: 'icon-timed-message' },
         { path: '/viewer', icon: 'icon-tree-view' },
         { path: '/monitor', icon: 'icon-server' },
         { path: '/log', icon: 'icon-log' },
