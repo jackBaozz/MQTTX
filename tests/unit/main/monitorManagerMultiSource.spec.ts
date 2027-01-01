@@ -334,6 +334,39 @@ describe('monitor source isolation and lifecycle', () => {
       await manager.cleanup()
     }
   })
+  for (const outcome of ['success', 'rejected', 'timeout']) {
+    it('records offline publish ' + outcome + ' and still closes the client', async () => {
+      const { manager, store, pubClients } = setupManager()
+      store.saveProducer({
+        id: 'p',
+        name: 'p',
+        nodeId: 'p',
+        connectionId: 'conn-A',
+        source: 'local',
+        topicPrefix: 'test',
+        intervalSec: 60,
+        metrics: { cpu: true, disks: false, memory: false, network: false },
+      })
+      try {
+        await manager.startProducer('p')
+        const client = pubClients[0]
+        client.publish = (_topic, _payload, _opts, cb) => {
+          if (outcome !== 'timeout') cb?.(outcome === 'rejected' ? new Error('denied') : null)
+        }
+        await manager.stopProducer('p')
+        expect(client.ended).to.equal(true)
+        const log = manager
+          .getProducerLogs('p')
+          .find((item) => item.kind === 'status' && JSON.parse(item.plainPayload).status === 'offline')!
+        expect(log.status).to.equal(outcome === 'success' ? 'success' : 'error')
+        expect(log.bytes).to.equal(outcome === 'success' ? Buffer.byteLength(log.wirePayload) : 0)
+        if (outcome !== 'success') expect(log.error).to.include(outcome === 'rejected' ? 'denied' : '500 ms')
+      } finally {
+        await manager.cleanup()
+      }
+    })
+  }
+
   it('replaces a failed producer without duplicating a healthy one', async () => {
     const { manager, store, pubClients } = setupManager()
     store.saveProducer({

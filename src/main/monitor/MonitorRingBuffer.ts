@@ -39,7 +39,7 @@ export interface RawPayloadMeta {
 interface NodeEntry {
   snapshot: NodeSnapshot
   history: NodeHistoryPoint[]
-  messages: NodeRawMessage[]
+  messages: Array<NodeRawMessage & { receivedAt: number }>
   bytes: number
   touched: number
 }
@@ -167,6 +167,125 @@ const restrictedSnapshot = (
   lastRawPayload: old.encrypted ? old.lastRawPayload : undefined,
 })
 
+// Both live updates and cached frames use the original local arrival time for
+// liveness. Producer clocks only determine the time coordinate of a history point.
+function metricsUpdate(
+  payload: MonitorMetricsPayload,
+  now: number,
+  rawMeta?: RawPayloadMeta,
+  sourceId?: string,
+  sourceLabel?: string,
+  previous?: NodeSnapshot,
+) {
+  const net = calcTotalNetworkRate(payload)
+  const diskIoSummary = calcDiskIoSummary(payload)
+  const netErrorsTotal = calcNetErrorsTotal(payload)
+  const maxDiskPercent = calcMaxDiskPercent(payload)
+  const gpuSummary = calcGpuSummary(payload)
+  const portCount = countActivePorts(payload.ports).total
+  const hostIps = extractHostIpsFromMetrics(payload)
+  const entryKey = makeNodeKey(sourceId, payload.nodeId)
+
+  const snapshot: NodeSnapshot = {
+    ...(sourceId ? { key: entryKey, sourceId, sourceLabel } : {}),
+    nodeId: payload.nodeId,
+    hostname: payload.hostname,
+    platform: payload.platform,
+    osVersion: payload.osVersion,
+    arch: payload.arch,
+    ...(hostIps.ip ? { ip: hostIps.ip } : {}),
+    ...(hostIps.ips ? { ips: hostIps.ips } : {}),
+    source: payload.source,
+    intervalSec: payload.intervalSec || DEFAULT_INTERVAL_SEC,
+    uptimeSec: payload.uptimeSec,
+    lastSeenTs: now,
+    explicitStatus: 'online',
+    status: 'online',
+    latestMetrics: payload,
+    cpuPercent: payload.cpu ? payload.cpu.usagePercent : null,
+    memPercent: payload.memory ? payload.memory.usagePercent : null,
+    memUsedBytes: payload.memory ? payload.memory.usedBytes : null,
+    memTotalBytes: payload.memory ? payload.memory.totalBytes : null,
+    maxDiskPercent,
+    gpuCount: gpuSummary.gpuCount,
+    maxGpuPercent: gpuSummary.maxGpuPercent,
+    portCount,
+    rxBytesPerSec: net.rx,
+    txBytesPerSec: net.tx,
+    ...(rawMeta
+      ? {
+          encrypted: rawMeta.encrypted,
+          decryptState: rawMeta.decryptState,
+          decryptError: undefined,
+          lastRawPayload: rawMeta.rawPayload,
+          lastDecryptedPayload: rawMeta.decryptedPayload,
+        }
+      : {
+          encrypted: previous?.encrypted,
+          decryptState: previous?.decryptState ?? 'plaintext',
+          decryptError: undefined,
+          lastRawPayload: previous?.lastRawPayload,
+          lastDecryptedPayload: previous?.lastDecryptedPayload,
+        }),
+  }
+  snapshot.status = computeNodeStatus(snapshot, now)
+
+  const point: NodeHistoryPoint = {
+    ts: payload.ts,
+    cpuPercent: snapshot.cpuPercent,
+    cpuUserPercent: payload.cpu?.userPercent ?? null,
+    cpuSystemPercent: payload.cpu?.systemPercent ?? null,
+    memPercent: snapshot.memPercent,
+    memUsedBytes: snapshot.memUsedBytes,
+    memAvailableBytes: payload.memory?.availableBytes ?? null,
+    swapUsedBytes: payload.memory?.swapUsedBytes ?? null,
+    rxBytesPerSec: net.rx,
+    txBytesPerSec: net.tx,
+    maxDiskPercent,
+    maxGpuPercent: gpuSummary.maxGpuPercent,
+    diskReadBytesPerSec: diskIoSummary.readBytesPerSec,
+    diskWriteBytesPerSec: diskIoSummary.writeBytesPerSec,
+    diskTotalBytesPerSec: diskIoSummary.totalBytesPerSec,
+    diskIops: diskIoSummary.iops,
+    processCount: payload.processes?.total ?? null,
+    threadCount: payload.processes?.threads ?? null,
+    tcpEstablished: payload.sockets?.tcpEstablished ?? null,
+    tcpTimeWait: payload.sockets?.tcpTimeWait ?? null,
+    processorQueueLength: payload.load?.processorQueueLength ?? null,
+    netErrorsTotal,
+  }
+
+  return { snapshot, point }
+}
+
+function statusUpdate(
+  payload: MonitorStatusPayload,
+  now: number,
+  rawMeta?: RawPayloadMeta,
+  sourceId?: string,
+  sourceLabel?: string,
+  previous?: NodeSnapshot,
+): NodeSnapshot {
+  const snapshot: NodeSnapshot = {
+    ...(previous ?? buildEmptySnapshot(payload.nodeId, now, { sourceId, sourceLabel })),
+    ...(sourceLabel ? { sourceLabel } : {}),
+    source: payload.source,
+    explicitStatus: payload.status,
+    lastSeenTs: payload.status === 'online' || !previous ? now : previous.lastSeenTs,
+    ...(rawMeta
+      ? {
+          encrypted: rawMeta.encrypted,
+          decryptState: rawMeta.decryptState,
+          decryptError: undefined,
+          lastRawPayload: rawMeta.rawPayload,
+          lastDecryptedPayload: rawMeta.decryptedPayload,
+        }
+      : { decryptState: previous?.decryptState ?? 'plaintext' }),
+  }
+  snapshot.status = computeNodeStatus(snapshot, now)
+  return snapshot
+}
+
 /**
  * In-memory ring buffer storing the latest snapshot, bounded trend points,
  * and bounded raw/decrypted wire messages per node.
@@ -217,14 +336,20 @@ export class MonitorRingBuffer {
     }
   }
 
-  public recordMessage(nodeId: string, msg: NodeRawMessage, sourceId?: string, sourceLabel?: string): void {
+  public recordMessage(
+    nodeId: string,
+    msg: NodeRawMessage,
+    sourceId?: string,
+    sourceLabel?: string,
+    receivedAt = Date.now(),
+  ): void {
     const size = messageBytes(msg)
     if (Buffer.byteLength(msg.rawPayload) > MAX_MONITOR_FRAME_BYTES || size > this.limits.bytes) return
     const key = makeNodeKey(sourceId, nodeId)
     let entry = this.entries.get(key)
     if (!entry) {
       entry = {
-        snapshot: buildEmptySnapshot(nodeId, msg.ts, { sourceId, sourceLabel }),
+        snapshot: buildEmptySnapshot(nodeId, receivedAt, { sourceId, sourceLabel }),
         history: [],
         messages: [],
         bytes: 0,
@@ -232,7 +357,7 @@ export class MonitorRingBuffer {
       }
     }
     if (sourceLabel) entry.snapshot.sourceLabel = sourceLabel
-    entry.messages.push(msg)
+    entry.messages.push({ ...msg, receivedAt })
     if (entry.messages.length > 1) this.trimmable.add(entry)
     entry.bytes += size
     this.bytes += size
@@ -320,86 +445,9 @@ export class MonitorRingBuffer {
     sourceId?: string,
     sourceLabel?: string,
   ): NodeSnapshot {
-    const net = calcTotalNetworkRate(payload)
-    const diskIoSummary = calcDiskIoSummary(payload)
-    const netErrorsTotal = calcNetErrorsTotal(payload)
-    const maxDiskPercent = calcMaxDiskPercent(payload)
-    const gpuSummary = calcGpuSummary(payload)
-    const portCount = countActivePorts(payload.ports).total
-    const hostIps = extractHostIpsFromMetrics(payload)
     const entryKey = makeNodeKey(sourceId, payload.nodeId)
     const existing = this.entries.get(entryKey)
-    const lastSeenTs = Math.max(now, payload.ts)
-
-    const snapshot: NodeSnapshot = {
-      ...(sourceId ? { key: entryKey, sourceId, sourceLabel } : {}),
-      nodeId: payload.nodeId,
-      hostname: payload.hostname,
-      platform: payload.platform,
-      osVersion: payload.osVersion,
-      arch: payload.arch,
-      ...(hostIps.ip ? { ip: hostIps.ip } : {}),
-      ...(hostIps.ips ? { ips: hostIps.ips } : {}),
-      source: payload.source,
-      intervalSec: payload.intervalSec || DEFAULT_INTERVAL_SEC,
-      uptimeSec: payload.uptimeSec,
-      lastSeenTs,
-      explicitStatus: 'online',
-      status: 'online',
-      latestMetrics: payload,
-      cpuPercent: payload.cpu ? payload.cpu.usagePercent : null,
-      memPercent: payload.memory ? payload.memory.usagePercent : null,
-      memUsedBytes: payload.memory ? payload.memory.usedBytes : null,
-      memTotalBytes: payload.memory ? payload.memory.totalBytes : null,
-      maxDiskPercent,
-      gpuCount: gpuSummary.gpuCount,
-      maxGpuPercent: gpuSummary.maxGpuPercent,
-      portCount,
-      rxBytesPerSec: net.rx,
-      txBytesPerSec: net.tx,
-      ...(rawMeta
-        ? {
-            encrypted: rawMeta.encrypted,
-            decryptState: rawMeta.decryptState,
-            decryptError: undefined,
-            lastRawPayload: rawMeta.rawPayload,
-            lastDecryptedPayload: rawMeta.decryptedPayload,
-          }
-        : {
-            encrypted: existing?.snapshot.encrypted,
-            decryptState: existing?.snapshot.decryptState ?? 'plaintext',
-            decryptError: undefined,
-            lastRawPayload: existing?.snapshot.lastRawPayload,
-            lastDecryptedPayload: existing?.snapshot.lastDecryptedPayload,
-          }),
-    }
-    snapshot.status = computeNodeStatus(snapshot, now)
-
-    const point: NodeHistoryPoint = {
-      ts: payload.ts,
-      cpuPercent: snapshot.cpuPercent,
-      cpuUserPercent: payload.cpu?.userPercent ?? null,
-      cpuSystemPercent: payload.cpu?.systemPercent ?? null,
-      memPercent: snapshot.memPercent,
-      memUsedBytes: snapshot.memUsedBytes,
-      memAvailableBytes: payload.memory?.availableBytes ?? null,
-      swapUsedBytes: payload.memory?.swapUsedBytes ?? null,
-      rxBytesPerSec: net.rx,
-      txBytesPerSec: net.tx,
-      maxDiskPercent,
-      maxGpuPercent: gpuSummary.maxGpuPercent,
-      diskReadBytesPerSec: diskIoSummary.readBytesPerSec,
-      diskWriteBytesPerSec: diskIoSummary.writeBytesPerSec,
-      diskTotalBytesPerSec: diskIoSummary.totalBytesPerSec,
-      diskIops: diskIoSummary.iops,
-      processCount: payload.processes?.total ?? null,
-      threadCount: payload.processes?.threads ?? null,
-      tcpEstablished: payload.sockets?.tcpEstablished ?? null,
-      tcpTimeWait: payload.sockets?.tcpTimeWait ?? null,
-      processorQueueLength: payload.load?.processorQueueLength ?? null,
-      netErrorsTotal,
-    }
-
+    const { snapshot, point } = metricsUpdate(payload, now, rawMeta, sourceId, sourceLabel, existing?.snapshot)
     if (existing) {
       this.put(entryKey, existing)
       existing.snapshot = snapshot
@@ -428,42 +476,11 @@ export class MonitorRingBuffer {
   ): NodeSnapshot {
     const entryKey = makeNodeKey(sourceId, payload.nodeId)
     const existing = this.entries.get(entryKey)
-    if (existing && sourceLabel) existing.snapshot.sourceLabel = sourceLabel
+    const snapshot = statusUpdate(payload, now, rawMeta, sourceId, sourceLabel, existing?.snapshot)
     if (existing) {
-      existing.snapshot = {
-        ...existing.snapshot,
-        explicitStatus: payload.status,
-        lastSeenTs: payload.status === 'online' ? Math.max(now, payload.ts) : existing.snapshot.lastSeenTs,
-        source: payload.source,
-        ...(rawMeta
-          ? {
-              encrypted: rawMeta.encrypted,
-              decryptState: rawMeta.decryptState,
-              decryptError: undefined,
-              lastRawPayload: rawMeta.rawPayload,
-              lastDecryptedPayload: rawMeta.decryptedPayload,
-            }
-          : {}),
-      }
-      existing.snapshot.status = computeNodeStatus(existing.snapshot, now)
+      existing.snapshot = snapshot
       this.put(entryKey, existing)
-      return existing.snapshot
-    }
-
-    const snapshot: NodeSnapshot = {
-      ...buildEmptySnapshot(payload.nodeId, Math.max(now, payload.ts), { sourceId, sourceLabel }),
-      source: payload.source,
-      explicitStatus: payload.status,
-      status: payload.status === 'offline' ? 'offline' : 'online',
-      ...(rawMeta
-        ? {
-            encrypted: rawMeta.encrypted,
-            decryptState: rawMeta.decryptState,
-            decryptError: undefined,
-            lastRawPayload: rawMeta.rawPayload,
-            lastDecryptedPayload: rawMeta.decryptedPayload,
-          }
-        : { decryptState: 'plaintext' }),
+      return snapshot
     }
     this.put(entryKey, {
       snapshot,
@@ -558,8 +575,9 @@ export class MonitorRingBuffer {
         continue
       }
 
-      let latestMetricsPayload: { payload: MonitorMetricsPayload; raw: string; decrypted: string } | null = null
-      let latestStatusPayload: { payload: MonitorStatusPayload; raw: string; decrypted: string } | null = null
+      // Replay valid frames in insertion order. A newer metric supersedes an older offline status.
+      const { sourceId, sourceLabel } = entry.snapshot
+      let rebuilt: NodeSnapshot | undefined
       let lastError: string | undefined
       let lastEncryptedMsg: NodeRawMessage | null = null
       const rebuiltHistory: NodeHistoryPoint[] = []
@@ -571,24 +589,22 @@ export class MonitorRingBuffer {
         try {
           const decrypted = decryptFn(JSON.parse(msg.rawPayload), key)
           const parsed: unknown = JSON.parse(decrypted)
+          const meta: RawPayloadMeta = {
+            encrypted: true,
+            decryptState: 'decrypted',
+            rawPayload: msg.rawPayload,
+            decryptedPayload: decrypted,
+          }
           if (msg.kind === 'metrics') {
             const metrics = validateMetricsPayload(parsed)
             if (!metrics || metrics.nodeId !== nodeId) throw new Error('Invalid monitor payload or node ID')
-            latestMetricsPayload = { payload: metrics, raw: msg.rawPayload, decrypted }
-            const net = calcTotalNetworkRate(metrics)
-            rebuiltHistory.push({
-              ts: metrics.ts,
-              cpuPercent: metrics.cpu?.usagePercent ?? null,
-              memPercent: metrics.memory?.usagePercent ?? null,
-              memUsedBytes: metrics.memory?.usedBytes ?? null,
-              rxBytesPerSec: net.rx,
-              txBytesPerSec: net.tx,
-              maxDiskPercent: calcMaxDiskPercent(metrics),
-            })
+            const update = metricsUpdate(metrics, msg.receivedAt, meta, sourceId, sourceLabel, rebuilt)
+            rebuilt = update.snapshot
+            rebuiltHistory.push(update.point)
           } else {
             const status = validateStatusPayload(parsed)
             if (!status || status.nodeId !== nodeId) throw new Error('Invalid monitor payload or node ID')
-            latestStatusPayload = { payload: status, raw: msg.rawPayload, decrypted }
+            rebuilt = statusUpdate(status, msg.receivedAt, meta, sourceId, sourceLabel, rebuilt)
           }
           msg.decryptState = 'decrypted'
           msg.decryptedPayload = decrypted
@@ -601,61 +617,10 @@ export class MonitorRingBuffer {
         }
       }
 
-      if (latestMetricsPayload) {
-        const p = latestMetricsPayload.payload
-        const net = calcTotalNetworkRate(p)
-        const maxDiskPercent = calcMaxDiskPercent(p)
-        const gpuSummary = calcGpuSummary(p)
-        const portCount = countActivePorts(p.ports).total
-        const hostIps = extractHostIpsFromMetrics(p)
+      if (rebuilt) {
         entry.history = rebuiltHistory.slice(-this.maxPoints)
-        const lastSeenTs = Math.max(entry.snapshot.lastSeenTs, p.ts)
-        entry.snapshot = {
-          ...buildEmptySnapshot(nodeId, lastSeenTs, entry.snapshot),
-          nodeId,
-          hostname: p.hostname,
-          platform: p.platform,
-          osVersion: p.osVersion,
-          arch: p.arch,
-          ...(hostIps.ip ? { ip: hostIps.ip } : {}),
-          ...(hostIps.ips ? { ips: hostIps.ips } : {}),
-          source: p.source,
-          intervalSec: p.intervalSec || DEFAULT_INTERVAL_SEC,
-          uptimeSec: p.uptimeSec,
-          lastSeenTs,
-          explicitStatus: latestStatusPayload ? latestStatusPayload.payload.status : 'online',
-          status: 'online',
-          latestMetrics: p,
-          cpuPercent: p.cpu ? p.cpu.usagePercent : null,
-          memPercent: p.memory ? p.memory.usagePercent : null,
-          memUsedBytes: p.memory ? p.memory.usedBytes : null,
-          memTotalBytes: p.memory ? p.memory.totalBytes : null,
-          maxDiskPercent,
-          gpuCount: gpuSummary.gpuCount,
-          maxGpuPercent: gpuSummary.maxGpuPercent,
-          portCount,
-          rxBytesPerSec: net.rx,
-          txBytesPerSec: net.tx,
-          encrypted: true,
-          decryptState: 'decrypted',
-          decryptError: undefined,
-          lastRawPayload: lastEncryptedMsg?.rawPayload ?? latestMetricsPayload.raw,
-          lastDecryptedPayload: latestMetricsPayload.decrypted,
-        }
-        entry.snapshot.status = computeNodeStatus(entry.snapshot, Date.now())
-      } else if (latestStatusPayload) {
-        entry.history = []
-        entry.snapshot = {
-          ...buildEmptySnapshot(nodeId, entry.snapshot.lastSeenTs, entry.snapshot),
-          explicitStatus: latestStatusPayload.payload.status,
-          source: latestStatusPayload.payload.source,
-          encrypted: true,
-          decryptState: 'decrypted',
-          decryptError: undefined,
-          lastRawPayload: lastEncryptedMsg?.rawPayload ?? latestStatusPayload.raw,
-          lastDecryptedPayload: latestStatusPayload.decrypted,
-        }
-        entry.snapshot.status = computeNodeStatus(entry.snapshot, Date.now())
+        entry.snapshot = rebuilt
+        entry.snapshot.status = computeNodeStatus(rebuilt, Date.now())
       } else if (lastEncryptedMsg || entry.snapshot.encrypted) {
         changed = true
         entry.snapshot = restrictedSnapshot(entry.snapshot, 'failed', lastError ?? 'Decryption failed')

@@ -116,6 +116,96 @@ describe('MonitorRingBuffer', () => {
     expect(buffer.getSnapshots(t0 + 100)).to.have.lengthOf(0)
   })
 
+  it('expires metrics and status by arrival time even with future producer clocks', () => {
+    const b = new MonitorRingBuffer()
+    const now = Date.now()
+    const future = now + 7200000
+    const online = {
+      schemaVersion: MONITOR_SCHEMA_VERSION,
+      ts: future,
+      nodeId: 'a',
+      source: 'local',
+      status: 'online',
+    } as const
+    expect(b.upsertStatus(online, now).lastSeenTs).to.equal(now)
+    expect(b.upsertMetrics(makeMetrics('a', future), now + 1).lastSeenTs).to.equal(now + 1)
+    expect(b.upsertStatus(online, now + 2).lastSeenTs).to.equal(now + 2)
+    expect(b.getSnapshots(now + 60000)[0].status).to.equal('stale')
+    expect(b.getHistory('a', 0)[0].ts).to.equal(future)
+  })
+
+  it('replays encrypted status and metrics in arrival order without resetting liveness on unlock', () => {
+    const b = new MonitorRingBuffer()
+    const now = Date.now() - 120000
+    const metrics = makeMetrics('a', now + 7200000)
+    const offline = {
+      schemaVersion: MONITOR_SCHEMA_VERSION,
+      nodeId: 'a',
+      source: 'local',
+      status: 'offline',
+      ts: now + 9000000,
+    }
+    const record = (kind: 'metrics' | 'status', payload: typeof metrics | typeof offline, arrival: number) => {
+      b.recordMessage(
+        'a',
+        {
+          kind,
+          topic: 'a/' + kind,
+          ts: payload.ts,
+          encrypted: true,
+          decryptState: 'locked',
+          rawPayload: JSON.stringify(payload),
+        },
+        undefined,
+        undefined,
+        arrival,
+      )
+      b.upsertEncryptedState('a', '{}', 'locked', undefined, arrival)
+    }
+    const replay = () => {
+      b.reprocessEncryptedMessages(true, 'key', (value) => JSON.stringify(value))
+      return b.getSnapshots(now + 60000)[0]
+    }
+    record('status', offline, now)
+    record('metrics', metrics, now + 1)
+    expect(replay()).to.include({ explicitStatus: 'online', status: 'stale', lastSeenTs: now + 1 })
+    record('status', offline, now + 2)
+    expect(replay()).to.include({ explicitStatus: 'offline', status: 'offline', lastSeenTs: now + 1 })
+    record('status', { ...offline, status: 'online' }, now + 3)
+    expect(replay()).to.include({ explicitStatus: 'online', status: 'stale', lastSeenTs: now + 3 })
+  })
+
+  it('restores the same full history points after encrypted unlock as live ingestion', () => {
+    const b = new MonitorRingBuffer(2)
+    const now = Date.now()
+    for (let i = 0; i < 3; i++) {
+      const payload = makeMetrics('a', now + i, 10 + i)
+      Object.assign(payload.cpu!, { userPercent: 4, systemPercent: 3 })
+      payload.memory!.swapUsedBytes = 12
+      payload.diskIo = [{ device: 'disk0', readBytesPerSec: 10, writeBytesPerSec: 20, iops: 5 + i }]
+      payload.gpus = [{ index: 0, name: 'gpu', usagePercent: 30 }]
+      payload.processes = { total: 8, threads: 28 }
+      payload.load = { load1: 1, load5: 2, load15: 1, processorQueueLength: 3 }
+      payload.sockets = { tcpEstablished: 5, tcpTimeWait: 4, tcpTotal: 9, tcpListen: 0, tcpCloseWait: 0, tcpSynSent: 0 }
+      payload.network![0].rxErrorsTotal = 4
+      b.recordMessage('a', {
+        kind: 'metrics',
+        topic: 'a/metrics',
+        ts: payload.ts,
+        encrypted: true,
+        decryptState: 'decrypted',
+        rawPayload: JSON.stringify(payload),
+      })
+      b.upsertMetrics(payload, now + i)
+    }
+    const expected = b.getHistory('a', 0)
+    expect(expected).to.have.length(2)
+    b.reprocessEncryptedMessages(false, '', () => '')
+    expect(b.getHistory('a', 0)).to.have.length(0)
+    b.reprocessEncryptedMessages(true, 'key', (value) => JSON.stringify(value))
+    expect(b.getHistory('a', 0)).to.deep.equal(expected)
+  })
+
   it('records raw messages and reprocesses encrypted nodes live on unlock, wrong key, and re-lock', () => {
     const buffer = new MonitorRingBuffer(10)
     const now = Date.now()

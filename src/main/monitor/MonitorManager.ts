@@ -729,7 +729,16 @@ export class MonitorManager {
         runner.task.encryptionKey,
         runner.sessionSalt,
       )
-      await withTimeout(publishOnce(runner.client, statusTopic, offlineWire, { qos: 1, retain: true }), 500)
+      const deadlineMs = 500
+      // A successful publish resolves void. Tag it before racing the timeout.
+      const result = await withTimeout(
+        publishOnce(runner.client, statusTopic, offlineWire, { qos: 1, retain: true }).then(
+          () => ({ ok: true as const }),
+          (error: unknown) => ({ ok: false as const, error: error instanceof Error ? error.message : String(error) }),
+        ),
+        deadlineMs,
+      )
+      const failure = result?.ok ? undefined : (result?.error ?? `Offline publish timed out after ${deadlineMs} ms`)
       this.producerLogs.append(taskId, {
         id: this.nextLogId(),
         ts: offlinePayload.ts,
@@ -738,9 +747,10 @@ export class MonitorManager {
         qos: 1,
         retain: true,
         encrypted: Boolean(runner.task.encryptionEnabled),
-        status: 'success',
-        bytes: Buffer.byteLength(offlineWire, 'utf8'),
-        summary: 'status: offline',
+        status: result?.ok ? 'success' : 'error',
+        bytes: result?.ok ? Buffer.byteLength(offlineWire, 'utf8') : 0,
+        summary: failure ?? 'status: offline',
+        ...(failure !== undefined ? { error: failure } : {}),
         wirePayload: offlineWire,
         plainPayload: JSON.stringify(offlinePayload),
       })
@@ -1353,6 +1363,7 @@ export class MonitorManager {
           },
           scopeSourceId,
           runner.label,
+          now,
         )
         this.ringBuffer.upsertMetrics(metrics, now, rawMeta, scopeSourceId, runner.label)
       } else {
@@ -1374,6 +1385,7 @@ export class MonitorManager {
           },
           scopeSourceId,
           runner.label,
+          now,
         )
         this.ringBuffer.upsertStatus(status, now, rawMeta, scopeSourceId, runner.label)
       }
@@ -1403,6 +1415,7 @@ export class MonitorManager {
           },
           scopeSourceId,
           runner.label,
+          now,
         )
         this.ringBuffer.upsertMetrics(metrics, now, rawMeta, scopeSourceId, runner.label)
       } else {
@@ -1424,6 +1437,7 @@ export class MonitorManager {
           },
           scopeSourceId,
           runner.label,
+          now,
         )
         this.ringBuffer.upsertStatus(status, now, rawMeta, scopeSourceId, runner.label)
       }
@@ -1463,6 +1477,7 @@ export class MonitorManager {
       },
       scopeSourceId,
       runner.label,
+      now,
     )
     this.ringBuffer.upsertEncryptedState(
       parsedTopic.nodeId,
