@@ -154,6 +154,10 @@ describe('Desktop connection backup (native SQLite)', () => {
       await source.getRepository(CollectionEntity).save({ id, name: id, orderId: 0 })
       await seed(source, connection(`${id}Connection1`, id))
     }
+    configureServices(source)
+    const sidebar = await services.collectionService.getAll()
+    for (const root of sidebar)
+      expect(root.children.map((child: any) => child.id)).to.deep.equal([root.id + 'Connection1'])
     const backup = JSON.parse(await exportBackup())
     expect(await targetService.import(backup)).to.equal('ok')
     expect(await target.getRepository(CollectionEntity).count()).to.equal(2)

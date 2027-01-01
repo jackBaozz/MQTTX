@@ -367,6 +367,14 @@ export default {
     hu: 'Fut',
     ko: '실행 중',
   },
+  subscriptionDenied: {
+    zh: '以下主题的订阅被拒绝：{topics}',
+    en: 'Subscription denied for {topics}',
+    tr: 'Şu konular için abonelik reddedildi: {topics}',
+    ja: '次のトピックの購読が拒否されました：{topics}',
+    hu: 'A feliratkozást elutasították ezekre a témákra: {topics}',
+    ko: '다음 토픽의 구독이 거부되었습니다: {topics}',
+  },
   runError: {
     zh: '异常',
     en: 'Error',

@@ -404,6 +404,8 @@ export default defineComponent({
       clearMessagesOnOverwrite: false,
       importSelectedConnectionIds: [] as string[],
       previewRows: [] as ImportPreviewRow[],
+      previewRevision: 0,
+      previewPending: false,
       progressVisible: false,
       importProgress: 0,
     }
@@ -454,7 +456,7 @@ export default defineComponent({
       if (this.mode === 'export') {
         return this.exportSelectedConnectionIds.length === 0
       }
-      if (!this.parsedPackage) return true
+      if (!this.parsedPackage || this.previewPending || !this.previewRows.length || this.confirmLoading) return true
       if (this.hasBlockedRows) return true
       if (this.importSelectedConnectionIds.length === 0) return true
       return false
@@ -619,6 +621,8 @@ export default defineComponent({
       }
     },
     async loadImportFile(filePath: string) {
+      const revision = ++this.previewRevision
+      this.previewPending = false
       this.importFilePath = filePath
       this.importErrorMessage = ''
       this.pendingEncryptedEnvelope = null
@@ -631,6 +635,7 @@ export default defineComponent({
       let parsed: unknown
       try {
         const raw = await fs.promises.readFile(filePath, 'utf8')
+        if (revision !== this.previewRevision) return
         parsed = JSON.parse(raw)
       } catch (err) {
         this.setImportError(
@@ -685,6 +690,7 @@ export default defineComponent({
       }
     },
     async activateParsedPackage(pkg: ConnectionPackage) {
+      const revision = ++this.previewRevision
       this.parsedPackage = pkg
       this.importSearchKeyword = ''
       this.regenerateClientId = true
@@ -695,6 +701,7 @@ export default defineComponent({
         const initialPreview = await connectionTransferService.previewImport(wirePkg, 'overwrite', {
           activeConnectionIds: getActiveConnectionIds(this.activeConnection),
         })
+        if (revision !== this.previewRevision) return
         this.importSelectedConnectionIds = getDefaultSelectedImportIds(initialPreview)
         await this.refreshPreview()
       } catch (err) {
@@ -702,6 +709,7 @@ export default defineComponent({
       }
     },
     async refreshPreview() {
+      const revision = ++this.previewRevision
       if (!this.parsedPackage) {
         this.previewRows = []
         return
@@ -709,34 +717,59 @@ export default defineComponent({
       try {
         const { connectionTransferService } = useServices()
         const wirePkg = normalizePackageForWire(this.parsedPackage)
-        this.previewRows = await connectionTransferService.previewImport(wirePkg, 'overwrite', {
+        this.previewPending = true
+        const rows = await connectionTransferService.previewImport(wirePkg, 'overwrite', {
           selectedIds: this.importSelectedConnectionIds,
           activeConnectionIds: getActiveConnectionIds(this.activeConnection),
         })
+        if (revision === this.previewRevision) this.previewRows = rows
       } catch (err) {
+        if (revision !== this.previewRevision) return
+        this.previewRows = []
         this.setImportError(err instanceof Error ? err.message : String(err), 'error')
+      } finally {
+        if (revision === this.previewRevision) this.previewPending = false
       }
     },
     async handleImport() {
-      if (!this.parsedPackage || this.hasBlockedRows) return
+      if (
+        !this.parsedPackage ||
+        this.hasBlockedRows ||
+        this.previewPending ||
+        this.confirmLoading ||
+        !this.previewRows.length
+      )
+        return
       if (this.importSelectedConnectionIds.length === 0) {
         this.$message.warning(this.$t('connections.pkgSelectAtLeastOne') as string)
         return
       }
 
-      if (this.overwriteCount > 0) {
+      const revision = this.previewRevision
+      const selectedIds = [...this.importSelectedConnectionIds]
+      const confirmedOverwrites = this.previewRows
+        .filter((row) => row.action === 'overwrite')
+        .map((row) => ({ sourceId: row.sourceId, targetId: row.targetId! }))
+      const clearMessages = this.clearMessagesOnOverwrite
+      const regenerateClientId = this.regenerateClientId
+      this.confirmLoading = true
+      if (confirmedOverwrites.length > 0) {
         try {
           await this.$confirm(
-            this.$t('connections.pkgOverwriteConfirm', { count: this.overwriteCount }) as string,
+            this.$t('connections.pkgOverwriteConfirm', { count: confirmedOverwrites.length }) as string,
             this.$t('common.warning') as string,
             { type: 'warning' },
           )
         } catch {
+          this.confirmLoading = false
           return
         }
       }
+      if (revision !== this.previewRevision) {
+        this.confirmLoading = false
+        return
+      }
 
-      this.confirmLoading = true
       this.importProgress = 0
       this.progressVisible = true
       try {
@@ -746,9 +779,10 @@ export default defineComponent({
           wirePkg,
           {
             mode: 'overwrite',
-            selectedIds: this.importSelectedConnectionIds,
-            regenerateClientId: this.regenerateClientId,
-            clearMessages: this.clearMessagesOnOverwrite,
+            selectedIds,
+            confirmedOverwrites,
+            regenerateClientId,
+            clearMessages,
             activeConnectionIds: getActiveConnectionIds(this.activeConnection),
           },
           (progress: number) => {
@@ -777,9 +811,15 @@ export default defineComponent({
         this.$emit('imported', result)
         this.resetState()
       } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err)
+        if (reason.includes('Import targets changed')) {
+          await this.refreshPreview()
+          this.$message.warning(this.$t('connections.pkgTargetsChanged') as string)
+          return
+        }
         this.$message.error(
           this.$t('connections.pkgImportFailed', {
-            error: err instanceof Error ? err.message : String(err),
+            error: reason,
           }) as string,
         )
       } finally {
@@ -843,6 +883,8 @@ export default defineComponent({
         .join(' / ')
     },
     resetState() {
+      this.previewRevision++
+      this.previewPending = false
       this.showDialog = false
       this.$emit('update:visible', false)
       this.confirmLoading = false

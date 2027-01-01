@@ -27,9 +27,17 @@ class FakeMqttClient extends EventEmitter {
     }
   }
 
-  public subscribe(topics: string[], _opts: unknown, cb?: (err?: Error | null) => void) {
+  public denied = new Set<string>()
+  public subscribe(
+    topics: string[],
+    _opts: unknown,
+    cb?: (err: Error | null, granted: Array<{ topic: string; qos: number }>) => void,
+  ) {
     this.subscribed.push(...topics)
-    cb?.(null)
+    cb?.(
+      null,
+      topics.map((topic) => ({ topic, qos: this.denied.has(topic) ? 128 : 0 })),
+    )
   }
 
   public end(_force?: boolean, cb?: () => void) {
@@ -228,6 +236,125 @@ describe('MonitorManager hot decryption key update', () => {
       const nodeAfter = manager.getState().nodes[0]
       expect(nodeAfter.decryptState).to.equal('decrypted')
       expect(nodeAfter.cpuPercent).to.equal(66)
+    } finally {
+      await manager.cleanup()
+    }
+  })
+})
+
+describe('monitor source isolation and lifecycle', () => {
+  const source = {
+    id: 'source',
+    connectionId: 'conn-A',
+    enabled: true,
+    subscribeTopics: ['telemetry/nodes/+/metrics'],
+    decryptEnabled: true,
+    decryptKey: 'test-key',
+  }
+  it('ignores mismatched plaintext and encrypted status and metrics before recording, and rejects oversized messages', async () => {
+    const { manager, subClients } = setupManager()
+    try {
+      await manager.upsertConsumerSource(source)
+      const client = subClients['conn-A']
+      for (const kind of ['metrics', 'status']) {
+        const plain = JSON.stringify(
+          kind === 'metrics'
+            ? makeMetrics('B', Date.now(), 15)
+            : { schemaVersion: 1, nodeId: 'B', status: 'online', ts: Date.now(), source: 'local' },
+        )
+        for (const value of [plain, JSON.stringify(encryptMonitorPayload(plain, source.decryptKey))]) {
+          client.emit('message', 'telemetry/nodes/A/' + kind, Buffer.from(value))
+        }
+      }
+      client.emit(
+        'message',
+        'telemetry/nodes/A/metrics',
+        Buffer.from(JSON.stringify({ ...makeMetrics('A', Date.now(), 1), pad: 'x'.repeat(512 * 1024) })),
+      )
+      expect(manager.getState().nodes).to.be.empty
+      expect(manager.getConsumerSourcesRuntime().source.ignoredCount).to.equal(5)
+    } finally {
+      await manager.cleanup()
+    }
+  })
+  it('clears old snapshots when either a single edit or bulk edit changes scope', async () => {
+    const { manager, subClients } = setupManager()
+    try {
+      await manager.upsertConsumerSource(source)
+      const send = (conn: string) =>
+        subClients[conn].emit(
+          'message',
+          'telemetry/nodes/A/metrics',
+          Buffer.from(JSON.stringify(makeMetrics('A', Date.now(), 15))),
+        )
+      send('conn-A')
+      expect(manager.getState().nodes).to.have.length(1)
+      const next = { ...source, connectionId: 'conn-B' }
+      await manager.upsertConsumerSource(next)
+      expect(manager.getState().nodes).to.be.empty
+      send('conn-B')
+      expect(manager.getState().nodes).to.have.length(1)
+      expect(manager.getNodeHistory('A', 5, 'other')).to.be.empty
+      expect(manager.getNodeMessages('A', 'other')).to.be.empty
+      await manager.saveConsumerSources([{ ...next, subscribeTopics: ['other/#'] }])
+      expect(manager.getWindowMessages(5)).to.be.empty
+      expect(manager.getState().nodes).to.be.empty
+    } finally {
+      await manager.cleanup()
+    }
+  })
+  it('reports partial SUBACK denial and destroys a stuck transport', async () => {
+    const { manager, subClients } = setupManager()
+    try {
+      await manager.upsertConsumerSource(source)
+      const client = subClients['conn-A']
+      client.denied.add('telemetry/nodes/+/status')
+      client.emit('connect')
+      const state = manager.getConsumerSourcesRuntime().source
+      expect(state.status).to.equal('error')
+      expect(state.lastError).to.include('telemetry/nodes/+/status')
+      expect(state.subscribedTopics).to.deep.equal(['telemetry/nodes/+/metrics'])
+      client.denied.clear()
+      client.emit('connect')
+      expect(manager.getConsumerSourcesRuntime().source.status).to.equal('running')
+      expect(manager.getConsumerSourcesRuntime().source.subscribedTopics).to.have.length(2)
+      let destroyed = false
+      Object.assign(client, {
+        end: () => {},
+        disconnecting: true,
+        stream: {
+          destroy: () => {
+            destroyed = true
+          },
+        },
+      })
+      await manager.stopConsumerSource(source.id)
+      expect(destroyed).to.equal(true)
+    } finally {
+      await manager.cleanup()
+    }
+  })
+  it('replaces a failed producer without duplicating a healthy one', async () => {
+    const { manager, store, pubClients } = setupManager()
+    store.saveProducer({
+      id: 'p',
+      name: 'p',
+      nodeId: 'p',
+      connectionId: 'conn-A',
+      source: 'local',
+      topicPrefix: 'test',
+      intervalSec: 60,
+      metrics: { cpu: true, disks: false, memory: false, network: false },
+    })
+    try {
+      await manager.startProducer('p')
+      await manager.startProducer('p')
+      expect(pubClients).to.have.length(1)
+      pubClients[0].connected = false
+      pubClients[0].emit('error', new Error('connection refused'))
+      await manager.startProducer('p')
+      expect(pubClients[0].ended).to.equal(true)
+      expect(pubClients).to.have.length(2)
     } finally {
       await manager.cleanup()
     }

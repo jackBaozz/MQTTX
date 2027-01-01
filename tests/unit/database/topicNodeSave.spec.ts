@@ -1,6 +1,7 @@
 import 'reflect-metadata'
 import { expect } from 'chai'
 import { Connection, createConnection, Repository, TreeRepository } from 'typeorm'
+import { stageTopicNodes, bindTopicMessage, takeTopicNodes } from '@/utils/topicTreeWrites'
 import TopicNodeService from '@/database/services/TopicNodeService'
 import MessageService from '@/database/services/MessageService'
 import TopicNodeEntity from '@/database/models/TopicNodeEntity'
@@ -124,6 +125,26 @@ describe('TopicNodeService batch save (SQLite)', () => {
 
     const payloads = (await messageRepository.find()).map((message) => message.payload).sort()
     expect(payloads).to.deep.equal(['first', 'second', 'third'])
+  })
+
+  it('links the last received message after insertion and detaches it before deletion', async () => {
+    const messages = [1, 2].map((i) => {
+      const packet = {}
+      const nodes = makeSnapshot(i, 'payload-' + i)
+      const message = { ...nodes[3].message!, id: 'received-' + i }
+      stageTopicNodes(packet, nodes)
+      bindTopicMessage(packet, message)
+      return message
+    })
+    const nodes = takeTopicNodes(messages)
+    expect(nodes).to.have.length(4)
+    await service.saveReceivedBatch(CONNECTION_ID, messages, nodes)
+    expect(await messageRepository.count()).to.equal(2)
+    const node = await topicNodeRepository.findOne(CONNECTION_ID + '_0_0_0', { relations: ['message'] })
+    expect(node?.message?.id).to.equal('received-2')
+    await service.updateTopicNodeByMessageId('received-2')
+    await messageService.delete('received-2')
+    expect(await messageRepository.count()).to.equal(1)
   })
 
   describe('MessageService inserts', () => {

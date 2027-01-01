@@ -17,6 +17,7 @@ import { LineChart } from 'echarts/charts'
 import { UniversalTransition } from 'echarts/features'
 import { CanvasRenderer } from 'echarts/renderers'
 import { attachChartResize, getChartThemeColors, withoutAnimationWhenLowGraphics } from '@/utils/chartTheme'
+import { escapeHtml } from '@/utils/highlightSearch'
 import { formatBytes } from '@/utils/formatter'
 
 echarts.use([TooltipComponent, LegendComponent, GridComponent, LineChart, CanvasRenderer, UniversalTransition])
@@ -158,7 +159,7 @@ export default defineComponent({
                 const item = raw as { marker?: string; seriesName?: string; value?: [number, number | null] }
                 const v = Array.isArray(item.value) ? item.value[1] : null
                 if (v === null || v === undefined || !Number.isFinite(Number(v))) return ''
-                return `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><span>${item.marker || ''}${item.seriesName || ''}</span><b>${this.formatValue(Number(v))}</b></div>`
+                return `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><span>${item.marker || ''}${escapeHtml(item.seriesName || '')}</span><b>${this.formatValue(Number(v))}</b></div>`
               })
               .filter(Boolean)
               .join('')

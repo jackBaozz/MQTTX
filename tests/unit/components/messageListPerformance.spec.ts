@@ -267,6 +267,8 @@ describe('message batches and pagination', () => {
     ;(Container as any).get = () => ({
       get: async (connectionId: string, opts: { includeCounts?: boolean }) => {
         calls.push({ connectionId, includeCounts: opts.includeCounts })
+        if (opts.includeCounts === false)
+          return { list: [message('a1')], total: 0, receivedTotal: 0, publishedTotal: 0, limit: 1, page: 1 }
         return connectionId === 'a'
           ? { list: [message('a1')], total: 12, receivedTotal: 10, publishedTotal: 2, limit: 20, page: 1 }
           : { list: [message('b1')], total: 3, receivedTotal: 2, publishedTotal: 1, limit: 20, page: 1 }
@@ -286,7 +288,8 @@ describe('message batches and pagination', () => {
       expect(calls[0]).to.deep.equal({ connectionId: 'a', includeCounts: undefined })
       expect(context.recordMsgs.total).to.equal(12)
 
-      await options.methods.getMessages.call(context)
+      await options.methods.getMessages.call(context, 1)
+      expect(context.moreMsgBefore).to.equal(true)
       expect(calls[1]).to.deep.equal({ connectionId: 'a', includeCounts: false })
       expect(context.recordMsgs.total).to.equal(12)
 

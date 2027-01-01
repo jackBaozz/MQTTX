@@ -26,7 +26,7 @@ import {
   normalizeLanguagePreference,
   resolveEffectiveLanguage,
 } from '@/utils/settings'
-import { registerDatabaseBridge } from './main/databaseBridge'
+import { registerDatabaseBridge, drainDatabaseBridge } from './main/databaseBridge'
 import { lowGraphicsOverride, normalizeLowGraphicsPreference } from '@/utils/lowGraphics'
 import { decryptAPIKey, encryptAPIKey, migrateAPIKey } from '@/utils/apiKey'
 import { initializeCloud } from './main/cloud'
@@ -89,7 +89,11 @@ const setLowGraphicsMode = (enabled: boolean, detected = enabled): void => {
   // renders with; `lowGraphicsDetected` is the renderer-reported GPU result, so a
   // window can recompute when its preference returns to 'auto'.
   // @ts-ignore - see above
-  Object.assign(global, { lowGraphicsMode: enabled, lowGraphicsDetected: detected })
+  Object.assign(global, {
+    lowGraphicsMode: enabled,
+    lowGraphicsDetected: detected,
+    lowGraphicsOverride: cliOrEnvOverride,
+  })
 }
 const cliOrEnvOverride: boolean | undefined = disableGPUByEnv ? true : lowGraphicsOverride()
 let currentLowGraphicsPreference = lowGraphicsPreference
@@ -150,12 +154,13 @@ ipcMain.on('get-shared-data', (event) => {
   // @ts-ignore - global.sharedData is attached during database initialization.
   const shared = global.sharedData
   // @ts-ignore - attached at runtime by setLowGraphicsMode
-  const { lowGraphicsMode, lowGraphicsDetected } = global
+  const { lowGraphicsMode, lowGraphicsDetected, lowGraphicsOverride: override } = global
   // Reading both from `global` keeps this handler dependent on globals only, and
   // every window (main and newWindow) sees the values detected after `ready`.
   event.returnValue = {
     ...shared,
     lowGraphicsMode: lowGraphicsMode === true,
+    lowGraphicsOverride: override,
     lowGraphicsDetected: lowGraphicsDetected === true,
   }
 })
@@ -345,12 +350,16 @@ function handleIpcMessages() {
 }
 
 // handle event when APP quit
-async function beforeAppQuit() {
-  // close all log appender and rename log file with date
-  quitAndRenameLogger()
+let quitPromise: Promise<void> | undefined
+let readyToQuit = false
+function beforeAppQuit() {
+  quitPromise ??= Promise.resolve().then(cleanupAndQuit)
+  return quitPromise
+}
 
-  // Stop node monitor timers/MQTT clients before closing SQLite.
-  await cleanupMonitor()
+async function cleanupAndQuit() {
+  // Reject new IPC writes and let queued transactions settle before SQLite closes.
+  await Promise.allSettled([drainDatabaseBridge(), cleanupMonitor()])
 
   // close all SQLite connection - only if not already destroyed.
   // Await the close so WAL sidecar files are checkpointed before the app exits.
@@ -359,7 +368,12 @@ async function beforeAppQuit() {
     await ConnectionDestroy()
   }
 
-  // quit APP
+  try {
+    quitAndRenameLogger()
+  } catch (error) {
+    console.error('Failed to close application log', error)
+  }
+  readyToQuit = true
   app.quit()
 }
 
@@ -485,6 +499,7 @@ async function createWindow() {
   }
 
   win.on('close', (e) => {
+    if (readyToQuit) return
     // When the window is in full-screen mode, exit full-screen before closing.
     // This ensures that we save the normal (non-full-screen) window bounds.
     // Otherwise, the saved state would be the full-screen bounds,
@@ -500,6 +515,7 @@ async function createWindow() {
       mainWindow.setFullScreen(false)
     } else {
       saveWindowState(mainWindow)
+      e.preventDefault()
       console.log('App closed')
       beforeAppQuit()
     }

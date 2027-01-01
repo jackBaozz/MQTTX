@@ -37,6 +37,7 @@ const getters = {
   lowGraphicsPreference: (state: State): LowGraphicsPreference => state.app.lowGraphicsPreference,
   lowGraphicsDetected: (state: State): boolean => state.app.lowGraphicsDetected,
   lowGraphicsMode: (state: State): boolean =>
+    state.app.lowGraphicsOverride ??
     effectiveLowGraphicsMode(state.app.lowGraphicsPreference, state.app.lowGraphicsDetected),
   batchPublishEnabled: (state: State): boolean => state.app.batchPublishEnabled,
   batchStorageMode: (state: State): App['batchStorageMode'] => state.app.batchStorageMode,

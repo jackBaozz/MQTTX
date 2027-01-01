@@ -36,6 +36,36 @@ function mainStatement(predicate: (node: any) => boolean): string {
 }
 
 describe('shared settings across renderer lifetimes', () => {
+  it('shares one shutdown across overlapping close events and waits for pending database work', async () => {
+    const source = mainSource.getFullText()
+    const body = source.slice(source.indexOf('let quitPromise:'), source.indexOf('async function initializeDatabase'))
+    let drain!: () => void
+    const pending = new Promise<void>((resolve) => {
+      drain = resolve
+    })
+    const steps: string[] = []
+    const context: any = {
+      connectionsDestroyed: false,
+      drainDatabaseBridge: () => pending,
+      cleanupMonitor: async () => {
+        steps.push('monitor')
+      },
+      ConnectionDestroy: async () => {
+        steps.push('database')
+      },
+      quitAndRenameLogger: () => steps.push('log'),
+      app: { quit: () => steps.push('quit') },
+    }
+    runInNewContext(compile(body), context)
+    const first = context.beforeAppQuit()
+    expect(context.beforeAppQuit()).to.equal(first)
+    await Promise.resolve()
+    expect(steps).to.deep.equal(['monitor'])
+    drain()
+    await first
+    expect(steps).to.deep.equal(['monitor', 'database', 'log', 'quit'])
+  })
+
   it('reads one value snapshot, writes to main, and initializes later readers with current settings', async () => {
     const sharedData = { currentTheme: 'light', currentLang: 'en', syncOsTheme: false, autoResub: false }
     const handlers = new Map<string, (event: any) => void>()
@@ -150,6 +180,16 @@ describe('shared settings across renderer lifetimes', () => {
       },
     })
     const getters = gettersExports.default
+    expect(
+      getters.lowGraphicsMode({
+        app: { lowGraphicsOverride: true, lowGraphicsPreference: 'off', lowGraphicsDetected: false },
+      }),
+    ).to.equal(true)
+    expect(
+      getters.lowGraphicsMode({
+        app: { lowGraphicsOverride: false, lowGraphicsPreference: 'on', lowGraphicsDetected: true },
+      }),
+    ).to.equal(false)
     expect(getters.lowGraphicsPreference).to.be.a('function')
     expect(getters.lowGraphicsDetected).to.be.a('function')
     expect(

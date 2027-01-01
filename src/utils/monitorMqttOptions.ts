@@ -76,7 +76,9 @@ export const buildMonitorClientOptions = (
         ? overrides.connectTimeoutMs
         : convertSecondsToMs(record.connectTimeout ?? 10),
     protocolVersion,
-    resubscribe: true,
+    // MonitorManager subscribes on every connect and verifies the SUBACK itself.
+    // Automatic resubscribe would consume it and make the explicit request a no-op.
+    resubscribe: overrides.role !== 'sub',
   }
 
   if (protocolVersion === 5 && record.properties) {

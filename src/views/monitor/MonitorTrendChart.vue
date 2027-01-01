@@ -100,7 +100,7 @@ export default defineComponent({
       const xLabels = this.timestamps.map((ts) => this.formatTime(ts))
       const option: Record<string, unknown> = {
         animation: !this.lowGraphicsMode,
-        grid: { top: 34, left: 56, right: 16, bottom: 26 },
+        grid: { top: 34, left: 8, right: 16, bottom: 8, containLabel: true },
         legend: {
           top: 0,
           right: 8,

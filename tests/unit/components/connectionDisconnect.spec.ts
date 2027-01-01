@@ -120,12 +120,17 @@ describe('Disconnecting a connection', () => {
     })
 
     methods.disconnect.call(context)
+    const other = createClient('half-open')
+    context.client = other.client
+    context.curConnectionId = 'conn-2'
     const hook = (ConnectionsDetail as any).beforeUnmount
     const hooks = Array.isArray(hook) ? hook : hook ? [hook] : []
     hooks.forEach((fn: () => void) => fn.call(context))
 
     expect(context.disconnectTimer).to.equal(null)
     expect(stream.destroyed).to.equal(true)
+    expect(other.stream.destroyed).to.equal(false)
+    other.stream.destroy()
     await settle()
     expect(notifies).to.have.lengthOf(0)
   })

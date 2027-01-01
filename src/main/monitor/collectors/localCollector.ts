@@ -1292,12 +1292,15 @@ const parseVramSizeText = (raw: unknown): number | undefined => {
 }
 
 /** Parses macOS `system_profiler SPDisplaysDataType -json` output into static GPU descriptors. */
-export const parseMacDisplaysJson = (rawJson: string): MonitorGpuMetric[] => {
+export const parseMacDisplaysJson = (rawJson: string): MonitorGpuMetric[] => tryParseMacDisplays(rawJson) ?? []
+
+export const tryParseMacDisplays = (rawJson: string): MonitorGpuMetric[] | null => {
   const cleaned = rawJson.trim()
-  if (!cleaned) return []
+  if (!cleaned) return null
   try {
     const parsed = JSON.parse(cleaned) as { SPDisplaysDataType?: Array<Record<string, unknown>> }
-    const rows = Array.isArray(parsed?.SPDisplaysDataType) ? parsed.SPDisplaysDataType : []
+    if (!Array.isArray(parsed?.SPDisplaysDataType)) return null
+    const rows = parsed.SPDisplaysDataType
     const gpus: MonitorGpuMetric[] = []
     for (const row of rows) {
       const name = String(row.sppci_model ?? row._name ?? '').trim()
@@ -1318,7 +1321,7 @@ export const parseMacDisplaysJson = (rawJson: string): MonitorGpuMetric[] => {
     }
     return gpus
   } catch {
-    return []
+    return null
   }
 }
 
@@ -2065,6 +2068,7 @@ export class LocalCollector {
   private winPsSession: WindowsPowerShellSession | null = null
   private nvidiaSmiExe: string | null | undefined = undefined
   private nvidiaSmiRetryAfterTs = 0
+  private macDisplaysExpireAt = 0
   private cachedMacDisplayGpus: MonitorGpuMetric[] | null = null
   private cachedPorts: MonitorPortMetric[] | null = null
   private lastPortsCollectTs = 0
@@ -2266,7 +2270,7 @@ export class LocalCollector {
         load5: round2(load5),
         load15: round2(load15),
       }
-      const needMacDisplayCache = collectGpus && this.cachedMacDisplayGpus === null
+      const needMacDisplayCache = collectGpus && now >= this.macDisplaysExpireAt
       const [
         vmStatOut,
         swapOut,
@@ -2324,7 +2328,11 @@ export class LocalCollector {
         ports = this.cachedPorts
       }
       if (needMacDisplayCache) {
-        this.cachedMacDisplayGpus = macDisplaysOut ? parseMacDisplaysJson(macDisplaysOut) : []
+        const displays = tryParseMacDisplays(macDisplaysOut)
+        if (displays !== null) {
+          this.cachedMacDisplayGpus = displays
+          this.macDisplaysExpireAt = now + 5 * 60_000
+        }
       }
       if (collectGpus) {
         const merged = mergeMacGpus(this.cachedMacDisplayGpus ?? [], parseMacIoregGpuStats(ioregGpuOut))

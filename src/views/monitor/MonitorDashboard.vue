@@ -837,6 +837,7 @@ export default defineComponent({
       connectionMap: {} as Record<string, ConnectionModel>,
       sourceFilterId: '',
       selectedNodeKey: '',
+      detailRevision: 0,
       history: [] as NodeHistoryPoint[],
       windowMessages: [] as MonitorTimelineMessage[],
       timelineNowTs: Date.now(),
@@ -1582,7 +1583,7 @@ export default defineComponent({
           ...getDefaultConsumerConfig(),
           ...state.consumerConfig,
         }
-        this.nodes = state.nodes || []
+        this.replaceNodes(state.nodes || [])
         if (this.sourceFilterId && !this.sources.some((s) => s.id === this.sourceFilterId)) {
           this.sourceFilterId = ''
         }
@@ -1596,9 +1597,33 @@ export default defineComponent({
         this.$message.error(err instanceof Error ? err.message : String(err))
       }
     },
+    replaceNodes(nodes: NodeSnapshot[]) {
+      // An open timeline dialog keeps its own bucket objects, separate from the live list.
+      const next = new Map(nodes.map((node) => [this.nodeKeyOf(node), node]))
+      const invalidate = this.nodes.some((old) => {
+        const node = next.get(this.nodeKeyOf(old))
+        return (
+          !node ||
+          (node.decryptState !== old.decryptState && (node.decryptState === 'locked' || node.decryptState === 'failed'))
+        )
+      })
+      if (invalidate) {
+        this.detailRevision++
+        this.history = []
+        this.nodeMessages = []
+        this.windowMessages = []
+        this.timelineBuckets = []
+        this.selectedBucket = null
+        this.timelineDetailVisible = false
+      }
+      this.nodes = nodes
+    },
     async loadWindowMessages() {
+      const revision = this.detailRevision
       try {
-        this.windowMessages = await ipcRenderer.invoke('monitor:getWindowMessages', this.config.windowMinutes)
+        const messages = await ipcRenderer.invoke('monitor:getWindowMessages', this.config.windowMinutes)
+        if (revision !== this.detailRevision) return
+        this.windowMessages = messages
         this.timelineNowTs = Date.now()
       } catch {
         this.windowMessages = []
@@ -1627,13 +1652,20 @@ export default defineComponent({
         return
       }
       try {
-        this.history = await ipcRenderer.invoke(
+        const revision = this.detailRevision
+        const history = await ipcRenderer.invoke(
           'monitor:getNodeHistory',
           node.nodeId,
           this.config.windowMinutes,
           node.sourceId || '',
           this.nodeKeyOf(node),
         )
+        if (
+          revision === this.detailRevision &&
+          this.selectedNode &&
+          this.nodeKeyOf(this.selectedNode) === this.nodeKeyOf(node)
+        )
+          this.history = history
       } catch {
         this.history = []
       }
@@ -1645,12 +1677,19 @@ export default defineComponent({
         return
       }
       try {
-        this.nodeMessages = await ipcRenderer.invoke(
+        const revision = this.detailRevision
+        const messages = await ipcRenderer.invoke(
           'monitor:getNodeMessages',
           node.nodeId,
           node.sourceId || '',
           this.nodeKeyOf(node),
         )
+        if (
+          revision === this.detailRevision &&
+          this.selectedNode &&
+          this.nodeKeyOf(this.selectedNode) === this.nodeKeyOf(node)
+        )
+          this.nodeMessages = messages
       } catch {
         this.nodeMessages = []
       }
@@ -1691,7 +1730,7 @@ export default defineComponent({
         this.producerRuntimes = payload.producerRuntimes
       }
       if (payload.nodes) {
-        this.nodes = payload.nodes
+        this.replaceNodes(payload.nodes)
         const list = this.filteredNodes
         if (!list.some((n) => this.nodeKeyOf(n) === this.selectedNodeKey)) {
           this.selectedNodeKey = list[0] ? this.nodeKeyOf(list[0]) : ''

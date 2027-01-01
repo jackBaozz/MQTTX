@@ -135,7 +135,7 @@ describe('ConnectionTransferService (SQLite)', () => {
       createAt: '2026-01-01 00:00:00',
     })
 
-    await msgRepo.save({
+    const message = await msgRepo.save({
       id: 'msg-1',
       topic: 'sensor/1',
       payload: '25',
@@ -152,6 +152,7 @@ describe('ConnectionTransferService (SQLite)', () => {
       messageCount: 1,
       subTopicCount: 0,
       connection: conn,
+      message,
     })
 
     const dashboard = await dashRepo.save({ id: 'dash-1', name: 'Ops' })
@@ -220,6 +221,10 @@ describe('ConnectionTransferService (SQLite)', () => {
       includeDrafts: true,
     })
 
+    pkg.connections[0].certificates!.cert = {
+      ...pkg.connections[0].certificates!.ca!,
+      content: Buffer.from('CLIENT').toString('base64'),
+    }
     const progressValues: number[] = []
     const res1 = await service.importPackage(pkg, { mode: 'append-all', regenerateClientId: true }, (p) =>
       progressValues.push(p),
@@ -249,6 +254,7 @@ describe('ConnectionTransferService (SQLite)', () => {
     expect(imported.pushPropsCorrelationData).to.equal('pub-corr')
     expect(imported.subscriptions).to.have.length(1)
     expect(imported.ca.startsWith(path.join(tempDir, 'MQTTX', 'certs', imported.id!))).to.equal(true)
+    expect(fs.readFileSync(imported.cert, 'utf8')).to.equal('CLIENT')
     expect(fs.readFileSync(imported.ca, 'utf8')).to.equal('---CA-CONTENT---')
     if (process.platform !== 'win32') {
       expect(fs.statSync(imported.key).mode & 0o777).to.equal(0o600)
@@ -302,7 +308,15 @@ describe('ConnectionTransferService (SQLite)', () => {
     const preview = await service.previewImport(incoming, 'overwrite')
     expect(preview[0]).to.deep.include({ action: 'overwrite', targetId: 'conn-1', matchReason: 'name' })
 
-    const result = await service.importPackage(incoming, { mode: 'overwrite', clearMessages: false })
+    const failure = await service
+      .importPackage(incoming, { mode: 'overwrite', confirmedOverwrites: [] })
+      .catch((e: Error) => e.message)
+    expect(failure).to.include('Import targets changed')
+    const result = await service.importPackage(incoming, {
+      mode: 'overwrite',
+      clearMessages: false,
+      confirmedOverwrites: [{ sourceId: preview[0].sourceId, targetId: 'conn-1' }],
+    })
     expect(result.overwritten).to.equal(1)
     expect(result.overwrittenIds).to.deep.equal(['conn-1'])
 
@@ -557,6 +571,6 @@ describe('ConnectionTransferService (SQLite)', () => {
     }
     expect(caught?.message).to.match(/active connection/i)
     expect(await connection.getRepository(ConnectionEntity).count()).to.equal(1)
-    expect(fs.existsSync(path.join(tempDir, 'MQTTX', 'certs', 'new-before-fail', 'ca.pem'))).to.equal(false)
+    expect(fs.existsSync(path.join(tempDir, 'MQTTX', 'certs', 'new-before-fail', 'ca', 'ca.pem'))).to.equal(false)
   })
 })

@@ -146,6 +146,7 @@ const app = {
     enableHardwareAcceleration: getEnableHardwareAcceleration(),
     // What the main process detected at `ready` (software GPU / hardware acceleration off).
     lowGraphicsDetected: initialSettings.lowGraphicsDetected === true,
+    lowGraphicsOverride: initialSettings.lowGraphicsOverride,
     // User preference: 'auto' follows the detection, 'on' / 'off' force it (no restart).
     lowGraphicsPreference: normalizeLowGraphicsPreference(getInitialSetting('lowGraphicsPreference')),
     agentPermissionMode: getInitialSetting('agentPermissionMode', 'ask'),
@@ -523,7 +524,7 @@ const app = {
         'setting',
         'lowGraphics',
         preference,
-        effectiveLowGraphicsMode(preference, state.lowGraphicsDetected),
+        state.lowGraphicsOverride ?? effectiveLowGraphicsMode(preference, state.lowGraphicsDetected),
       )
     },
     [SET_BATCH_MAX_BYTES]({ commit }: any, payload: App): void {

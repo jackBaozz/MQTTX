@@ -20,7 +20,7 @@ import useServices from '@/database/useServices'
 describe('database bridge protocol', () => {
   let registered: (event: unknown, ...args: unknown[]) => Promise<unknown>
   let sent: Array<{ channel: string; args: unknown[] }>
-  let listeners = new Map<string, (...args: unknown[]) => void>()
+  const listeners = new Map<string, (...args: unknown[]) => void>()
   const originalHandle = ipcMain.handle
   const originalInvoke = ipcRenderer.invoke
   const originalOn = ipcRenderer.on
@@ -216,6 +216,35 @@ describe('database bridge protocol', () => {
     expect(progressB).to.not.be.empty
     expect(progressA[progressA.length - 1]).to.equal(1)
     expect(progressB[progressB.length - 1]).to.equal(1)
+  })
+
+  it('keeps ordinary calls outside a failing import transaction', async () => {
+    const { connectionTransferService, settingService } = useServices()
+    const savedImport = connectionTransferService.importPackage
+    await settingService.set()
+    const initial = (await settingService.get())!.autoResub
+    let write: Promise<unknown> | undefined
+    try {
+      connectionTransferService.importPackage = async () =>
+        getConnectionManager()
+          .get()
+          .transaction(async () => {
+            // Start a write from another window while TypeORM's runner is in a transaction.
+            write = registered({ sender }, 'settingService', 'update', [{ autoResub: !initial }])
+            await settingService.get()
+            await settingService.get()
+            throw new Error('rollback')
+          })
+      const failure = await registered({ sender }, 'connectionTransferService', 'importPackage', []).catch(
+        (e) => e.message,
+      )
+      expect(failure).to.equal('rollback')
+      await write
+      expect((await settingService.get())!.autoResub).to.equal(!initial)
+    } finally {
+      connectionTransferService.importPackage = savedImport
+      await settingService.update({ autoResub: initial })
+    }
   })
 
   it('serializes overlapping messageService.pushMsgsToConnection writes cleanly', async () => {

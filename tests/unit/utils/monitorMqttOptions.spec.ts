@@ -83,6 +83,7 @@ describe('monitorMqttOptions', () => {
       makeConnection({ mqttVersion: '3.1', reconnect: false, username: '', password: 'pw' }),
       { role: 'sub', taskKey: 'v31' },
     )
+    expect(v31.resubscribe).to.equal(false)
     expect(v31.protocolVersion).to.equal(3)
     expect(v31.protocolId).to.equal('MQIsdp')
     expect(v31.reconnectPeriod).to.equal(0)

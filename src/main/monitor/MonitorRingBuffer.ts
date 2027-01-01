@@ -18,6 +18,11 @@ import {
   validateStatusPayload,
 } from '@/utils/monitorProtocol'
 
+export const MAX_MONITOR_FRAME_BYTES = 512 * 1024
+const DEFAULT_LIMITS = { nodes: 512, bytes: 64 * 1024 * 1024, idleMs: 24 * 60 * 60 * 1000 }
+// Reserve space for plaintext even before a locked envelope is decrypted.
+const messageBytes = (msg: NodeRawMessage) =>
+  Buffer.byteLength(msg.topic) + Buffer.byteLength(msg.rawPayload) * (msg.encrypted ? 2 : 1)
 const MAX_RAW_MESSAGES_PER_NODE = 300
 const MAX_NODE_MESSAGES_VIEW = 100
 const MAX_WINDOW_MESSAGES = 600
@@ -35,6 +40,8 @@ interface NodeEntry {
   snapshot: NodeSnapshot
   history: NodeHistoryPoint[]
   messages: NodeRawMessage[]
+  bytes: number
+  touched: number
 }
 
 const STATUS_SORT_WEIGHT: Record<NodeOnlineState, number> = {
@@ -148,6 +155,18 @@ const buildEmptySnapshot = (nodeId: string, now: number, meta?: SourceMeta): Nod
   txBytesPerSec: 0,
 })
 
+const restrictedSnapshot = (
+  old: NodeSnapshot,
+  decryptState: 'locked' | 'failed',
+  decryptError?: string,
+): NodeSnapshot => ({
+  ...buildEmptySnapshot(old.nodeId, old.lastSeenTs, old),
+  encrypted: true,
+  decryptState,
+  decryptError,
+  lastRawPayload: old.encrypted ? old.lastRawPayload : undefined,
+})
+
 /**
  * In-memory ring buffer storing the latest snapshot, bounded trend points,
  * and bounded raw/decrypted wire messages per node.
@@ -157,11 +176,50 @@ export class MonitorRingBuffer {
   private entries = new Map<string, NodeEntry>()
   private readonly maxPoints: number
 
-  constructor(maxPoints = MAX_HISTORY_POINTS) {
+  // Rotate across nodes with older frames before evicting any current snapshot.
+  private trimmable = new Set<NodeEntry>()
+  private bytes = 0
+  private readonly limits: typeof DEFAULT_LIMITS
+
+  constructor(maxPoints = MAX_HISTORY_POINTS, limits: Partial<typeof DEFAULT_LIMITS> = {}) {
+    this.limits = { ...DEFAULT_LIMITS, ...limits }
     this.maxPoints = Math.max(1, Math.floor(maxPoints))
   }
 
+  private remove(key: string) {
+    const entry = this.entries.get(key)
+    if (!entry) return
+    this.trimmable.delete(entry)
+    this.bytes -= entry.bytes
+    this.entries.delete(key)
+  }
+
+  private trimFrame(entry: NodeEntry) {
+    const removed = messageBytes(entry.messages.shift()!)
+    entry.bytes -= removed
+    this.bytes -= removed
+    this.trimmable.delete(entry)
+    if (entry.messages.length > 1) this.trimmable.add(entry)
+  }
+
+  // Map iteration order is local arrival order, independent of producer clocks.
+  private put(key: string, entry: NodeEntry) {
+    entry.touched = Date.now()
+    this.entries.delete(key)
+    this.entries.set(key, entry)
+    while (this.bytes > this.limits.bytes && this.trimmable.size) {
+      this.trimFrame(this.trimmable.values().next().value!)
+    }
+    while (this.entries.size > this.limits.nodes || this.bytes > this.limits.bytes) {
+      const oldest = this.entries.keys().next().value
+      if (oldest === undefined) break
+      this.remove(oldest)
+    }
+  }
+
   public recordMessage(nodeId: string, msg: NodeRawMessage, sourceId?: string, sourceLabel?: string): void {
+    const size = messageBytes(msg)
+    if (Buffer.byteLength(msg.rawPayload) > MAX_MONITOR_FRAME_BYTES || size > this.limits.bytes) return
     const key = makeNodeKey(sourceId, nodeId)
     let entry = this.entries.get(key)
     if (!entry) {
@@ -169,14 +227,23 @@ export class MonitorRingBuffer {
         snapshot: buildEmptySnapshot(nodeId, msg.ts, { sourceId, sourceLabel }),
         history: [],
         messages: [],
+        bytes: 0,
+        touched: Date.now(),
       }
-      this.entries.set(key, entry)
     }
     if (sourceLabel) entry.snapshot.sourceLabel = sourceLabel
     entry.messages.push(msg)
-    if (entry.messages.length > MAX_RAW_MESSAGES_PER_NODE) {
-      entry.messages.splice(0, entry.messages.length - MAX_RAW_MESSAGES_PER_NODE)
+    if (entry.messages.length > 1) this.trimmable.add(entry)
+    entry.bytes += size
+    this.bytes += size
+    // A busy node must not consume the entire global budget.
+    while (
+      entry.messages.length > 1 &&
+      (entry.messages.length > MAX_RAW_MESSAGES_PER_NODE || entry.bytes > Math.min(8 * 1024 * 1024, this.limits.bytes))
+    ) {
+      this.trimFrame(entry)
     }
+    this.put(key, entry)
   }
 
   public getNodeMessages(nodeId: string, sourceId?: string): NodeRawMessage[] {
@@ -334,16 +401,19 @@ export class MonitorRingBuffer {
     }
 
     if (existing) {
+      this.put(entryKey, existing)
       existing.snapshot = snapshot
       existing.history.push(point)
       if (existing.history.length > this.maxPoints) {
         existing.history.splice(0, existing.history.length - this.maxPoints)
       }
     } else {
-      this.entries.set(entryKey, {
+      this.put(entryKey, {
         snapshot,
         history: [point],
         messages: [],
+        bytes: 0,
+        touched: Date.now(),
       })
     }
     return snapshot
@@ -376,6 +446,7 @@ export class MonitorRingBuffer {
           : {}),
       }
       existing.snapshot.status = computeNodeStatus(existing.snapshot, now)
+      this.put(entryKey, existing)
       return existing.snapshot
     }
 
@@ -394,10 +465,12 @@ export class MonitorRingBuffer {
           }
         : { decryptState: 'plaintext' }),
     }
-    this.entries.set(entryKey, {
+    this.put(entryKey, {
       snapshot,
       history: [],
       messages: [],
+      bytes: 0,
+      touched: Date.now(),
     })
     return snapshot
   }
@@ -414,39 +487,23 @@ export class MonitorRingBuffer {
     const entryKey = makeNodeKey(sourceId, nodeId)
     const existing = this.entries.get(entryKey)
     const snapshot: NodeSnapshot = {
-      ...(existing ? existing.snapshot : buildEmptySnapshot(nodeId, now, { sourceId, sourceLabel })),
-      lastSeenTs: now,
-      explicitStatus: 'online',
-      status: 'online',
-      ip: undefined,
-      ips: undefined,
+      ...buildEmptySnapshot(nodeId, now, { sourceId, sourceLabel: sourceLabel ?? existing?.snapshot.sourceLabel }),
       encrypted: true,
       decryptState,
       decryptError,
       lastRawPayload: rawPayload,
-      lastDecryptedPayload: undefined,
-      latestMetrics: undefined,
-      cpuPercent: null,
-      memPercent: null,
-      memUsedBytes: null,
-      memTotalBytes: null,
-      maxDiskPercent: null,
-      gpuCount: 0,
-      maxGpuPercent: null,
-      portCount: 0,
-      rxBytesPerSec: 0,
-      txBytesPerSec: 0,
     }
-    snapshot.status = computeNodeStatus(snapshot, now)
-    if (existing) {
-      existing.snapshot = snapshot
-    } else {
-      this.entries.set(entryKey, {
-        snapshot,
-        history: [],
-        messages: [],
-      })
+    const entry = existing ?? { snapshot, history: [], messages: [], bytes: 0, touched: now }
+    entry.snapshot = snapshot
+    entry.history = []
+    for (const msg of entry.messages) {
+      if (msg.encrypted && msg.decryptedPayload !== undefined) {
+        msg.decryptedPayload = undefined
+        msg.decryptState = decryptState
+        msg.decryptError = decryptError
+      }
     }
+    this.put(entryKey, entry)
     return snapshot
   }
 
@@ -490,26 +547,11 @@ export class MonitorRingBuffer {
             }
           }
         }
-        if (entry.snapshot.encrypted) {
-          entry.snapshot = {
-            ...entry.snapshot,
-            decryptState: 'locked',
-            decryptError: undefined,
-            lastDecryptedPayload: undefined,
-            latestMetrics: undefined,
-            ip: undefined,
-            ips: undefined,
-            cpuPercent: null,
-            memPercent: null,
-            memUsedBytes: null,
-            memTotalBytes: null,
-            maxDiskPercent: null,
-            gpuCount: 0,
-            maxGpuPercent: null,
-            portCount: 0,
-            rxBytesPerSec: 0,
-            txBytesPerSec: 0,
-          }
+        if (
+          entry.snapshot.encrypted ||
+          (entry.snapshot.latestMetrics && entry.messages.some((m) => m.encrypted && m.kind === 'metrics'))
+        ) {
+          entry.snapshot = restrictedSnapshot(entry.snapshot, 'locked')
           entry.history = []
           changed = true
         }
@@ -525,50 +567,37 @@ export class MonitorRingBuffer {
       for (const msg of entry.messages) {
         if (!msg.encrypted) continue
         lastEncryptedMsg = msg
-        let decryptedStr: string | null = null
-        let parsed: unknown = null
-        try {
-          const envelope = JSON.parse(msg.rawPayload)
-          const attempt = decryptFn(envelope, key)
-          decryptedStr = attempt
-          parsed = JSON.parse(attempt)
-        } catch (err) {
-          lastError = err instanceof Error ? err.message : String(err)
-        }
-
-        if (decryptedStr === null) {
-          msg.decryptState = 'failed'
-          msg.decryptedPayload = undefined
-          msg.decryptError = lastError
-          changed = true
-          continue
-        }
-
-        msg.decryptState = 'decrypted'
-        msg.decryptedPayload = decryptedStr
-        msg.decryptError = undefined
         changed = true
-
-        if (msg.kind === 'metrics') {
-          const metrics = validateMetricsPayload(parsed)
-          if (metrics) {
-            latestMetricsPayload = { payload: metrics, raw: msg.rawPayload, decrypted: decryptedStr }
+        try {
+          const decrypted = decryptFn(JSON.parse(msg.rawPayload), key)
+          const parsed: unknown = JSON.parse(decrypted)
+          if (msg.kind === 'metrics') {
+            const metrics = validateMetricsPayload(parsed)
+            if (!metrics || metrics.nodeId !== nodeId) throw new Error('Invalid monitor payload or node ID')
+            latestMetricsPayload = { payload: metrics, raw: msg.rawPayload, decrypted }
             const net = calcTotalNetworkRate(metrics)
             rebuiltHistory.push({
               ts: metrics.ts,
-              cpuPercent: metrics.cpu ? metrics.cpu.usagePercent : null,
-              memPercent: metrics.memory ? metrics.memory.usagePercent : null,
-              memUsedBytes: metrics.memory ? metrics.memory.usedBytes : null,
+              cpuPercent: metrics.cpu?.usagePercent ?? null,
+              memPercent: metrics.memory?.usagePercent ?? null,
+              memUsedBytes: metrics.memory?.usedBytes ?? null,
               rxBytesPerSec: net.rx,
               txBytesPerSec: net.tx,
               maxDiskPercent: calcMaxDiskPercent(metrics),
             })
+          } else {
+            const status = validateStatusPayload(parsed)
+            if (!status || status.nodeId !== nodeId) throw new Error('Invalid monitor payload or node ID')
+            latestStatusPayload = { payload: status, raw: msg.rawPayload, decrypted }
           }
-        } else {
-          const status = validateStatusPayload(parsed)
-          if (status) {
-            latestStatusPayload = { payload: status, raw: msg.rawPayload, decrypted: decryptedStr }
-          }
+          msg.decryptState = 'decrypted'
+          msg.decryptedPayload = decrypted
+          msg.decryptError = undefined
+        } catch (err) {
+          lastError = err instanceof Error ? err.message : String(err)
+          msg.decryptState = 'failed'
+          msg.decryptedPayload = undefined
+          msg.decryptError = lastError
         }
       }
 
@@ -582,7 +611,7 @@ export class MonitorRingBuffer {
         entry.history = rebuiltHistory.slice(-this.maxPoints)
         const lastSeenTs = Math.max(entry.snapshot.lastSeenTs, p.ts)
         entry.snapshot = {
-          ...entry.snapshot,
+          ...buildEmptySnapshot(nodeId, lastSeenTs, entry.snapshot),
           nodeId,
           hostname: p.hostname,
           platform: p.platform,
@@ -615,8 +644,9 @@ export class MonitorRingBuffer {
         }
         entry.snapshot.status = computeNodeStatus(entry.snapshot, Date.now())
       } else if (latestStatusPayload) {
+        entry.history = []
         entry.snapshot = {
-          ...entry.snapshot,
+          ...buildEmptySnapshot(nodeId, entry.snapshot.lastSeenTs, entry.snapshot),
           explicitStatus: latestStatusPayload.payload.status,
           source: latestStatusPayload.payload.source,
           encrypted: true,
@@ -626,28 +656,9 @@ export class MonitorRingBuffer {
           lastDecryptedPayload: latestStatusPayload.decrypted,
         }
         entry.snapshot.status = computeNodeStatus(entry.snapshot, Date.now())
-      } else if (lastEncryptedMsg) {
-        entry.snapshot = {
-          ...entry.snapshot,
-          encrypted: true,
-          decryptState: 'failed',
-          decryptError: lastError ?? 'Decryption failed',
-          lastRawPayload: lastEncryptedMsg.rawPayload,
-          lastDecryptedPayload: undefined,
-          latestMetrics: undefined,
-          ip: undefined,
-          ips: undefined,
-          cpuPercent: null,
-          memPercent: null,
-          memUsedBytes: null,
-          memTotalBytes: null,
-          maxDiskPercent: null,
-          gpuCount: 0,
-          maxGpuPercent: null,
-          portCount: 0,
-          rxBytesPerSec: 0,
-          txBytesPerSec: 0,
-        }
+      } else if (lastEncryptedMsg || entry.snapshot.encrypted) {
+        changed = true
+        entry.snapshot = restrictedSnapshot(entry.snapshot, 'failed', lastError ?? 'Decryption failed')
         entry.history = []
       }
     }
@@ -656,7 +667,12 @@ export class MonitorRingBuffer {
 
   public refreshOnlineStates(now: number = Date.now()): boolean {
     let changed = false
-    for (const entry of this.entries.values()) {
+    for (const [key, entry] of this.entries) {
+      if (now - entry.touched > this.limits.idleMs) {
+        this.remove(key)
+        changed = true
+        continue
+      }
       const nextStatus = computeNodeStatus(entry.snapshot, now)
       if (nextStatus !== entry.snapshot.status) {
         entry.snapshot = { ...entry.snapshot, status: nextStatus }
@@ -692,11 +708,11 @@ export class MonitorRingBuffer {
     return entry.history.filter((point) => point.ts >= cutoff)
   }
 
-  public clearBySource(sourceId: string): number {
+  public clearBySource(sourceId: string | undefined): number {
     let removed = 0
     for (const [key, entry] of this.entries.entries()) {
       if (entry.snapshot.sourceId === sourceId) {
-        this.entries.delete(key)
+        this.remove(key)
         removed++
       }
     }
@@ -708,12 +724,14 @@ export class MonitorRingBuffer {
     if (!onlyOffline) {
       const count = this.entries.size
       this.entries.clear()
+      this.trimmable.clear()
+      this.bytes = 0
       return count
     }
     let removed = 0
     for (const [nodeId, entry] of this.entries.entries()) {
       if (entry.snapshot.status !== 'online') {
-        this.entries.delete(nodeId)
+        this.remove(nodeId)
         removed++
       }
     }

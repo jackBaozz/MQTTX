@@ -127,37 +127,28 @@ const buildAllowList = (): Map<ServiceName, Set<string>> => {
 
 let allowList: Map<ServiceName, Set<string>> | undefined
 
-/**
- * Methods that run inside a transaction on the one SQLite connection. SQLite
- * (through TypeORM's shared query runner) cannot run two of them at once, so
- * calls to the same method are queued rather than allowed to overlap. Windows
- * cannot coordinate this among themselves; main is the single point that can.
- */
-const SQLITE_TRANSACTION_QUEUE = 'sqlite:transaction'
-const SERIALIZED_METHODS = new Set([
-  'connectionService.import',
-  'connectionService.importJsonFile',
-  'connectionTransferService.importPackage',
-  'messageService.pushMsgsToConnection',
-  'messageService.importMsgsToConnection',
-  'widgetService.updateMany',
-  'dashboardService.updateOrders',
-])
+// TypeORM shares one SQLite query runner across windows. Even an ordinary
+// save can open or join a transaction, and reads must not see uncommitted data.
+let databaseTail = Promise.resolve()
+const serialized = <T>(task: () => Promise<T>): Promise<T> => {
+  const result = databaseTail.then(task)
+  databaseTail = result.then(
+    () => undefined,
+    () => undefined,
+  )
+  return result
+}
 
-const inFlight = new Map<string, Promise<unknown>>()
-
-/** Runs `task` only after the previous call to the same key has settled. */
-const serialized = <T>(key: string, task: () => Promise<T>): Promise<T> => {
-  const previous = inFlight.get(key) ?? Promise.resolve()
-  const next = previous.catch(() => undefined).then(task)
-  inFlight.set(key, next)
-  next.finally(() => inFlight.get(key) === next && inFlight.delete(key)).catch(() => undefined)
-  return next
+let closing = false
+export const drainDatabaseBridge = () => {
+  closing = true
+  return databaseTail
 }
 
 /** Installs the `db:call` handler. Register once; a second registration throws. */
 export const registerDatabaseBridge = (): void => {
   ipcMain.handle(CALL_CHANNEL, async (event, serviceName: unknown, method: unknown, args: unknown[]) => {
+    if (closing) throw new Error('Database is closing')
     allowList = allowList ?? buildAllowList()
     const allowedMethods = typeof serviceName === 'string' ? allowList.get(serviceName as ServiceName) : undefined
     if (!allowedMethods || typeof method !== 'string' || !allowedMethods.has(method) || !Array.isArray(args)) {
@@ -186,7 +177,6 @@ export const registerDatabaseBridge = (): void => {
         : arg,
     )
     const invoke = () => target.apply(service, callArgs) as Promise<unknown>
-    const key = `${String(serviceName)}.${method}`
-    return SERIALIZED_METHODS.has(key) ? serialized(SQLITE_TRANSACTION_QUEUE, invoke) : invoke()
+    return serialized(invoke)
   })
 }

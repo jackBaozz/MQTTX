@@ -30,6 +30,7 @@ import {
   parseLinuxSsPorts,
   parseLinuxTcpStates,
   parseMacDisplaysJson,
+  tryParseMacDisplays,
   parseMacFileDescriptors,
   parseMacIoregGpuStats,
   parseMacIostat,
@@ -1157,4 +1158,11 @@ describe('localCollector parsers', () => {
       { protocol: 'tcp', address: '0.0.0.0', port: 1883, state: 'LISTEN', pid: 888 },
     ])
   })
+})
+
+it('distinguishes a failed macOS display query from a successful empty snapshot', () => {
+  expect(tryParseMacDisplays('')).to.equal(null)
+  expect(tryParseMacDisplays('{')).to.equal(null)
+  expect(tryParseMacDisplays('{}')).to.equal(null)
+  expect(tryParseMacDisplays('{"SPDisplaysDataType":[]}')).to.deep.equal([])
 })

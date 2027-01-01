@@ -2152,6 +2152,14 @@ export default {
     hu: 'Importálás kész: {added} hozzáadva, {overwritten} felülírva, {skipped} kihagyva',
     ko: '가져오기 완료: 추가 {added}, 덮어쓰기 {overwritten}, 건너뜀 {skipped}',
   },
+  pkgTargetsChanged: {
+    zh: '匹配的连接已变化，请检查更新后的预览并重新确认。',
+    en: 'Matching connections changed. Review the updated preview and confirm again.',
+    tr: 'Eşleşen bağlantılar değişti. Güncel önizlemeyi kontrol edip yeniden onaylayın.',
+    ja: '一致する接続が変わりました。更新されたプレビューを確認し、再度確定してください。',
+    hu: 'A megfelelő kapcsolatok megváltoztak. Ellenőrizze a frissített előnézetet, majd erősítse meg újra.',
+    ko: '일치하는 연결이 변경되었습니다. 업데이트된 미리보기를 검토하고 다시 확인하세요.',
+  },
   pkgImportFailed: {
     zh: '导入失败：{error}',
     en: 'Import failed: {error}',

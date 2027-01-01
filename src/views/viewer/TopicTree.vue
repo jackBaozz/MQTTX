@@ -33,9 +33,8 @@ import {
 } from '@/utils/topicTree'
 import { Packet } from 'mqtt-packet/types'
 import TreeNodeInfo from '@/widgets/TreeNodeInfo.vue'
-import { MessageQueue } from '@/utils/messageQueue'
+import { stageTopicNodes } from '@/utils/topicTreeWrites'
 import useServices from '@/database/useServices'
-import { Subscription } from 'rxjs'
 import SyncTopicTreeDialog from '@/widgets/SyncTopicTreeDialog.vue'
 import { ignoreQoS0Message } from '@/utils/mqttUtils'
 import { trackDrag } from '@/utils/trackDrag'
@@ -65,10 +64,6 @@ export default defineComponent({
     return {
       data: [] as TopicTreeNode[],
       selectedNode: null as TopicTreeNode | null,
-      subscription: null as Subscription | null,
-      messageQueue: null as MessageQueue<TopicTreeNode[]> | null,
-      pendingTopicNodes: [] as TopicTreeNode[],
-      isSavingTopicNodes: false,
       syncConnectionDialogVisible: false,
       infoPaneRatio: 1 / 3,
       isResizing: false,
@@ -83,14 +78,10 @@ export default defineComponent({
       this.infoPaneRatio = clampRatio(storedRatio)
     }
     await this.loadTopicTree()
-    this.messageQueue = new MessageQueue<TopicTreeNode[]>()
     globalEventBus.on('packetReceive', this.handlePacketReceive)
     globalEventBus.on(AGENT_DATA_CHANGED, this.onAgentDataChanged)
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', this.handleVisibilityChange)
-    }
-    if (!this.subscription) {
-      this.subscribeMessageQueue()
     }
   },
   beforeUnmount() {
@@ -101,10 +92,6 @@ export default defineComponent({
     }
     this.pendingSyncParentIds.clear()
     this.needsFullTreeSync = false
-    if (this.subscription) {
-      this.subscription.unsubscribe()
-      this.subscription = null
-    }
     this.stopResizing?.()
   },
   methods: {
@@ -160,7 +147,7 @@ export default defineComponent({
         )
       }
       if (ignoreQoS0Message(packet.qos)) return
-      this.messageQueue?.queueMessage(updatedNodes)
+      stageTopicNodes(packet, updatedNodes)
     },
     async loadTopicTree() {
       const { topicNodeService, messageService } = useServices()
@@ -192,39 +179,6 @@ export default defineComponent({
         this.$message.error(`Failed to get topic tree: ${(error as Error).toString()}`)
         this.$log.error(`Topic Tree: Failed to get topic tree: ${(error as Error).toString()}`)
       }
-    },
-    async flushTopicNodes() {
-      if (this.isSavingTopicNodes) return
-      this.isSavingTopicNodes = true
-      const { topicNodeService } = useServices()
-      try {
-        while (this.pendingTopicNodes.length > 0) {
-          const topicNodes = this.pendingTopicNodes
-          this.pendingTopicNodes = []
-          try {
-            const { savedEntitiesCount, savedMessagesCount } = await topicNodeService.saveTopicNodesWithMessages(
-              topicNodes,
-              // The main pipeline persists the messages; the tree only owns nodes.
-              { skipMessages: true },
-            )
-            if (this.$log.isDebugEnabled()) {
-              this.$log.debug(
-                `Topic Tree: Successfully saved ${savedEntitiesCount} topic nodes and ${savedMessagesCount} messages`,
-              )
-            }
-          } catch (error) {
-            this.$log.error(`Topic Tree: Failed to save topic nodes or messages: ${(error as Error).toString()}`)
-          }
-        }
-      } finally {
-        this.isSavingTopicNodes = false
-      }
-    },
-    async subscribeMessageQueue() {
-      this.subscription = this.messageQueue?.getMessageObservable().subscribe((updatedNodes) => {
-        this.pendingTopicNodes.push(...updatedNodes.flat())
-        this.flushTopicNodes()
-      }) as Subscription | null
     },
     async handleClearTree() {
       this.$confirm(

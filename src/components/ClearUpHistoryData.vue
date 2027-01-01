@@ -52,8 +52,8 @@ export default defineComponent({
         connectionService.cleanLeatest(),
         historyMessageHeaderService.clean(),
         historyMessagePayloadService.clean(),
-        messageService.cleanAll(),
         topicNodeService.clearTree(),
+        messageService.cleanAll(),
       ])
 
       this.$message.success(this.$tc('connections.cleanHistorySuccess'))

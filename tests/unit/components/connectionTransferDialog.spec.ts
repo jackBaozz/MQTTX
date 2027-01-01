@@ -22,8 +22,10 @@ const compiled = ts.transpileModule(source, {
   },
 }).outputText
 
+let previewImport: () => Promise<ImportPreviewRow[]> = async () => []
 const isolated = { exports: {} as any }
 const load = (name: string) => {
+  if (name === '@/database/useServices') return () => ({ connectionTransferService: { previewImport } })
   if (name === '@/utils/connectionPackage') return connectionPackage
   if (name === '@/utils/connectionPackageCrypto') return connectionPackageCrypto
   if (name === '@/utils/connectionPackageMatch') return connectionPackageMatch
@@ -31,7 +33,6 @@ const load = (name: string) => {
     name === './MyDialog.vue' ||
     name === './ConnectionPackageTree.vue' ||
     name === '@electron/remote' ||
-    name === '@/database/useServices' ||
     name === '@/utils/connections' ||
     name === '@/utils/ai/agent/agentEvents'
   ) {
@@ -67,6 +68,30 @@ const makeRow = (overrides: Partial<ImportPreviewRow> & { sourceId: string }): I
 })
 
 describe('ConnectionTransferDialog helpers', () => {
+  it('blocks submission while a preview is pending and ignores out-of-order responses', async () => {
+    const component = isolated.exports.default
+    const vm: any = {
+      ...component.data.call({}),
+      ...component.methods,
+      mode: 'import',
+      parsedPackage: { collections: [], connections: [], counts: {}, options: {} },
+      importSelectedConnectionIds: ['a'],
+      previewRows: [makeRow({ sourceId: 'old' })],
+    }
+    const pending: Array<(rows: ImportPreviewRow[]) => void> = []
+    previewImport = () => new Promise((resolve) => pending.push(resolve))
+    const first = vm.refreshPreview()
+    expect(component.computed.isConfirmDisabled.call(vm)).to.equal(true)
+    await vm.handleImport()
+    const second = vm.refreshPreview()
+    pending[1]([makeRow({ sourceId: 'new' })])
+    await second
+    pending[0]([makeRow({ sourceId: 'old' })])
+    await first
+    expect(vm.previewRows[0].sourceId).to.equal('new')
+    expect(vm.previewPending).to.equal(false)
+  })
+
   it('builds plaintext and encrypted filenames with timestamps', () => {
     const fixedDate = new Date(2026, 0, 2, 3, 4, 5)
     expect(buildExportFilename(false, fixedDate)).to.equal('mqttx-connections-20260102-030405.mqttx.json')

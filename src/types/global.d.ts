@@ -138,6 +138,7 @@ declare global {
     enableHardwareAcceleration: boolean
     /** Main-process detection: rendering on a software GPU or without hardware acceleration. */
     lowGraphicsDetected: boolean
+    lowGraphicsOverride?: boolean
     /** 'auto' follows the detection; 'on' / 'off' force the low-graphics mode. */
     lowGraphicsPreference: 'auto' | 'on' | 'off'
   }

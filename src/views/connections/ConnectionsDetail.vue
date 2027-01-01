@@ -404,6 +404,7 @@ import { matchTopicMethod } from '@/utils/topicMatch'
 import { createClient, ignoreQoS0Message } from '@/utils/mqttUtils'
 import { onWebSocketRefused } from '@/utils/webSocketErrors'
 import { setPublishMQTT5Properties } from '@/utils/mqtt5Properties'
+import { bindTopicMessage, takeTopicNodes } from '@/utils/topicTreeWrites'
 import { bindMessagePipeline, tearDownMessagePipeline } from '@/utils/connectionMessagePipeline'
 import {
   ClientLifecycleHost,
@@ -567,6 +568,7 @@ export default defineComponent({
       connectionView: null as ConnectionView | null,
       disconnectLoding: false,
       disconnectTimer: null as number | null,
+      finishPendingDisconnect: null as (() => void) | null,
       /** A graceful disconnect that takes longer than this is treated as a dead link (see disconnect). */
       disconnectTimeout: DISCONNECT_TIMEOUT,
       searchVisible: false,
@@ -816,14 +818,8 @@ export default defineComponent({
       window.clearTimeout(this.unreadFlushTimer)
       this.unreadFlushTimer = null
     }
-    if (this.disconnectTimer !== null) {
-      // Leaving the page must not leave a graceful disconnect waiting on a socket that never closes
-      window.clearTimeout(this.disconnectTimer)
-      this.disconnectTimer = null
-      destroyClientTransport(this.client)
-      tearDownMessagePipeline(this.client)
-      tearDownClientListeners(this.client)
-    }
+    // Always settle the captured client, even after the route switched to another one.
+    this.finishPendingDisconnect?.()
     if (this.connectionView) {
       connectionBridge.unregister(this.connectionView)
       this.connectionView = null
@@ -1095,8 +1091,8 @@ export default defineComponent({
         res = await messageService.delete(id)
       } else {
         const { topicNodeService } = useServices()
-        const [_res] = await Promise.all([messageService.delete(id), topicNodeService.updateTopicNodeByMessageId(id)])
-        res = _res
+        await topicNodeService.updateTopicNodeByMessageId(id)
+        res = await messageService.delete(id)
       }
       if (res) {
         this.showContextmenu = false
@@ -1253,7 +1249,7 @@ export default defineComponent({
       }
       this.moreMsgAfter = true
       // The total includes messages outside the current filter.
-      this.moreMsgBefore = messages.list.length === limit && messages.total > limit
+      this.moreMsgBefore = messages.list.length === limit && total > limit
     },
     async flushPendingReceiveWrites() {
       if (!this.client) return
@@ -1472,6 +1468,7 @@ export default defineComponent({
       const finish = (timedOut: boolean) => {
         if (settled) return
         settled = true
+        this.finishPendingDisconnect = null
         if (this.disconnectTimer !== null) {
           window.clearTimeout(this.disconnectTimer)
           this.disconnectTimer = null
@@ -1528,7 +1525,8 @@ export default defineComponent({
         }
       }
       // Without this the button spins forever when the broker never closes the socket
-      this.disconnectTimer = window.setTimeout(() => finish(true), this.disconnectTimeout)
+      this.finishPendingDisconnect = () => finish(true)
+      this.disconnectTimer = window.setTimeout(this.finishPendingDisconnect, this.disconnectTimeout)
       try {
         client.end!(false, () => finish(false))
       } catch (error) {
@@ -1957,8 +1955,10 @@ export default defineComponent({
     async saveMessage(id: string, messages: MessageModel[]) {
       try {
         if (messages.length) {
-          const { messageService } = useServices()
-          await messageService.pushMsgsToConnection(messages, id)
+          const { messageService, topicNodeService } = useServices()
+          const nodes = takeTopicNodes(messages)
+          if (nodes.length) await topicNodeService.saveReceivedBatch(id, messages, nodes)
+          else await messageService.pushMsgsToConnection(messages, id)
         }
       } catch (error) {
         this.$log.error((error as Error).toString())
@@ -2167,7 +2167,9 @@ export default defineComponent({
             receivedBytes += payload.length
             receivedTopics.add(topic)
           }
-          return this.processReceivedMessage(topic, payload, packet, client.options?.protocolVersion)
+          const message = this.processReceivedMessage(topic, payload, packet, client.options?.protocolVersion)
+          if (message) bindTopicMessage(packet, message)
+          return message
         }),
         filter((message): message is MessageModel => message !== undefined),
         share(),

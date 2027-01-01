@@ -51,6 +51,8 @@ export interface PreviewImportOptions {
 export interface ImportPlan {
   mode: ImportMode
   selectedIds?: string[]
+  /** Pairs approved by the dialog. Recheck against the transaction snapshot. */
+  confirmedOverwrites?: Array<{ sourceId: string; targetId: string }>
   regenerateClientId?: boolean
   clearMessages?: boolean
   activeConnectionIds?: string[]
@@ -277,6 +279,18 @@ export default class ConnectionTransferService {
     try {
       await this.connectionRepository.manager.transaction(async (manager) => {
         const snapshot = await this.loadLocalSnapshot(plan?.activeConnectionIds ?? [], manager)
+        if (mode === 'overwrite' && plan.confirmedOverwrites) {
+          const expected = plan.confirmedOverwrites
+          const actual = planImport(validated, snapshot, mode, plan.selectedIds).filter(
+            (row) => row.action === 'overwrite',
+          )
+          if (
+            actual.length !== expected.length ||
+            actual.some((row, i) => row.sourceId !== expected[i].sourceId || row.targetId !== expected[i].targetId)
+          ) {
+            throw new Error('Import targets changed. Refresh the preview and confirm again.')
+          }
+        }
         const index = buildLocalIndex(snapshot)
         const collectionRepo = manager.getRepository(CollectionEntity)
         const connectionRepo = manager.getRepository(ConnectionEntity)
@@ -384,8 +398,8 @@ export default class ConnectionTransferService {
             await this.replaceSubscriptions(subscriptionRepo, subscriptionService, targetId, conn.subscriptions ?? [])
 
             if (clearMessages) {
-              await messageRepo.delete({ connectionId: targetId })
               await topicNodeService.deleteTopicNodesForConnection(targetId, manager)
+              await messageRepo.delete({ connectionId: targetId })
             }
 
             overwrittenIds.push(targetId)
@@ -752,9 +766,10 @@ export default class ConnectionTransferService {
       if (entry.content === null || entry.content === undefined) {
         continue
       }
-      fs.mkdirSync(targetDir, { recursive: true })
+      const fieldDir = path.join(targetDir, field)
+      fs.mkdirSync(fieldDir, { recursive: true })
       const safeName = sanitizeCertFileName(entry.fileName, field)
-      const destPath = path.join(targetDir, safeName)
+      const destPath = path.join(fieldDir, safeName)
 
       let previousContent: Buffer | null = null
       let previousMode: number | undefined

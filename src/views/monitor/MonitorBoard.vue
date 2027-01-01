@@ -891,7 +891,12 @@ export default defineComponent({
       return list.find((n) => this.nodeKeyOf(n) === this.selectedNodeKey) ?? list[0]
     },
     selectedHistory(): NodeHistoryPoint[] {
-      if (!this.selectedNode) return []
+      if (
+        !this.selectedNode ||
+        this.selectedNode.decryptState === 'locked' ||
+        this.selectedNode.decryptState === 'failed'
+      )
+        return []
       return this.allHistories[this.nodeKeyOf(this.selectedNode)] ?? []
     },
     selectedNodeIps(): string[] {
@@ -1378,7 +1383,8 @@ export default defineComponent({
       return this.filteredNodes
         .map((node, idx) => {
           const key = this.nodeKeyOf(node)
-          const hist = this.allHistories[key] ?? []
+          const hist =
+            node.decryptState === 'locked' || node.decryptState === 'failed' ? [] : (this.allHistories[key] ?? [])
           const name = this.nodePrimaryIp(node) || node.hostname
           return {
             name,

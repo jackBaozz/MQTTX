@@ -1,6 +1,8 @@
 import { BrowserWindow } from 'electron'
+import monitorLabels from '@/lang/monitor'
 import type { MqttClient } from 'mqtt'
 import useServices from '@/database/useServices'
+import { stopBackgroundClient } from '@/utils/connectionLifecycle'
 import { connectMonitorClient } from '@/utils/monitorMqttOptions'
 import {
   decryptMonitorPayload,
@@ -41,7 +43,7 @@ import {
   validateStatusPayload,
 } from '@/utils/monitorProtocol'
 import { MonitorStore } from './MonitorStore'
-import { MonitorRingBuffer } from './MonitorRingBuffer'
+import { MonitorRingBuffer, MAX_MONITOR_FRAME_BYTES } from './MonitorRingBuffer'
 import { DEFAULT_PRODUCER_LOG_LIMIT, ProducerLogBuffer, formatMetricsLogSummary } from './ProducerLogBuffer'
 import { LocalCollector } from './collectors/localCollector'
 import { PrometheusCollector } from './collectors/prometheusCollector'
@@ -146,31 +148,11 @@ const publishOnce = (
     })
   })
 
-const closeMqttClient = (client: MqttClient): Promise<void> =>
-  new Promise((resolve) => {
-    let done = false
-    const finish = () => {
-      if (done) return
-      done = true
-      resolve()
-    }
-    const timer = setTimeout(() => {
-      try {
-        client.end(true, finish)
-      } catch {
-        finish()
-      }
-    }, 600)
-    try {
-      client.end(false, () => {
-        clearTimeout(timer)
-        finish()
-      })
-    } catch {
-      clearTimeout(timer)
-      finish()
-    }
-  })
+const closeMqttClient = (client: MqttClient) => stopBackgroundClient(client, 600)
+
+const scopeChanged = (previous: ConsumerSourceConfig, next: ConsumerSourceConfig) =>
+  previous.connectionId !== next.connectionId ||
+  JSON.stringify(previous.subscribeTopics) !== JSON.stringify(next.subscribeTopics)
 
 const waitForInitialConnect = (
   client: MqttClient,
@@ -288,10 +270,13 @@ export class MonitorManager {
   ): NodeHistoryPoint[] {
     const minutes = windowMinutes ?? this.store.getConsumerConfig().windowMinutes
     if (nodeKey) return this.ringBuffer.getHistoryByKey(nodeKey, minutes)
-    if (sourceId) {
-      const direct = this.ringBuffer.getHistory(nodeId, minutes, Date.now(), sourceId)
-      if (direct.length) return direct
-    }
+    if (sourceId)
+      return this.ringBuffer.getHistory(
+        nodeId,
+        minutes,
+        Date.now(),
+        this.unscopedSourceIds.has(sourceId) ? undefined : sourceId,
+      )
     // Fallback: find matching node across sources when exact key has no points (e.g. legacy callers).
     const snapshots = this.ringBuffer.getSnapshots().filter((s) => s.nodeId === nodeId)
     if (snapshots.length === 1 && snapshots[0].key) {
@@ -307,10 +292,8 @@ export class MonitorManager {
 
   public getNodeMessages(nodeId: string, sourceId?: string, nodeKey?: string): NodeRawMessage[] {
     if (nodeKey) return this.ringBuffer.getNodeMessagesByKey(nodeKey)
-    if (sourceId) {
-      const direct = this.ringBuffer.getNodeMessages(nodeId, sourceId)
-      if (direct.length) return direct
-    }
+    if (sourceId)
+      return this.ringBuffer.getNodeMessages(nodeId, this.unscopedSourceIds.has(sourceId) ? undefined : sourceId)
     const snapshots = this.ringBuffer.getSnapshots().filter((s) => s.nodeId === nodeId)
     if (snapshots.length === 1 && snapshots[0].key) {
       return this.ringBuffer.getNodeMessagesByKey(snapshots[0].key)
@@ -479,8 +462,11 @@ export class MonitorManager {
     if (!task) {
       throw new Error(`Producer task not found: ${taskId}`)
     }
-    if (this.producers.has(taskId)) {
-      return { ...this.producers.get(taskId)!.runtime }
+    const previous = this.producers.get(taskId)
+    if (previous) {
+      if (previous.runtime.status !== 'error' || previous.client.connected || previous.client.reconnecting)
+        return { ...previous.runtime }
+      await this.stopProducer(taskId)
     }
 
     if (task.encryptionEnabled) {
@@ -493,6 +479,8 @@ export class MonitorManager {
       throw new Error('Selected MQTT connection does not exist')
     }
 
+    const concurrent = this.producers.get(taskId)
+    if (concurrent) return { ...concurrent.runtime }
     const sessionSalt = task.encryptionEnabled ? generateMonitorSalt() : undefined
     const statusTopic = buildStatusTopic(task.topicPrefix, task.nodeId)
     const metricTopic = buildMetricTopic(task.topicPrefix, task.nodeId)
@@ -790,13 +778,6 @@ export class MonitorManager {
   private createStoppedSourceRuntime(src: ConsumerSourceConfig): ConsumerSourceRuntimeState {
     const prev = this.lastSourceRuntimes.get(src.id)
     const connectionId = src.connectionId || prev?.connectionId || ''
-    const topicFilters = src.subscribeTopics?.length ? src.subscribeTopics : []
-    let subscribed: string[] = []
-    try {
-      subscribed = topicFilters.length ? buildSubscribeTopics(topicFilters) : []
-    } catch {
-      subscribed = []
-    }
     return {
       sourceId: src.id,
       connectionId,
@@ -806,7 +787,7 @@ export class MonitorManager {
       ignoredCount: prev?.ignoredCount ?? 0,
       lastMessageAt: prev?.lastMessageAt ?? null,
       lastError: null,
-      subscribedTopics: subscribed,
+      subscribedTopics: [],
     }
   }
 
@@ -882,7 +863,8 @@ export class MonitorManager {
     sources: ConsumerSourceConfig[],
     options?: { restartActive?: boolean },
   ): Promise<ConsumerSourceConfig[]> {
-    const prevIds = new Set(this.store.getConsumerSources().map((s) => s.id))
+    const previous = this.store.getConsumerSources()
+    const prevIds = new Set(previous.map((s) => s.id))
     const saved = this.store.saveConsumerSources(sources)
     const nextIds = new Set(saved.map((s) => s.id))
     for (const existingId of prevIds) {
@@ -892,6 +874,11 @@ export class MonitorManager {
         this.unscopedSourceIds.delete(existingId)
         this.lastSourceRuntimes.delete(existingId)
       }
+    }
+
+    for (const next of saved) {
+      const old = previous.find((s) => s.id === next.id)
+      if (old && scopeChanged(old, next)) await this.resetSourceScope(next.id)
     }
 
     // Reprocess decryption settings for all sources.
@@ -935,7 +922,10 @@ export class MonitorManager {
     this.store.upsertConsumerSource(normalized)
     const saved = this.store.getConsumerSources()
 
-    if (normalized.enabled) {
+    if (existingStored && scopeChanged(existingStored, normalized)) {
+      await this.resetSourceScope(normalized.id)
+      if (normalized.enabled && options?.restartIfRunning !== false) await this.startConsumerSource(normalized.id)
+    } else if (normalized.enabled) {
       if (isRunning && options?.restartIfRunning !== false) {
         const runner = this.sourceRunners.get(normalized.id)!
         const needsReconnect =
@@ -959,6 +949,14 @@ export class MonitorManager {
     this.recomputeAggregateRuntime()
     this.flushBroadcastNow()
     return saved
+  }
+
+  private async resetSourceScope(id: string): Promise<void> {
+    const unscoped = this.unscopedSourceIds.has(id)
+    this.ringBuffer.clearBySource(unscoped ? undefined : id)
+    this.dirtyNodes = true
+    if (this.sourceRunners.has(id)) await this.stopConsumerSource(id)
+    this.lastSourceRuntimes.delete(id)
   }
 
   private reprocessSingleSource(sourceId: string): void {
@@ -997,7 +995,9 @@ export class MonitorManager {
     }
 
     const existingRunner = this.sourceRunners.get(source.id)
-    if (existingRunner) {
+    if (stored && scopeChanged(stored, source)) {
+      await this.resetSourceScope(source.id)
+    } else if (existingRunner) {
       await this.stopConsumerSource(source.id)
     }
 
@@ -1024,7 +1024,7 @@ export class MonitorManager {
       ignoredCount: 0,
       lastMessageAt: null,
       lastError: null,
-      subscribedTopics: topics,
+      subscribedTopics: [],
     }
     const runner: SourceRunner = {
       sourceId: source.id,
@@ -1035,6 +1035,7 @@ export class MonitorManager {
       runtime,
     }
     this.sourceRunners.set(source.id, runner)
+    let subscriptionAttempt = 0
     this.lastSourceRuntimes.set(source.id, runtime)
     this.ensureSourceSweepTimer()
     this.dirtySources = true
@@ -1043,13 +1044,23 @@ export class MonitorManager {
 
     client.on('connect', () => {
       if (this.sourceRunners.get(source.id) !== runner) return
-      runner.runtime.status = 'running'
+      runner.runtime.status = 'connecting'
       runner.runtime.lastError = null
-      client.subscribe(topics, { qos: 0 }, (err) => {
-        if (this.sourceRunners.get(source.id) !== runner) return
-        if (err) {
+      runner.runtime.subscribedTopics = []
+      const attempt = ++subscriptionAttempt
+      client.subscribe(topics, { qos: 0 }, (err, granted) => {
+        if (this.sourceRunners.get(source.id) !== runner || attempt !== subscriptionAttempt) return
+        const accepted = new Set((granted ?? []).filter((g) => g.qos >= 0 && g.qos <= 2).map((g) => g.topic))
+        const rejected = topics.filter((topic) => !accepted.has(topic))
+        runner.runtime.subscribedTopics = topics.filter((topic) => accepted.has(topic))
+        if (err || rejected.length) {
           runner.runtime.status = 'error'
-          runner.runtime.lastError = err.message
+          const lang =
+            (global as typeof global & { sharedData?: { currentLang?: Language } }).sharedData?.currentLang ?? 'en'
+          const text = monitorLabels.subscriptionDenied[lang] ?? monitorLabels.subscriptionDenied.en
+          runner.runtime.lastError = err?.message ?? text.replace('{topics}', () => rejected.join(', '))
+        } else {
+          runner.runtime.status = 'running'
         }
         this.dirtySources = true
         this.recomputeAggregateRuntime()
@@ -1062,7 +1073,7 @@ export class MonitorManager {
 
     client.on('message', (topic, message) => {
       if (this.sourceRunners.get(source.id) !== runner) return
-      this.handleSourceMessage(runner, topic, message.toString('utf8'))
+      this.handleSourceMessage(runner, topic, message)
     })
 
     const handleStatusError = (errMsg: string) => {
@@ -1098,13 +1109,15 @@ export class MonitorManager {
     })
     client.on('close', () => {
       if (this.sourceRunners.get(source.id) !== runner) return
-      if (!runner.client.connected && !runner.client.reconnecting && runner.runtime.status === 'connecting') {
+      subscriptionAttempt++
+      runner.runtime.subscribedTopics = []
+      if (!runner.client.connected && !runner.client.reconnecting && runner.runtime.status !== 'error') {
         runner.runtime.status = 'error'
         runner.runtime.lastError = runner.runtime.lastError || 'Connection closed'
-        this.dirtySources = true
-        this.recomputeAggregateRuntime()
-        this.flushBroadcastNow()
       }
+      this.dirtySources = true
+      this.recomputeAggregateRuntime()
+      this.flushBroadcastNow()
     })
 
     await waitForInitialConnect(client, () => this.sourceRunners.get(source.id) !== runner)
@@ -1253,13 +1266,18 @@ export class MonitorManager {
     this.flushBroadcastNow()
   }
 
-  private handleSourceMessage(runner: SourceRunner, topic: string, rawPayload: string): void {
+  private handleSourceMessage(runner: SourceRunner, topic: string, message: Buffer): void {
     const scopeSourceId = runner.unscoped || this.unscopedSourceIds.has(runner.sourceId) ? undefined : runner.sourceId
     const markIgnored = () => {
       runner.runtime.ignoredCount += 1
       this.dirtySources = true
       this.scheduleBroadcast()
     }
+    if (message.length > MAX_MONITOR_FRAME_BYTES) {
+      markIgnored()
+      return
+    }
+    const rawPayload = message.toString('utf8')
     const parsedTopic = parseMonitorTopic(topic, runner.topics)
     if (!parsedTopic) {
       markIgnored()
@@ -1318,7 +1336,7 @@ export class MonitorManager {
       }
       if (parsedTopic.kind === 'metrics') {
         const metrics = validateMetricsPayload(decryptedJson)
-        if (!metrics) {
+        if (!metrics || metrics.nodeId !== parsedTopic.nodeId) {
           markIgnored()
           return
         }
@@ -1339,7 +1357,7 @@ export class MonitorManager {
         this.ringBuffer.upsertMetrics(metrics, now, rawMeta, scopeSourceId, runner.label)
       } else {
         const status = validateStatusPayload(decryptedJson)
-        if (!status) {
+        if (!status || status.nodeId !== parsedTopic.nodeId) {
           markIgnored()
           return
         }
@@ -1368,7 +1386,7 @@ export class MonitorManager {
       }
       if (parsedTopic.kind === 'metrics') {
         const metrics = validateMetricsPayload(json)
-        if (!metrics) {
+        if (!metrics || metrics.nodeId !== parsedTopic.nodeId) {
           markIgnored()
           return
         }
@@ -1389,7 +1407,7 @@ export class MonitorManager {
         this.ringBuffer.upsertMetrics(metrics, now, rawMeta, scopeSourceId, runner.label)
       } else {
         const status = validateStatusPayload(json)
-        if (!status) {
+        if (!status || status.nodeId !== parsedTopic.nodeId) {
           markIgnored()
           return
         }
@@ -1495,6 +1513,7 @@ export class MonitorManager {
       decryptKey: config.decryptKey || '',
       enabled: true,
     })
+    this.ringBuffer.clearBySource(undefined)
     this.store.upsertConsumerSource(legacySource)
     this.unscopedSourceIds.add('legacy')
     await this.startConsumerSource('legacy')
@@ -1503,6 +1522,7 @@ export class MonitorManager {
 
   public async stopConsumer(): Promise<ConsumerRuntimeState> {
     await this.stopAllConsumerSources()
+    this.ringBuffer.clearBySource(undefined)
     this.store.deleteConsumerSource('legacy')
     this.unscopedSourceIds.delete('legacy')
     this.recomputeAggregateRuntime()

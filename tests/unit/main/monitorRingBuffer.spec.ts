@@ -1,4 +1,5 @@
 import { expect } from 'chai'
+import electron from 'electron'
 import { MonitorRingBuffer } from '@/main/monitor/MonitorRingBuffer'
 import { formatMetricsLogSummary } from '@/main/monitor/ProducerLogBuffer'
 import { KeyValueStore, MonitorStore, SecretCodec } from '@/main/monitor/MonitorStore'
@@ -366,6 +367,29 @@ describe('MonitorRingBuffer', () => {
 })
 
 describe('MonitorStore', () => {
+  it('preserves the previous store when OS encryption throws', () => {
+    const kv = createMemoryStore()
+    const store = new MonitorStore(kv)
+    store.saveConsumerConfig({ connectionId: 'old' })
+    const saved = kv.dump()
+    const original = { ...electron.safeStorage }
+    try {
+      Object.assign(electron.safeStorage, {
+        isEncryptionAvailable: () => true,
+        getSelectedStorageBackend: () => 'gnome_libsecret',
+        encryptString: () => {
+          throw new Error('unavailable')
+        },
+      })
+      expect(() =>
+        store.saveConsumerConfig({ connectionId: 'new', decryptEnabled: true, decryptKey: 'test-secret' }),
+      ).to.throw('unavailable')
+      expect(kv.dump()).to.deep.equal(saved)
+    } finally {
+      Object.assign(electron.safeStorage, original)
+    }
+  })
+
   it('persists defaults and encrypts passphrases at rest without broker passwords', () => {
     const kv = createMemoryStore()
     const store = new MonitorStore(kv, fakeCodec)
@@ -588,7 +612,7 @@ describe('MonitorStore', () => {
     expect(snap.portCount).to.equal(2)
 
     const encBuffer = new MonitorRingBuffer(10)
-    const envelope = encryptMonitorPayload(JSON.stringify(metricsWithPorts), 'secret-key')
+    const envelope = encryptMonitorPayload(JSON.stringify({ ...metricsWithPorts, nodeId: 'srv-enc' }), 'secret-key')
     const rawPayload = JSON.stringify(envelope)
     encBuffer.recordMessage('srv-enc', {
       ts: now,
@@ -623,5 +647,65 @@ describe('MonitorStore', () => {
     expect(failed.maxGpuPercent).to.equal(null)
     expect(failed.ip).to.equal(undefined)
     expect(failed.ips).to.equal(undefined)
+  })
+})
+
+describe('monitor retention and identity', () => {
+  const raw = (value: string) => ({
+    topic: 't',
+    kind: 'metrics' as const,
+    ts: Date.now(),
+    encrypted: false,
+    decryptState: 'plaintext' as const,
+    rawPayload: value,
+  })
+  it('bounds nodes and cached bytes by arrival order, expires idle nodes and releases budget on clear', () => {
+    const buffer = new MonitorRingBuffer(10, { nodes: 2, bytes: 12, idleMs: 1000 })
+    buffer.recordMessage('a', raw('1'))
+    buffer.recordMessage('b', raw('2'))
+    buffer.recordMessage('a', raw('3'))
+    buffer.recordMessage('c', raw('4'))
+    expect(buffer.getNodeMessages('b')).to.be.empty
+    buffer.recordMessage('c', raw('1234567'))
+    // Both latest frames still fit. Older raw frames are trimmed before a whole node.
+    expect(buffer.getNodeMessages('a')).to.have.length(1)
+    expect(buffer.getNodeMessages('c')).to.have.length(2)
+    buffer.recordMessage('c', raw('1234567890'))
+    expect(buffer.getNodeMessages('a')).to.be.empty
+    buffer.clear(false)
+    buffer.recordMessage('a', raw('1234'), 's')
+    buffer.recordMessage('b', raw('1234'), 's')
+    expect(buffer.clearBySource('s')).to.equal(2)
+    buffer.recordMessage('d', raw('5'))
+    buffer.refreshOnlineStates(Date.now() + 2000)
+    expect(buffer.getSnapshots()).to.be.empty
+    buffer.recordMessage('big', raw('a'.repeat(512 * 1024 + 1)))
+    expect(buffer.getSnapshots()).to.be.empty
+  })
+  it('does not unlock cached envelopes for a different node', () => {
+    const buffer = new MonitorRingBuffer()
+    buffer.recordMessage('a', { ...raw('{}'), encrypted: true, decryptState: 'locked' })
+    buffer.upsertEncryptedState('a', '{}', 'locked', undefined)
+    buffer.reprocessEncryptedMessages(true, 'key', () => JSON.stringify(makeMetrics('b', Date.now())))
+    expect(buffer.getSnapshots()[0].decryptState).to.equal('failed')
+    expect(buffer.getNodeMessages('a')[0].decryptedPayload).to.equal(undefined)
+    expect(buffer.getHistory('a', 5)).to.be.empty
+  })
+  it('clears identity, history and decrypted copies when a live envelope fails', () => {
+    const buffer = new MonitorRingBuffer()
+    const now = Date.now()
+    const meta = { encrypted: true, decryptState: 'decrypted' as const, rawPayload: '{}', decryptedPayload: 'private' }
+    buffer.recordMessage('a', { ...raw('{}'), ...meta })
+    buffer.upsertMetrics({ ...makeMetrics('a', now), hostname: 'private' }, now, meta)
+    buffer.upsertEncryptedState('a', '{}', 'failed', 'invalid', now)
+    expect(buffer.getSnapshots()[0]).to.include({
+      hostname: 'a',
+      platform: 'unknown',
+      osVersion: '',
+      arch: '',
+      uptimeSec: 0,
+    })
+    expect(buffer.getHistory('a', 5)).to.be.empty
+    expect(buffer.getNodeMessages('a')[0].decryptedPayload).to.equal(undefined)
   })
 })

@@ -158,15 +158,7 @@ export default class CollectionService {
       }
     }
 
-    const collectionTree: ConnectionModelTree[] = query.map((treeNode) => ({
-      id: treeNode.id,
-      // buildTreeLayer attaches each collection's own connections at its level.
-      children: this.buildTreeLayer(treeNode.children ?? [], connectionsByParent),
-      name: treeNode.name,
-      isCollection: true,
-      isEdit: false,
-      orderId: treeNode.orderId,
-    }))
+    const collectionTree = this.buildTreeLayer(query, connectionsByParent)
     return [...collectionTree, ...topConnections] as ConnectionModelTree[]
   }
 

@@ -8,6 +8,9 @@ import LineChart from '@/components/charts/LineChart.vue'
 import BigNumber from '@/components/charts/BigNumber.vue'
 import Gauge from '@/components/charts/Gauge.vue'
 import LineChartExtent from '@/components/charts/LineChartExtent.vue'
+import MonitorDashboard from '@/views/monitor/MonitorDashboard.vue'
+import MonitorBoardChart from '@/views/monitor/MonitorBoardChart.vue'
+import MonitorTrendChart from '@/views/monitor/MonitorTrendChart.vue'
 import TreeVisual from '@/components/charts/TreeVisual.vue'
 
 echarts.use(SVGRenderer)
@@ -38,6 +41,39 @@ describe('ECharts instances', () => {
     else delete (HTMLElement.prototype as any).clientWidth
     if (originalHeight) Object.defineProperty(HTMLElement.prototype, 'clientHeight', originalHeight)
     else delete (HTMLElement.prototype as any).clientHeight
+  })
+
+  it('discards cached plaintext when the node is locked or removed', () => {
+    const methods = (MonitorDashboard as any).methods
+    const vm: any = {
+      nodes: [{ nodeId: 'n', decryptState: 'decrypted' }],
+      detailRevision: 0,
+      nodeKeyOf: methods.nodeKeyOf,
+      selectedBucket: { messages: [{}] },
+      timelineDetailVisible: true,
+      windowMessages: [{}],
+      nodeMessages: [{}],
+      history: [{}],
+    }
+    methods.replaceNodes.call(vm, [{ nodeId: 'n', decryptState: 'locked' }])
+    expect(vm.selectedBucket).to.equal(null)
+    expect(vm.timelineDetailVisible).to.equal(false)
+    expect(vm.windowMessages).to.be.empty
+    expect(vm.history).to.be.empty
+    expect(vm.nodeMessages).to.be.empty
+    methods.replaceNodes.call(vm, [])
+    expect(vm.detailRevision).to.equal(2)
+  })
+
+  it('escapes external monitor series and keeps trend labels within the chart', () => {
+    const context = { series: [], timestamps: [], formatValue: String, formatClock: String }
+    const board = (MonitorBoardChart as any).methods.buildOption.call(context)
+    const html = board.tooltip.formatter([
+      { value: [1, 23], marker: '<span></span>', seriesName: '<b>host & broker</b>' },
+    ])
+    expect(html).to.include('<span></span>&lt;b&gt;host &amp; broker&lt;/b&gt;')
+    const trend = (MonitorTrendChart as any).methods.buildOption.call(context)
+    expect(trend.grid.containLabel).to.equal(true)
   })
 
   it('renders a line chart label as text and keeps the tooltip layout', async () => {

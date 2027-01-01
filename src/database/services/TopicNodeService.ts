@@ -153,6 +153,13 @@ export default class TopicNodeService {
     return entitiesByConnection
   }
 
+  // One bridge call keeps unrelated writes out of the gap between insertion
+  // and linking. A tree error must not roll back the connection's messages.
+  public async saveReceivedBatch(connectionId: string, messages: MessageModel[], nodes: TopicTreeNode[]) {
+    await this.messageService.pushMsgsToConnection(messages, connectionId)
+    await this.saveTopicNodesWithMessages(nodes, { skipMessages: true })
+  }
+
   /**
    * Saves TopicTreeNode models (and, only when asked, their messages) to the database.
    *
@@ -278,8 +285,8 @@ export default class TopicNodeService {
     await this.topicNodeRepository
       .createQueryBuilder()
       .update(TopicNodeEntity)
-      .set({ message: undefined })
-      .where('message.id = :messageId', { messageId })
+      .set({ message: () => 'NULL' })
+      .where('messageId = :messageId', { messageId })
       .execute()
   }
 

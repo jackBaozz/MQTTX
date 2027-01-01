@@ -51,14 +51,7 @@ const GLOBAL_CUSTOM_TOPICS_MIGRATED_KEY = 'monitor.globalCustomTopicsMigrated'
 const PRODUCERS_KEY = 'monitor.producers'
 
 const defaultSecretCodec: SecretCodec = {
-  encrypt: (plain: string) => {
-    if (!plain) return ''
-    try {
-      return encryptAPIKey(plain)
-    } catch {
-      return plain
-    }
-  },
+  encrypt: encryptAPIKey,
   decrypt: (cipher: string) => {
     if (!cipher) return ''
     try {
