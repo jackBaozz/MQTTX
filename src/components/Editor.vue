@@ -6,7 +6,7 @@
 import { defineComponent, markRaw, PropType } from 'vue'
 import { mapGetters } from 'vuex'
 import throttle from 'lodash/debounce'
-import monaco from '@/utils/monaco'
+import monaco, { ensureMonacoLanguage } from '@/utils/monaco'
 import EditorDark from '@/assets/scss/theme/editor-dark.json'
 import EditorNight from '@/assets/scss/theme/editor-night.json'
 import LogEditor from '@/assets/scss/theme/custom/log-editor.json'
@@ -99,6 +99,7 @@ export default defineComponent({
       lastEmittedValue: undefined as string | undefined,
       isAppending: false,
       contextmenuAdded: false,
+      isUnmounted: false,
     }
   },
   computed: {
@@ -176,16 +177,20 @@ export default defineComponent({
     },
     lang(val: string) {
       if (!this.editor) return
-      if (this.mode === 'diff') {
-        const diffEditor = this.editor as monaco.editor.IStandaloneDiffEditor
-        const originalModel = diffEditor.getOriginalEditor().getModel()
-        const modifiedModel = diffEditor.getModifiedEditor().getModel()
-        if (originalModel) monaco.editor.setModelLanguage(originalModel, val)
-        if (modifiedModel) monaco.editor.setModelLanguage(modifiedModel, val)
-      } else {
-        const model = (this.editor as monaco.editor.IStandaloneCodeEditor).getModel()
-        if (model) monaco.editor.setModelLanguage(model, val)
+      if (val === 'javascript' || val === 'typescript') {
+        void ensureMonacoLanguage(val)
+          .then(() => {
+            if (!this.editor || this.isUnmounted || this.lang !== val) return
+            this.applyEditorLanguage(val)
+            this.addContextmenuItem()
+          })
+          .catch(() => {
+            if (!this.editor || this.isUnmounted || this.lang !== val) return
+            this.applyEditorLanguage(val)
+          })
+        return
       }
+      this.applyEditorLanguage(val)
       // The json contextmenu action only applies to the json language.
       this.addContextmenuItem()
     },
@@ -222,6 +227,7 @@ export default defineComponent({
     window.addEventListener('resize', this.throttledEditorLayout)
   },
   beforeUnmount() {
+    this.isUnmounted = true
     this.destroyEditor()
     this.throttledEditorLayout.cancel()
     window.removeEventListener('resize', this.throttledEditorLayout)
@@ -300,7 +306,44 @@ export default defineComponent({
         ...this.modeOptions,
       }
     },
+    applyEditorLanguage(val: string) {
+      if (!this.editor) return
+      if (this.mode === 'diff') {
+        const diffEditor = this.editor as monaco.editor.IStandaloneDiffEditor
+        const originalModel = diffEditor.getOriginalEditor().getModel()
+        const modifiedModel = diffEditor.getModifiedEditor().getModel()
+        if (originalModel) monaco.editor.setModelLanguage(originalModel, val)
+        if (modifiedModel) monaco.editor.setModelLanguage(modifiedModel, val)
+      } else {
+        const model = (this.editor as monaco.editor.IStandaloneCodeEditor).getModel()
+        if (model) monaco.editor.setModelLanguage(model, val)
+      }
+    },
     initEditor(): void | boolean {
+      const lang = this.lang
+      if (lang === 'javascript' || lang === 'typescript') {
+        void ensureMonacoLanguage(lang)
+          .then(() => {
+            if (this.isUnmounted || this.editor) return
+            if (this.lang !== lang) {
+              this.initEditor()
+              return
+            }
+            this.createEditorInstance()
+          })
+          .catch(() => {
+            if (!this.isUnmounted && !this.editor) {
+              this.createEditorInstance()
+            }
+          })
+        return
+      }
+      return this.createEditorInstance()
+    },
+    createEditorInstance(): void | boolean {
+      if (this.isUnmounted || this.editor) {
+        return false
+      }
       // if customer editorTheme is not empty, then init the editor theme
       if (this.isCustomerLang) {
         this.initCustomerLanguages()

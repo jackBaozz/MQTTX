@@ -149,7 +149,16 @@
 </template>
 
 <script setup lang="ts">
-import { computed, getCurrentInstance, onMounted, onBeforeUnmount, ref, shallowRef } from 'vue'
+import {
+  computed,
+  getCurrentInstance,
+  onActivated,
+  onDeactivated,
+  onMounted,
+  onBeforeUnmount,
+  ref,
+  shallowRef,
+} from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, ElPagination } from 'element-plus'
 import { clipboard, ipcRenderer } from 'electron'
@@ -160,6 +169,8 @@ import { sqliteDateFormat } from '@/utils/time'
 import { formatBytes } from '@/utils/formatter'
 import { prepareHistoryDraft, takeHistoryDraft } from '@/utils/historyDraft'
 import { exportHistory } from '@/utils/historyExport'
+
+defineOptions({ name: 'MessageHistory' })
 
 const vm = getCurrentInstance()!.proxy!
 const h = (key: string, params: Record<string, string | number> = {}) =>
@@ -310,7 +321,13 @@ async function save(row: StorageRow) {
   }
 }
 let dirty = false
+let isActive = true
+let pendingPruneRefresh = false
 function pruned() {
+  if (!isActive) {
+    pendingPruneRefresh = true
+    return
+  }
   if (exporting.value) {
     dirty = true
     return
@@ -372,6 +389,23 @@ async function download(format: 'csv' | 'json') {
 onMounted(() => {
   ipcRenderer.on('history:pruned', pruned)
   void refresh()
+})
+onActivated(() => {
+  isActive = true
+  if (pendingPruneRefresh) {
+    pendingPruneRefresh = false
+    void refresh()
+  } else {
+    void service
+      .historyConnections()
+      .then((list) => {
+        connections.value = list
+      })
+      .catch(() => undefined)
+  }
+})
+onDeactivated(() => {
+  isActive = false
 })
 onBeforeUnmount(() => {
   generation++

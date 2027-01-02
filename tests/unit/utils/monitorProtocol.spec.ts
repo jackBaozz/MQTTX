@@ -14,6 +14,7 @@ import {
   countActivePorts,
   getDefaultConsumerConfig,
   isValidNodeId,
+  mergeNodeHistoryPoints,
   normalizeConsumerTopicFilter,
   normalizeConsumerTopicFilters,
   normalizeCustomTopicList,
@@ -667,6 +668,66 @@ describe('monitorProtocol', () => {
         state: 'LISTEN',
         processName: 'emqx',
       })
+    })
+  })
+
+  describe('mergeNodeHistoryPoints', () => {
+    const pt = (ts: number, cpu = 10) => ({
+      ts,
+      cpuPercent: cpu,
+      cpuUserPercent: null,
+      cpuSystemPercent: null,
+      memPercent: 50,
+      memUsedBytes: 100,
+      memAvailableBytes: 100,
+      swapUsedBytes: null,
+      rxBytesPerSec: 0,
+      txBytesPerSec: 0,
+      maxDiskPercent: null,
+      maxGpuPercent: null,
+      diskReadBytesPerSec: 0,
+      diskWriteBytesPerSec: 0,
+      diskTotalBytesPerSec: 0,
+      diskIops: 0,
+      processCount: null,
+      threadCount: null,
+      tcpEstablished: null,
+      tcpTimeWait: null,
+      processorQueueLength: null,
+      netErrorsTotal: 0,
+    })
+
+    it('appends in-order points, sorts out-of-order points, and caps realtime mode at 60 points', () => {
+      const merged = mergeNodeHistoryPoints([pt(1000), pt(2000)], [pt(3000)], 0)
+      expect(merged.map((p) => p.ts)).to.deep.equal([1000, 2000, 3000])
+
+      const sorted = mergeNodeHistoryPoints([pt(1000), pt(3000)], [pt(2000)], 0)
+      expect(sorted.map((p) => p.ts)).to.deep.equal([1000, 2000, 3000])
+
+      const many = Array.from({ length: 75 }, (_, i) => pt(i * 1000))
+      const capped = mergeNodeHistoryPoints(many, [pt(80000)], 0)
+      expect(capped).to.have.lengthOf(60)
+      expect(capped[0].ts).to.equal(16000)
+      expect(capped[59].ts).to.equal(80000)
+    })
+
+    it('prunes points outside the time window and honors maxPoints', () => {
+      const now = 10 * 60 * 1000
+      const oldPt = pt(now - 2 * 60 * 1000)
+      const freshPt = pt(now - 30 * 1000)
+      const newestPt = pt(now)
+
+      const trimmed = mergeNodeHistoryPoints([oldPt, freshPt], [newestPt], 1, now)
+      expect(trimmed.map((p) => p.ts)).to.deep.equal([freshPt.ts, newestPt.ts])
+
+      const maxCapped = mergeNodeHistoryPoints(
+        [pt(now - 4000), pt(now - 3000)],
+        [pt(now - 2000), pt(now - 1000)],
+        5,
+        now,
+        3,
+      )
+      expect(maxCapped.map((p) => p.ts)).to.deep.equal([now - 3000, now - 2000, now - 1000])
     })
   })
 })

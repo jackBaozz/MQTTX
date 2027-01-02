@@ -9,6 +9,12 @@ export const registerMonitorIpc = (): void => {
   registered = true
 
   ipcMain.handle('monitor:getState', () => monitorManager.getState())
+  ipcMain.on('monitor:subscribe', (event) => {
+    monitorManager.subscribeWindow(event.sender)
+  })
+  ipcMain.on('monitor:unsubscribe', (event) => {
+    monitorManager.unsubscribeWindow(event.sender)
+  })
   ipcMain.handle('monitor:saveProducerTask', (_event, task: ProducerTaskConfig) => {
     if (!task || typeof task !== 'object') {
       throw new Error('Invalid producer task payload')

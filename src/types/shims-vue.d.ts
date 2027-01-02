@@ -5,6 +5,12 @@ declare module 'uuid/v5' {
 }
 
 declare module 'monaco-proto-lint'
+declare module 'monaco-editor/esm/vs/basic-languages/javascript/javascript.contribution'
+declare module 'monaco-editor/esm/vs/basic-languages/typescript/typescript.contribution'
+declare module 'monaco-editor/esm/vs/editor/contrib/hover/hover'
+declare module 'monaco-editor/esm/vs/editor/contrib/suggest/suggestController'
+declare module 'monaco-editor/esm/vs/editor/contrib/parameterHints/parameterHints'
+declare module 'monaco-editor/esm/vs/editor/contrib/comment/comment'
 declare module 'markdown-it'
 declare module 'crypto-js'
 

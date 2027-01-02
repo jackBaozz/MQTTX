@@ -809,6 +809,7 @@ import {
   extractHostIpsFromMetrics,
   getDefaultConsumerConfig,
   makeNodeKey,
+  mergeNodeHistoryPoints,
   pickSystemDisk,
 } from '@/utils/monitorProtocol'
 import MonitorBoardChart, { BoardChartSeries } from './MonitorBoardChart.vue'
@@ -850,7 +851,8 @@ export default defineComponent({
       overviewExpanded: true,
       detailExpanded: true,
       startingSources: false,
-      historyFetchTimer: null as ReturnType<typeof setTimeout> | null,
+      isViewActive: false,
+      subscribed: false,
     }
   },
   computed: {
@@ -1173,17 +1175,16 @@ export default defineComponent({
     },
   },
   mounted() {
-    this.loadState()
-    ipcRenderer.on('monitor:update', this.onMonitorUpdate)
-    document.addEventListener('visibilitychange', this.onVisibilityChange)
+    this.activateMonitor()
+  },
+  activated() {
+    this.activateMonitor()
+  },
+  deactivated() {
+    this.deactivateMonitor()
   },
   beforeUnmount() {
-    if (this.historyFetchTimer) {
-      clearTimeout(this.historyFetchTimer)
-      this.historyFetchTimer = null
-    }
-    ipcRenderer.removeListener('monitor:update', this.onMonitorUpdate)
-    document.removeEventListener('visibilitychange', this.onVisibilityChange)
+    this.deactivateMonitor()
   },
   methods: {
     nodeKeyOf(node: NodeSnapshot): string {
@@ -1466,15 +1467,32 @@ export default defineComponent({
         this.allHistories = {}
       }
     },
-    scheduleHistoryReload() {
-      if (document.hidden || this.historyFetchTimer) return
-      this.historyFetchTimer = setTimeout(() => {
-        this.historyFetchTimer = null
-        if (!document.hidden) this.loadAllHistories()
-      }, 1500)
+    activateMonitor() {
+      if (this.isViewActive) return
+      this.isViewActive = true
+      if (!this.subscribed) {
+        ipcRenderer.send('monitor:subscribe')
+        this.subscribed = true
+      }
+      ipcRenderer.on('monitor:update', this.onMonitorUpdate)
+      document.addEventListener('visibilitychange', this.onVisibilityChange)
+      this.loadState()
+      this.$nextTick(() => {
+        ;(this.$refs.hostTable as { doLayout?: () => void } | undefined)?.doLayout?.()
+      })
+    },
+    deactivateMonitor() {
+      if (!this.isViewActive && !this.subscribed) return
+      this.isViewActive = false
+      ipcRenderer.removeListener('monitor:update', this.onMonitorUpdate)
+      document.removeEventListener('visibilitychange', this.onVisibilityChange)
+      if (this.subscribed) {
+        ipcRenderer.send('monitor:unsubscribe')
+        this.subscribed = false
+      }
     },
     onVisibilityChange() {
-      if (!document.hidden) {
+      if (!document.hidden && this.isViewActive) {
         this.loadAllHistories()
       }
     },
@@ -1487,7 +1505,23 @@ export default defineComponent({
       }
       if (payload.nodes) {
         this.nodes = payload.nodes
-        this.scheduleHistoryReload()
+      }
+      if (payload.historyReset) {
+        this.loadAllHistories()
+      } else if (payload.historyDeltas) {
+        const next: Record<string, NodeHistoryPoint[]> = { ...this.allHistories }
+        if (payload.nodes) {
+          const activeKeys = new Set(this.nodes.map((n) => this.nodeKeyOf(n)))
+          for (const existingKey of Object.keys(next)) {
+            if (!activeKeys.has(existingKey)) delete next[existingKey]
+          }
+        }
+        for (const [key, points] of Object.entries(payload.historyDeltas)) {
+          if (points && points.length > 0) {
+            next[key] = mergeNodeHistoryPoints(next[key] ?? [], points, this.windowMinutes)
+          }
+        }
+        this.allHistories = next
       }
     },
   },

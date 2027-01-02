@@ -84,6 +84,7 @@ export default defineComponent({
       isEmpty: false,
       isLoadingData: true,
       isQuickConnecting: false,
+      detailLoadVersion: 0,
       currentConnection: { ...getDefaultRecord() } as ConnectionModel,
     }
   },
@@ -121,6 +122,9 @@ export default defineComponent({
       if (val === '0' || val === undefined) {
         return
       }
+      if (!this.isEmpty && val === this.currentConnection.id) {
+        return
+      }
       const isFirstLoad = this.isEmpty && val !== '0'
       if (isFirstLoad) {
         // First ever load still needs the full sidebar tree.
@@ -134,12 +138,12 @@ export default defineComponent({
     },
     handleOperChange(val: string | undefined) {
       if (val === undefined) {
-        setTimeout(() => {
+        const run = () => {
           const connectionsDetailRef = this.$refs.connectionsDetail as ConnectionsDetailRef | undefined
-          if (connectionsDetailRef !== undefined) {
-            connectionsDetailRef.setMessageListHeight()
-          }
-        }, 500)
+          connectionsDetailRef?.setMessageListHeight()
+        }
+        if (typeof this.$nextTick === 'function') this.$nextTick(run)
+        else run()
       } else if (val === 'edit') {
         // Stop reconnecting with the old config while the connection is being edited
         const connectionsDetailRef = this.$refs.connectionsDetail as ConnectionsDetailRef | undefined
@@ -160,9 +164,10 @@ export default defineComponent({
       if (id !== '0') {
         this.setCurrentConnectionId(id)
       }
+      const version = ++this.detailLoadVersion
       const { connectionService } = useServices()
       const res = await connectionService.get(id)
-      if (res) {
+      if (res && version === this.detailLoadVersion) {
         this.currentConnection = res
       }
     },
@@ -234,10 +239,9 @@ export default defineComponent({
     async onConnect() {
       this.isEmpty = false
       await this.loadData()
-      setTimeout(() => {
-        const connectionsDetailRef = this.$refs.connectionsDetail as ConnectionsDetailRef
-        connectionsDetailRef.connect()
-      }, 500)
+      if (typeof this.$nextTick === 'function') await this.$nextTick()
+      const connectionsDetailRef = this.$refs.connectionsDetail as ConnectionsDetailRef | undefined
+      connectionsDetailRef?.connect()
     },
     onDelete(data: ConnectionModel) {
       const connectionsDetailRef = this.$refs.connectionsDetail as ConnectionsDetailRef
@@ -273,13 +277,52 @@ export default defineComponent({
     },
     /** Waits until the detail page has loaded the record of `id` (its connect() uses that record). */
     async waitForConnectionDetail(id: string, timeout = 5000): Promise<boolean> {
+      const isReady = () => {
+        const connectionsDetailRef = this.$refs.connectionsDetail as ConnectionsDetailRef | undefined
+        return Boolean(connectionsDetailRef && this.connectionId === id && this.currentConnection.id === id)
+      }
+      if (isReady()) {
+        return true
+      }
+      if (typeof this.$watch === 'function') {
+        return new Promise<boolean>((resolve) => {
+          let settled = false
+          let stopWatch: (() => void) | null = null
+          const finish = (ready: boolean) => {
+            if (settled) return
+            settled = true
+            clearTimeout(timer)
+            stopWatch?.()
+            resolve(ready)
+          }
+          const check = () => {
+            if (isReady()) {
+              finish(true)
+              return
+            }
+            if (typeof this.$nextTick === 'function') {
+              this.$nextTick(() => {
+                if (isReady()) finish(true)
+              })
+            }
+          }
+          const timer = setTimeout(() => finish(isReady()), timeout)
+          stopWatch = this.$watch(
+            () => [this.connectionId, this.currentConnection.id, this.isLoadingData, this.isEmpty],
+            check,
+            { immediate: true },
+          )
+          if (settled) {
+            stopWatch?.()
+          }
+        })
+      }
       const startedAt = Date.now()
       while (Date.now() - startedAt < timeout) {
-        const connectionsDetailRef = this.$refs.connectionsDetail as ConnectionsDetailRef | undefined
-        if (connectionsDetailRef && this.connectionId === id && this.currentConnection.id === id) {
+        if (isReady()) {
           return true
         }
-        await new Promise((resolve) => setTimeout(resolve, 50))
+        await new Promise((resolve) => setTimeout(resolve, 10))
       }
       return false
     },

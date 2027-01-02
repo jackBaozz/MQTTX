@@ -528,13 +528,24 @@ export default defineComponent({
     '$route.params.id': {
       immediate: true,
       async handler(to: string, from: string) {
+        const routePath = this.$route?.path
+        if (routePath && !routePath.startsWith('/recent_connections') && this.$route?.name !== 'newWindow') {
+          this.saveMsgRecord()
+          return
+        }
+        const editorRef = this.$refs.payloadEditor as EditorRef
+        if (to && to !== '0' && to === this.connectionId) {
+          editorRef?.initEditor?.()
+          this.applyPendingHistoryDraft()
+          return
+        }
         this.saveMsgRecord()
         this.connectionId = to && to !== '0' ? to : ''
         this.loadData()
-        const editorRef = this.$refs.payloadEditor as EditorRef
-        if (to && from === '0' && to !== '0') {
-          // Initialize the editor when the route jumps from the creation page
-          editorRef?.initEditor()
+        if (to && to !== '0') {
+          // Idempotently initialize the editor when returning to a valid connection
+          // (including after visiting the creation page and another top-level route).
+          editorRef?.initEditor?.()
         } else if (from && from !== '0' && to === '0') {
           // Destroy the editor when the route jumps to the creation page
           editorRef?.destroyEditor()
@@ -553,6 +564,15 @@ export default defineComponent({
   },
   mounted() {
     window.addEventListener('beforeunload', this.saveMsgRecord)
+  },
+  activated() {
+    ;(this.$refs.payloadEditor as EditorRef)?.initEditor?.()
+    this.applyPendingHistoryDraft()
+    this.$nextTick(() => this.handleLayout())
+  },
+  deactivated() {
+    this.saveMsgRecord()
+    ipcRenderer.removeAllListeners('sendPayload')
   },
   beforeUnmount() {
     this.saveMsgRecord()
@@ -776,6 +796,16 @@ export default defineComponent({
     handleLayout() {
       const editorRef = this.$refs.payloadEditor as EditorRef
       editorRef?.editorLayout()
+    },
+    applyPendingHistoryDraft(): boolean {
+      if (!this.connectionId) return false
+      const replay = takeHistoryDraft(this.connectionId)
+      if (!replay) return false
+      this.msgRecord = replay
+      this.savedMsgRecord = { ...this.msgRecord }
+      this.historyIndex = -1
+      this.headerValue = getMsgHeader(this.msgRecord)
+      return true
     },
     /**
      * A connection opens with its saved publish area, or otherwise with its latest sent message.

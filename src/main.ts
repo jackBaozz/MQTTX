@@ -1,4 +1,3 @@
-import 'reflect-metadata' // Required by TypeORM.
 import { createApp } from 'vue'
 import { createI18n } from 'vue-i18n'
 import path from 'path'
@@ -15,12 +14,14 @@ import logConfig from './plugins/logPlugin/logConfig.json'
 // `db-ready` resolves once main has opened the database and run its migrations.
 // Main keeps the only TypeORM connection; the renderer reaches the services
 // through IPC (see database/rendererServices.ts), so it opens none of its own.
+// Preload App.vue in parallel with main DB initialization; store/router/logPlugin
+// read initial settings and must wait until `db-ready` resolves.
+const appModulePromise = import('./App.vue')
 ipcRenderer.invoke('db-ready').then(async () => {
-  // Store and route imports read settings, so load them only after main is ready.
   const [{ default: store }, { default: router }, { default: App }, { default: VueLog4js }] = await Promise.all([
     import('./store'),
     import('./router'),
-    import('./App.vue'),
+    appModulePromise,
     import('./plugins/logPlugin'),
   ])
 

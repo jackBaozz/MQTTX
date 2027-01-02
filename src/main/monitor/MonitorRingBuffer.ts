@@ -397,6 +397,12 @@ export class MonitorRingBuffer {
     return entry.history.filter((point) => point.ts >= cutoff)
   }
 
+  public getLatestHistoryPointByKey(nodeKey: string): NodeHistoryPoint | undefined {
+    const entry = this.entries.get(nodeKey)
+    if (!entry || entry.history.length === 0) return undefined
+    return entry.history[entry.history.length - 1]
+  }
+
   public getAllHistories(
     windowMinutes: MonitorWindowMinutes,
     now: number = Date.now(),

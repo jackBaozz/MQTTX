@@ -341,7 +341,6 @@
         />
         <MessageList
           ref="msgList"
-          :key="curConnectionId"
           :subscriptions="record.subscriptions"
           :messages="recordMsgs.list"
           :height="messageListHeight"
@@ -523,13 +522,14 @@ type CommandType =
   | 'useScript'
   | 'newWindow'
 
-type MsgPublishRef = { editorDestory: () => void }
+type MsgPublishRef = { editorDestory: () => void; handleLayout?: () => void }
 type TimedMessageRef = { record: { sendFrequency: number | undefined } }
 type MessageListRef = {
   $el: HTMLElement
   showBeforeLoadingIcon: boolean
   showAfterLoadingIcon: boolean
   loadSwitch: boolean
+  resetState?: () => void
 }
 type SubscriptionsListRef = {
   showDialog: boolean
@@ -581,6 +581,9 @@ export default defineComponent({
       showSyncTopicTreeDialog: false,
       connectLoading: false,
       isPageDestroyed: false,
+      isViewActive: true,
+      lastActiveConnectionId: '',
+      searchListenerAttached: false,
       connectionView: null as ConnectionView | null,
       disconnectLoding: false,
       disconnectTimer: null as number | null,
@@ -772,14 +775,29 @@ export default defineComponent({
     curConnectionId: {
       immediate: true,
       handler(id: string) {
+        const routePath = this.$route?.path
+        const routeName = this.$route?.name
+        const isConnectionsRoute =
+          !routePath || routePath.startsWith('/recent_connections') || routeName === 'newWindow'
+        if (!id && (!isConnectionsRoute || this.isViewActive === false)) return
+        const prevActiveId = this.lastActiveConnectionId
+        if (this.isViewActive === false && id && id !== '0' && prevActiveId === id) {
+          // Returning via KeepAlive to the same connection before activated() runs:
+          // preserve autoScroll, followingBottom, MessageList state, and pending reloadOnVisible.
+          return
+        }
+        if (id && id !== '0') {
+          if (prevActiveId && id !== prevActiveId) {
+            this.resetTopicFilter?.()
+          }
+          this.lastActiveConnectionId = id
+        }
+        this.getMsgListRef?.()?.resetState?.()
         this.messageScroll?.cancel()
         this.reloadOnVisible = false
         this.autoScroll = !id || id === '0' || localStorage.getItem(`messageAutoScroll:${id}`) !== 'false'
         this.followingBottom = this.autoScroll
       },
-    },
-    '$route.params.id'() {
-      this.resetTopicFilter()
     },
     'record.subscriptions'() {
       this.handleSubscriptionsChanged()
@@ -804,9 +822,36 @@ export default defineComponent({
     connectionBridge.register(this.connectionView)
     globalEventBus.on(AGENT_DATA_CHANGED, this.onAgentDataChanged)
     ipcRenderer.on('history:pruned', this.onHistoryPruned)
-    ipcRenderer.on('searchContent', () => {
-      this.handleSearchOpen()
+    this.attachSearchShortcut()
+  },
+  activated() {
+    if (this.isViewActive) return
+    this.isViewActive = true
+    this.attachSearchShortcut()
+    if (this.curConnectionId && this.curConnectionId !== '0') {
+      this.unreadMessageIncrement({ id: this.curConnectionId, unreadMessageCount: 0 })
+    }
+    if (this.reloadOnVisible) {
+      this.reloadOnVisible = false
+      if (this.autoScroll !== false) {
+        this.loadMessages({ flush: true })
+      }
+    }
+    this.$nextTick(() => {
+      this.setMessageListHeight()
+      ;(this.$refs.msgPublish as MsgPublishRef | undefined)?.handleLayout?.()
     })
+  },
+  deactivated() {
+    this.isViewActive = false
+    this.stopTimedSend()
+    this.forceStopToReconnect()
+    this.messageScroll?.cancel()
+    if (this.setMessageListHeightFrame !== null) {
+      window.cancelAnimationFrame(this.setMessageListHeightFrame)
+      this.setMessageListHeightFrame = null
+    }
+    this.detachSearchShortcut()
   },
   mounted() {
     this.messageScroll = createMessageScroll(
@@ -851,7 +896,7 @@ export default defineComponent({
       this.connectionView = null
     }
     ipcRenderer.removeListener('history:pruned', this.onHistoryPruned)
-    ipcRenderer.removeAllListeners('searchContent')
+    this.detachSearchShortcut()
     globalEventBus.off(AGENT_DATA_CHANGED, this.onAgentDataChanged)
     // The message listeners stay on the clients: leaving the page must not stop receiving and saving
     // messages. The next page instance rebinds them (see onMessageArrived).
@@ -1052,9 +1097,18 @@ export default defineComponent({
       })
     },
     applyMessageListHeight() {
-      const connectionFooter = this.$refs.connectionFooter as HTMLElement
-      const connectionTopbar = this.$refs.connectionTopbar as HTMLElement
-      const filterBar = this.$refs.filterBar as HTMLElement
+      const connectionFooter = this.$refs.connectionFooter as HTMLElement | undefined
+      const connectionTopbar = this.$refs.connectionTopbar as HTMLElement | undefined
+      const filterBar = this.$refs.filterBar as HTMLElement | undefined
+      if (
+        this.isViewActive === false ||
+        !connectionTopbar ||
+        !connectionFooter ||
+        !filterBar ||
+        connectionTopbar.offsetHeight === 0
+      ) {
+        return
+      }
       this.connectionTopbarHeight = connectionTopbar.offsetHeight
       const filterBarOffsetHeight = filterBar.offsetHeight
 
@@ -1294,9 +1348,9 @@ export default defineComponent({
         return
       }
       const msgListRef = this.getMsgListRef()
+      const version = this.messageQueryVersion
       try {
         this.setLoadingState(mode, msgListRef, true)
-        const version = this.messageQueryVersion
         const current = this.recordMsgs.list
         const isStale = () =>
           version !== this.messageQueryVersion ||
@@ -1321,7 +1375,9 @@ export default defineComponent({
           `Failed to load more messages: ${err.toString()} on scroll ${mode === 'before' ? 'up' : 'down'}`,
         )
       } finally {
-        this.setLoadingState(mode, msgListRef, false)
+        if (version === this.messageQueryVersion) {
+          this.setLoadingState(mode, msgListRef, false)
+        }
       }
     },
     shouldSkipLoading(mode: 'before' | 'after'): boolean {
@@ -1451,6 +1507,19 @@ export default defineComponent({
           this.subListRef.showDialog = false
         },
       })
+    },
+    handleSearchShortcut() {
+      this.handleSearchOpen()
+    },
+    attachSearchShortcut() {
+      if (this.searchListenerAttached) return
+      this.searchListenerAttached = true
+      ipcRenderer.on('searchContent', this.handleSearchShortcut)
+    },
+    detachSearchShortcut() {
+      if (!this.searchListenerAttached) return
+      this.searchListenerAttached = false
+      ipcRenderer.removeListener('searchContent', this.handleSearchShortcut)
     },
     handleSearchOpen() {
       this.searchVisible = true
@@ -2086,6 +2155,22 @@ export default defineComponent({
         // Handle unread messages for non-current connections first: a background
         // connection must not force a layout read (isScrollBottom) on this page.
         if (id !== this.curConnectionId) {
+          if (this.isViewActive === false && id === this.lastActiveConnectionId) {
+            if (this.autoScroll === false) {
+              const receivedCount = msgs.filter((msg: MessageModel) => !msg.out).length
+              const publishedCount = msgs.length - receivedCount
+              this.recordMsgs.total += msgs.length
+              this.recordMsgs.receivedTotal += receivedCount
+              this.recordMsgs.publishedTotal += publishedCount
+              if (receivedCount > 0) {
+                this.moreMsgAfter = true
+                this.newMsgsCount += receivedCount
+              }
+            } else {
+              this.countersConnectionId = ''
+              this.reloadOnVisible = true
+            }
+          }
           // Throttled: a busy background connection used to re-render the whole
           // sidebar tree once per message through the unread counter.
           const pending = this.unreadPending.get(id) ?? 0
@@ -2806,6 +2891,11 @@ export default defineComponent({
     },
     /** The agent cleared this connection's messages: empty the list without touching the database again */
     onHistoryPruned(_event: unknown, id: string) {
+      if (this.isViewActive === false && id === this.lastActiveConnectionId) {
+        this.countersConnectionId = ''
+        this.reloadOnVisible = true
+        return
+      }
       if (id !== this.curConnectionId) return
       this.countersConnectionId = ''
       // Do not replace the reading window when the user has paused or scrolled up.

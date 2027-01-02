@@ -407,6 +407,8 @@ export interface MonitorUpdateEvent {
   consumerSourcesRuntime?: Record<string, ConsumerSourceRuntimeState>
   producerRuntimes?: Record<string, ProducerRuntimeState>
   nodes?: NodeSnapshot[]
+  historyDeltas?: Record<string, NodeHistoryPoint[]>
+  historyReset?: boolean
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -1243,6 +1245,41 @@ export const normalizeConsumerSource = (raw: Partial<ConsumerSourceConfig>): Con
     enabled: raw.enabled !== false,
     ...(typeof raw.label === 'string' && raw.label.trim() ? { label: raw.label.trim() } : {}),
   }
+}
+
+export const REALTIME_HISTORY_POINTS = 60
+
+export const mergeNodeHistoryPoints = (
+  existing: NodeHistoryPoint[],
+  incoming: NodeHistoryPoint[],
+  windowMinutes: MonitorWindowMinutes,
+  now: number = Date.now(),
+  maxPoints: number = MAX_HISTORY_POINTS,
+): NodeHistoryPoint[] => {
+  let merged: NodeHistoryPoint[]
+  if (incoming.length === 0) {
+    merged = existing.slice()
+  } else {
+    let outOfOrder = false
+    let lastTs = existing.length > 0 ? existing[existing.length - 1].ts : -Infinity
+    for (const point of incoming) {
+      if (point.ts < lastTs) {
+        outOfOrder = true
+        break
+      }
+      lastTs = point.ts
+    }
+    merged = existing.concat(incoming)
+    if (outOfOrder) {
+      merged.sort((a, b) => a.ts - b.ts)
+    }
+  }
+  const limit = windowMinutes === 0 ? REALTIME_HISTORY_POINTS : Math.max(1, Math.floor(maxPoints))
+  if (windowMinutes > 0) {
+    const cutoff = now - windowMinutes * 60 * 1000
+    merged = merged.filter((point) => point.ts >= cutoff)
+  }
+  return merged.length > limit ? merged.slice(-limit) : merged
 }
 
 export const getDefaultConsumerSources = (legacy?: Partial<ConsumerConfig>): ConsumerSourceConfig[] => {

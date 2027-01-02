@@ -4,7 +4,11 @@
     <Leftbar />
     <!-- Keep the iframe attached: removing it would reload the extension on return. -->
     <Cloud v-if="cloudVisited" v-show="$route.name === 'Cloud'" />
-    <RouterView />
+    <RouterView v-slot="{ Component }">
+      <KeepAlive :include="cachedViews" :max="3">
+        <component :is="Component" />
+      </KeepAlive>
+    </RouterView>
     <Ipc
       @setTheme="setTheme"
       @setLang="setLang"
@@ -40,6 +44,7 @@ export default defineComponent({
     return {
       updateActive: false,
       cloudVisited: false,
+      cachedViews: ['Connections', 'Monitor', 'MessageHistory'],
     }
   },
   computed: {

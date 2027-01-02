@@ -10,7 +10,11 @@
         <el-tab-pane :label="$t('monitor.tabProducer')" name="MonitorProducer"></el-tab-pane>
       </el-tabs>
     </div>
-    <router-view></router-view>
+    <router-view v-slot="{ Component }">
+      <KeepAlive :include="cachedTabs" :max="3">
+        <component :is="Component" />
+      </KeepAlive>
+    </router-view>
   </div>
 </template>
 
@@ -28,6 +32,7 @@ export default defineComponent({
   data() {
     return {
       activeTab: MonitorTab.Board as MonitorTab,
+      cachedTabs: ['MonitorBoard', 'MonitorDashboard', 'MonitorProducer'],
     }
   },
   watch: {

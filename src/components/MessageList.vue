@@ -137,6 +137,16 @@ export default defineComponent({
     handleShowContextMenu(msgItemInfo: unknown[] | IArguments, message: MessageModel) {
       this.$emit('showContextMenu', msgItemInfo, message)
     },
+    resetState() {
+      this.throttledGetScrollOffset?.cancel()
+      this.showBeforeLoadingIcon = false
+      this.showAfterLoadingIcon = false
+      this.loadSwitch = true
+      this.scrollOffset = {
+        offset: Number.MAX_SAFE_INTEGER,
+        mode: 'before',
+      }
+    },
     getScrollBox() {
       return this.$refs.messageListBox as Element
     },

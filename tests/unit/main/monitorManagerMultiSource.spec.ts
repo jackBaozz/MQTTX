@@ -1,6 +1,6 @@
 import { EventEmitter } from 'events'
 import { expect } from 'chai'
-import { MonitorManager } from '@/main/monitor/MonitorManager'
+import { MonitorManager, compactNodeSnapshot } from '@/main/monitor/MonitorManager'
 import { KeyValueStore, MonitorStore, SecretCodec } from '@/main/monitor/MonitorStore'
 import { MonitorRingBuffer } from '@/main/monitor/MonitorRingBuffer'
 import { clearMonitorCryptoCache, encryptMonitorPayload } from '@/utils/monitorCrypto'
@@ -388,6 +388,148 @@ describe('monitor source isolation and lifecycle', () => {
       await manager.startProducer('p')
       expect(pubClients[0].ended).to.equal(true)
       expect(pubClients).to.have.length(2)
+    } finally {
+      await manager.cleanup()
+    }
+  })
+})
+
+describe('MonitorManager P0 responsiveness optimizations', () => {
+  const createFakeWebContents = (id: number) => {
+    const emitter = new EventEmitter()
+    const sent: Array<{ channel: string; payload: any }> = []
+    let destroyed = false
+    const webContents: any = Object.assign(emitter, {
+      id,
+      isDestroyed: () => destroyed,
+      send: (channel: string, payload: any) => {
+        sent.push({ channel, payload })
+      },
+      destroy: () => {
+        destroyed = true
+        emitter.emit('destroyed')
+      },
+    })
+    return { webContents, sent }
+  }
+
+  it('compacts snapshots by stripping decrypted payloads and keeping raw payloads only for locked/failed states', () => {
+    const base: any = {
+      nodeId: 'n1',
+      hostname: 'h1',
+      platform: 'linux',
+      osVersion: '',
+      arch: 'x64',
+      source: 'local',
+      intervalSec: 3,
+      uptimeSec: 1,
+      lastSeenTs: 1,
+      explicitStatus: 'online',
+      status: 'online',
+      cpuPercent: 10,
+      memPercent: 20,
+      memUsedBytes: 1,
+      memTotalBytes: 2,
+      maxDiskPercent: null,
+      gpuCount: 0,
+      maxGpuPercent: null,
+      portCount: 0,
+      rxBytesPerSec: 0,
+      txBytesPerSec: 0,
+      lastRawPayload: '{"raw":true}',
+      lastDecryptedPayload: '{"plain":true}',
+    }
+
+    const plain = compactNodeSnapshot({ ...base, decryptState: 'plaintext' })
+    expect(plain.lastRawPayload).to.equal(undefined)
+    expect(plain.lastDecryptedPayload).to.equal(undefined)
+
+    const decrypted = compactNodeSnapshot({ ...base, decryptState: 'decrypted' })
+    expect(decrypted.lastRawPayload).to.equal(undefined)
+    expect(decrypted.lastDecryptedPayload).to.equal(undefined)
+
+    const locked = compactNodeSnapshot({ ...base, decryptState: 'locked' })
+    expect(locked.lastRawPayload).to.equal('{"raw":true}')
+    expect(locked.lastDecryptedPayload).to.equal(undefined)
+
+    const failed = compactNodeSnapshot({ ...base, decryptState: 'failed' })
+    expect(failed.lastRawPayload).to.equal('{"raw":true}')
+    expect(failed.lastDecryptedPayload).to.equal(undefined)
+  })
+
+  it('broadcasts only to subscribed webContents, emits historyDeltas & historyReset, and avoids re-reading store configs on ticks', async () => {
+    const { manager, store, subClients } = setupManager()
+    let getSourcesCalls = 0
+    const origGetSources = store.getConsumerSources.bind(store)
+    store.getConsumerSources = () => {
+      getSourcesCalls += 1
+      return origGetSources()
+    }
+
+    const subA = createFakeWebContents(101)
+    try {
+      await manager.upsertConsumerSource({
+        id: 'src-opt',
+        connectionId: 'conn-A',
+        subscribeTopics: ['telemetry/nodes/+/metrics'],
+        enabled: true,
+      })
+      const client = subClients['conn-A']
+      await tick(15)
+
+      // Zero subscribers -> no broadcasts sent even when metrics arrive.
+      expect(manager.getSubscriberCount()).to.equal(0)
+      client.emit(
+        'message',
+        'telemetry/nodes/node-1/metrics',
+        Buffer.from(JSON.stringify(makeMetrics('node-1', 1000, 10))),
+      )
+      expect(subA.sent).to.have.length(0)
+
+      // Subscribe with refcount 2 -> single unsubscribe keeps it alive, second removes it.
+      manager.subscribeWindow(subA.webContents)
+      manager.subscribeWindow(subA.webContents)
+      expect(manager.getSubscriberCount()).to.equal(1)
+
+      getSourcesCalls = 0
+      const nowTs = Date.now()
+      client.emit(
+        'message',
+        'telemetry/nodes/node-1/metrics',
+        Buffer.from(JSON.stringify(makeMetrics('node-1', nowTs, 42))),
+      )
+      await tick(1050)
+      expect(getSourcesCalls).to.equal(0)
+      expect(subA.sent.length).to.be.greaterThan(0)
+      const deltaEvent = subA.sent.find((item) => item.payload.historyDeltas)
+      expect(deltaEvent).to.not.equal(undefined)
+      expect(deltaEvent!.payload.consumerSources).to.equal(undefined)
+      expect(deltaEvent!.payload.historyDeltas['src-opt::node-1']).to.have.length(1)
+      expect(deltaEvent!.payload.historyDeltas['src-opt::node-1'][0].cpuPercent).to.equal(42)
+      expect(deltaEvent!.payload.nodes[0].lastRawPayload).to.equal(undefined)
+      expect(deltaEvent!.payload.nodes[0].lastDecryptedPayload).to.equal(undefined)
+
+      // Stopping a source triggers historyReset.
+      subA.sent.length = 0
+      await manager.stopAllConsumerSources(['src-opt'])
+      expect(subA.sent.some((item) => item.payload.historyReset === true)).to.equal(true)
+
+      manager.unsubscribeWindow(subA.webContents)
+      expect(manager.getSubscriberCount()).to.equal(1)
+      manager.unsubscribeWindow(subA.webContents)
+      expect(manager.getSubscriberCount()).to.equal(0)
+
+      // did-start-loading also cleans up subscriber entries.
+      manager.subscribeWindow(subA.webContents)
+      expect(manager.getSubscriberCount()).to.equal(1)
+      subA.webContents.emit('did-start-loading')
+      expect(manager.getSubscriberCount()).to.equal(0)
+
+      // destroyed cleans up subscriber entries too.
+      manager.subscribeWindow(subA.webContents)
+      expect(manager.getSubscriberCount()).to.equal(1)
+      subA.webContents.destroy()
+      expect(manager.getSubscriberCount()).to.equal(0)
     } finally {
       await manager.cleanup()
     }

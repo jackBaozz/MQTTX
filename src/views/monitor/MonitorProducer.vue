@@ -337,6 +337,8 @@ export default defineComponent({
       producerLogs: [] as ProducerLogEntry[],
       selectedLogId: '',
       logDetailTab: 'encrypted' as 'encrypted' | 'plaintext',
+      isViewActive: false,
+      subscribed: false,
     }
   },
   computed: {
@@ -395,11 +397,16 @@ export default defineComponent({
     },
   },
   mounted() {
-    this.loadState()
-    ipcRenderer.on('monitor:update', this.onMonitorUpdate)
+    this.activateMonitor()
+  },
+  activated() {
+    this.activateMonitor()
+  },
+  deactivated() {
+    this.deactivateMonitor()
   },
   beforeUnmount() {
-    ipcRenderer.removeListener('monitor:update', this.onMonitorUpdate)
+    this.deactivateMonitor()
   },
   methods: {
     connectionLabelOf(connectionId: string): string {
@@ -611,6 +618,25 @@ export default defineComponent({
       } catch (err) {
         if (err === 'cancel' || err === 'close') return
         this.$message.error(err instanceof Error ? err.message : String(err))
+      }
+    },
+    activateMonitor() {
+      if (this.isViewActive) return
+      this.isViewActive = true
+      if (!this.subscribed) {
+        ipcRenderer.send('monitor:subscribe')
+        this.subscribed = true
+      }
+      ipcRenderer.on('monitor:update', this.onMonitorUpdate)
+      this.loadState()
+    },
+    deactivateMonitor() {
+      if (!this.isViewActive && !this.subscribed) return
+      this.isViewActive = false
+      ipcRenderer.removeListener('monitor:update', this.onMonitorUpdate)
+      if (this.subscribed) {
+        ipcRenderer.send('monitor:unsubscribe')
+        this.subscribed = false
       }
     },
     onMonitorUpdate(_event: unknown, payload: MonitorUpdateEvent) {

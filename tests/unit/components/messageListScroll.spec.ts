@@ -71,4 +71,26 @@ describe('MessageList scroll listener lifecycle', () => {
     expect(scrollErrors.map((error) => error.message)).to.deep.equal([])
     expect(scrollCalls).to.equal(1)
   })
+
+  it('resetState cancels pending throttled scroll callbacks and resets loading flags', async () => {
+    const element = wrapper.element
+    const vm = wrapper.vm as any
+    vm.showBeforeLoadingIcon = true
+    vm.showAfterLoadingIcon = true
+    vm.loadSwitch = false
+    vm.scrollOffset = { offset: 0, mode: 'after' }
+
+    element.dispatchEvent(new Event('scroll'))
+    element.dispatchEvent(new Event('scroll'))
+    expect(scrollCalls).to.equal(1)
+
+    vm.resetState()
+    expect(vm.showBeforeLoadingIcon).to.equal(false)
+    expect(vm.showAfterLoadingIcon).to.equal(false)
+    expect(vm.loadSwitch).to.equal(true)
+    expect(vm.scrollOffset).to.deep.equal({ offset: Number.MAX_SAFE_INTEGER, mode: 'before' })
+
+    await waitForThrottle()
+    expect(scrollCalls).to.equal(1)
+  })
 })

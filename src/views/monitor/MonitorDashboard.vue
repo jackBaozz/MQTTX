@@ -801,6 +801,7 @@ import {
   getDefaultConsumerConfig,
   isLinkLocalIpv6,
   makeNodeKey,
+  mergeNodeHistoryPoints,
 } from '@/utils/monitorProtocol'
 import type { TimelineBucket } from '@/utils/monitorTimeline'
 import MonitorMessageTimeline from './MonitorMessageTimeline.vue'
@@ -842,6 +843,9 @@ export default defineComponent({
       windowMessages: [] as MonitorTimelineMessage[],
       timelineNowTs: Date.now(),
       windowRefreshTimer: null as ReturnType<typeof setInterval> | null,
+      windowMessagesReloadTimer: null as ReturnType<typeof setTimeout> | null,
+      isViewActive: false,
+      subscribed: false,
       sourceToggleLoading: {} as Record<string, boolean>,
       sourceDialogVisible: false,
       editingSource: null as ConsumerSourceConfig | null,
@@ -1183,22 +1187,16 @@ export default defineComponent({
     },
   },
   mounted() {
-    this.loadState()
-    ipcRenderer.on('monitor:update', this.onMonitorUpdate)
-    document.addEventListener('visibilitychange', this.onVisibilityChange)
-    this.windowRefreshTimer = setInterval(() => {
-      if (!document.hidden && (this.isActive || this.activeSourceCount > 0)) {
-        this.loadWindowMessages()
-      }
-    }, 3000)
+    this.activateMonitor()
+  },
+  activated() {
+    this.activateMonitor()
+  },
+  deactivated() {
+    this.deactivateMonitor()
   },
   beforeUnmount() {
-    if (this.windowRefreshTimer) {
-      clearInterval(this.windowRefreshTimer)
-      this.windowRefreshTimer = null
-    }
-    ipcRenderer.removeListener('monitor:update', this.onMonitorUpdate)
-    document.removeEventListener('visibilitychange', this.onVisibilityChange)
+    this.deactivateMonitor()
   },
   methods: {
     nodeKeyOf(node: NodeSnapshot): string {
@@ -1717,6 +1715,49 @@ export default defineComponent({
       }
       await Promise.all([this.loadHistory(), this.loadWindowMessages()])
     },
+    activateMonitor() {
+      if (this.isViewActive) return
+      this.isViewActive = true
+      if (!this.subscribed) {
+        ipcRenderer.send('monitor:subscribe')
+        this.subscribed = true
+      }
+      ipcRenderer.on('monitor:update', this.onMonitorUpdate)
+      document.addEventListener('visibilitychange', this.onVisibilityChange)
+      this.loadState()
+      this.windowRefreshTimer = setInterval(() => {
+        if (!document.hidden && this.isViewActive && (this.isActive || this.activeSourceCount > 0)) {
+          this.loadWindowMessages()
+        }
+      }, 3000)
+    },
+    deactivateMonitor() {
+      if (!this.isViewActive && !this.subscribed && !this.windowRefreshTimer && !this.windowMessagesReloadTimer) return
+      this.isViewActive = false
+      if (this.windowRefreshTimer) {
+        clearInterval(this.windowRefreshTimer)
+        this.windowRefreshTimer = null
+      }
+      if (this.windowMessagesReloadTimer) {
+        clearTimeout(this.windowMessagesReloadTimer)
+        this.windowMessagesReloadTimer = null
+      }
+      ipcRenderer.removeListener('monitor:update', this.onMonitorUpdate)
+      document.removeEventListener('visibilitychange', this.onVisibilityChange)
+      if (this.subscribed) {
+        ipcRenderer.send('monitor:unsubscribe')
+        this.subscribed = false
+      }
+    },
+    scheduleWindowMessagesReload() {
+      if (document.hidden || !this.isViewActive || this.windowMessagesReloadTimer) return
+      this.windowMessagesReloadTimer = setTimeout(() => {
+        this.windowMessagesReloadTimer = null
+        if (!document.hidden && this.isViewActive) {
+          this.loadWindowMessages()
+        }
+      }, 1000)
+    },
     onMonitorUpdate(_event: unknown, payload: MonitorUpdateEvent) {
       if (payload.consumerRuntime) this.runtime = payload.consumerRuntime
       if (payload.consumerSourcesRuntime) this.sourcesRuntime = payload.consumerSourcesRuntime
@@ -1730,18 +1771,34 @@ export default defineComponent({
         this.producerRuntimes = payload.producerRuntimes
       }
       if (payload.nodes) {
+        const prevSelectedKey = this.selectedNodeKey
         this.replaceNodes(payload.nodes)
         const list = this.filteredNodes
         if (!list.some((n) => this.nodeKeyOf(n) === this.selectedNodeKey)) {
           this.selectedNodeKey = list[0] ? this.nodeKeyOf(list[0]) : ''
         }
-        this.loadHistory()
-        this.loadWindowMessages()
+        if (payload.historyReset || this.selectedNodeKey !== prevSelectedKey) {
+          this.loadHistory()
+        } else if (
+          payload.historyDeltas &&
+          this.selectedNode &&
+          this.selectedNode.decryptState !== 'locked' &&
+          this.selectedNode.decryptState !== 'failed'
+        ) {
+          const delta = payload.historyDeltas[this.nodeKeyOf(this.selectedNode)]
+          if (delta && delta.length > 0) {
+            this.history = mergeNodeHistoryPoints(this.history, delta, this.config.windowMinutes)
+          }
+        }
+        this.scheduleWindowMessagesReload()
         if (this.messagesDialogVisible) this.loadMessages()
+      } else if (payload.historyReset) {
+        this.loadHistory()
+        this.scheduleWindowMessagesReload()
       }
     },
     onVisibilityChange() {
-      if (!document.hidden) this.loadState()
+      if (!document.hidden && this.isViewActive) this.loadState()
     },
   },
 })

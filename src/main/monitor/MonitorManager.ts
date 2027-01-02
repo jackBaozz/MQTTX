@@ -1,4 +1,4 @@
-import { BrowserWindow } from 'electron'
+import { BrowserWindow, type WebContents } from 'electron'
 import monitorLabels from '@/lang/monitor'
 import type { MqttClient } from 'mqtt'
 import useServices from '@/database/useServices'
@@ -55,6 +55,20 @@ const INITIAL_CONNECT_WAIT_MS = 3000
 const PROBE_TIMEOUT_MS = 5000
 const PROBE_HARD_TIMEOUT_MS = 5500
 const BATCH_PROBE_CONCURRENCY = 4
+const MAX_PENDING_HISTORY_DELTAS_PER_NODE = 60
+
+export const compactNodeSnapshot = (snapshot: NodeSnapshot): NodeSnapshot => {
+  const keepRaw = snapshot.decryptState === 'locked' || snapshot.decryptState === 'failed'
+  const hasDecrypted = snapshot.lastDecryptedPayload !== undefined
+  const hasRawToStrip = !keepRaw && snapshot.lastRawPayload !== undefined
+  if (!hasDecrypted && !hasRawToStrip) return snapshot
+  const compact: NodeSnapshot = { ...snapshot }
+  delete compact.lastDecryptedPayload
+  if (!keepRaw) {
+    delete compact.lastRawPayload
+  }
+  return compact
+}
 
 export interface MonitorManagerDeps {
   connectClient?: typeof connectMonitorClient
@@ -213,10 +227,16 @@ export class MonitorManager {
   private lastSourceRuntimes = new Map<string, ConsumerSourceRuntimeState>()
   private sourceSweepTimer: ReturnType<typeof setInterval> | null = null
   private dirtySources = false
+  private dirtySourceConfigs = false
   private consumerRuntime: ConsumerRuntimeState = createStoppedConsumerRuntime()
   private broadcastTimer: ReturnType<typeof setTimeout> | null = null
   private dirtyProducers = false
   private dirtyNodes = false
+  private dirtyHistoryReset = false
+  private pendingHistoryDeltas = new Map<string, NodeHistoryPoint[]>()
+  private cachedConsumerSources: ConsumerSourceConfig[] | null = null
+  private cachedProducers: ProducerTaskConfig[] | null = null
+  private subscribers = new Map<number, { webContents: WebContents; count: number; cleanup: () => void }>()
   private deps: MonitorManagerDeps
 
   constructor(
@@ -241,8 +261,91 @@ export class MonitorManager {
     return connectionService.get(connectionId, { remember: false })
   }
 
+  private getConsumerSourcesCached(): ConsumerSourceConfig[] {
+    if (this.cachedConsumerSources === null) {
+      this.cachedConsumerSources = this.store.getConsumerSources()
+    }
+    return this.cachedConsumerSources
+  }
+
+  private getProducersCached(): ProducerTaskConfig[] {
+    if (this.cachedProducers === null) {
+      this.cachedProducers = this.store.getProducers()
+    }
+    return this.cachedProducers
+  }
+
+  private markHistoryReset(): void {
+    this.dirtyHistoryReset = true
+    this.pendingHistoryDeltas.clear()
+  }
+
+  private queueHistoryDelta(nodeKey: string, point: NodeHistoryPoint | undefined): void {
+    if (!point || this.dirtyHistoryReset) return
+    let bucket = this.pendingHistoryDeltas.get(nodeKey)
+    if (!bucket) {
+      bucket = []
+      this.pendingHistoryDeltas.set(nodeKey, bucket)
+    }
+    bucket.push(point)
+    if (bucket.length > MAX_PENDING_HISTORY_DELTAS_PER_NODE) {
+      bucket.splice(0, bucket.length - MAX_PENDING_HISTORY_DELTAS_PER_NODE)
+    }
+  }
+
+  private removeSubscriber(id: number): void {
+    const entry = this.subscribers.get(id)
+    if (!entry) return
+    this.subscribers.delete(id)
+    entry.cleanup()
+  }
+
+  public subscribeWindow(webContents: WebContents): void {
+    if (!webContents || webContents.isDestroyed()) return
+    const id = webContents.id
+    const existing = this.subscribers.get(id)
+    if (existing) {
+      existing.count += 1
+      return
+    }
+    const onGone = () => {
+      this.removeSubscriber(id)
+    }
+    const cleanup = () => {
+      try {
+        webContents.removeListener('destroyed', onGone)
+        webContents.removeListener('render-process-gone', onGone)
+        webContents.removeListener('did-start-loading', onGone)
+      } catch {
+        // WebContents may already be torn down.
+      }
+    }
+    webContents.once('destroyed', onGone)
+    webContents.once('render-process-gone', onGone)
+    webContents.once('did-start-loading', onGone)
+    this.subscribers.set(id, { webContents, count: 1, cleanup })
+  }
+
+  public unsubscribeWindow(webContents: WebContents): void {
+    if (!webContents) return
+    const id = webContents.id
+    const existing = this.subscribers.get(id)
+    if (!existing) return
+    existing.count -= 1
+    if (existing.count <= 0) {
+      this.removeSubscriber(id)
+    }
+  }
+
+  public getSubscriberCount(): number {
+    return this.subscribers.size
+  }
+
   public getState(): MonitorStatePayload {
     const producerList = this.store.getProducers()
+    this.cachedProducers = producerList
+    const consumerSources = this.store.getConsumerSources()
+    this.cachedConsumerSources = consumerSources
     const producerRuntimes: Record<string, ProducerRuntimeState> = {}
     for (const task of producerList) {
       const active = this.producers.get(task.id)
@@ -254,11 +357,11 @@ export class MonitorManager {
     return {
       consumerConfig: this.store.getConsumerConfig(),
       consumerRuntime: { ...this.consumerRuntime },
-      consumerSources: this.store.getConsumerSources(),
+      consumerSources,
       consumerSourcesRuntime: this.getConsumerSourcesRuntime(),
       producers: producerList,
       producerRuntimes,
-      nodes: this.ringBuffer.getSnapshots(),
+      nodes: this.ringBuffer.getSnapshots().map(compactNodeSnapshot),
     }
   }
 
@@ -326,15 +429,20 @@ export class MonitorManager {
       saved.decryptKey || '',
       decryptMonitorPayload,
     )
-    const legacy = this.store.getConsumerSources().find((s) => s.id === 'legacy')
+    const legacy = this.getConsumerSourcesCached().find((s) => s.id === 'legacy')
     if (legacy) {
       legacy.decryptEnabled = saved.decryptEnabled === true
       legacy.decryptKey = saved.decryptKey || ''
       this.store.upsertConsumerSource(legacy)
-      this.reprocessSingleSource('legacy')
+      this.cachedConsumerSources = null
+      this.dirtySourceConfigs = true
+      if (this.reprocessSingleSource('legacy')) {
+        this.markHistoryReset()
+      }
     }
     if (changed) {
       this.dirtyNodes = true
+      this.markHistoryReset()
     }
     this.dirtySources = true
     this.recomputeAggregateRuntime()
@@ -345,6 +453,7 @@ export class MonitorManager {
   public async saveProducerTask(task: ProducerTaskConfig): Promise<ProducerTaskConfig> {
     const wasRunning = this.producers.has(task.id)
     const saved = this.store.saveProducer(task)
+    this.cachedProducers = null
     if (wasRunning) {
       await this.stopProducer(saved.id)
       await this.startProducer(saved.id)
@@ -362,6 +471,7 @@ export class MonitorManager {
     this.lastProducerRuntimes.delete(taskId)
     this.producerLogs.deleteTask(taskId)
     const deleted = this.store.deleteProducer(taskId)
+    this.cachedProducers = null
     this.dirtyProducers = true
     this.scheduleBroadcast()
     return deleted
@@ -458,7 +568,9 @@ export class MonitorManager {
   }
 
   public async startProducer(taskId: string): Promise<ProducerRuntimeState> {
-    const task = this.store.getProducers().find((item) => item.id === taskId)
+    const producerList = this.store.getProducers()
+    this.cachedProducers = producerList
+    const task = producerList.find((item) => item.id === taskId)
     if (!task) {
       throw new Error(`Producer task not found: ${taskId}`)
     }
@@ -768,7 +880,7 @@ export class MonitorManager {
   }
 
   public getConsumerSourcesRuntime(): Record<string, ConsumerSourceRuntimeState> {
-    const sources = this.store.getConsumerSources()
+    const sources = this.getConsumerSourcesCached()
     const result: Record<string, ConsumerSourceRuntimeState> = {}
     for (const src of sources) {
       const active = this.sourceRunners.get(src.id)
@@ -819,7 +931,7 @@ export class MonitorManager {
   }
 
   public recomputeAggregateRuntime(): ConsumerRuntimeState {
-    const sources = this.store.getConsumerSources()
+    const sources = this.getConsumerSourcesCached()
     const enabledSources = sources.filter((s) => s.enabled)
     const activeEntries: ConsumerSourceRuntimeState[] = []
     for (const src of enabledSources) {
@@ -876,11 +988,14 @@ export class MonitorManager {
     const previous = this.store.getConsumerSources()
     const prevIds = new Set(previous.map((s) => s.id))
     const saved = this.store.saveConsumerSources(sources)
+    this.cachedConsumerSources = saved
+    this.dirtySourceConfigs = true
     const nextIds = new Set(saved.map((s) => s.id))
     for (const existingId of prevIds) {
       if (!nextIds.has(existingId)) {
         await this.stopConsumerSource(existingId)
         this.ringBuffer.clearBySource(existingId)
+        this.markHistoryReset()
         this.unscopedSourceIds.delete(existingId)
         this.lastSourceRuntimes.delete(existingId)
       }
@@ -892,12 +1007,16 @@ export class MonitorManager {
     }
 
     // Reprocess decryption settings for all sources.
-    this.ringBuffer.reprocessWithKeyResolver((sourceId) => {
-      if (!sourceId) return null
-      const found = saved.find((s) => s.id === sourceId)
-      if (!found) return null
-      return { enabled: found.decryptEnabled === true, key: found.decryptKey || '' }
-    }, decryptMonitorPayload)
+    if (
+      this.ringBuffer.reprocessWithKeyResolver((sourceId) => {
+        if (!sourceId) return null
+        const found = saved.find((s) => s.id === sourceId)
+        if (!found) return null
+        return { enabled: found.decryptEnabled === true, key: found.decryptKey || '' }
+      }, decryptMonitorPayload)
+    ) {
+      this.markHistoryReset()
+    }
 
     if (options?.restartActive !== false) {
       await this.reconcileRunningSources(saved)
@@ -931,6 +1050,8 @@ export class MonitorManager {
     normalized.enabled = existingStored ? isRunning : normalized.enabled
     this.store.upsertConsumerSource(normalized)
     const saved = this.store.getConsumerSources()
+    this.cachedConsumerSources = saved
+    this.dirtySourceConfigs = true
 
     if (existingStored && scopeChanged(existingStored, normalized)) {
       await this.resetSourceScope(normalized.id)
@@ -953,7 +1074,9 @@ export class MonitorManager {
         await this.startConsumerSource(normalized.id)
       }
     }
-    this.reprocessSingleSource(normalized.id)
+    if (this.reprocessSingleSource(normalized.id)) {
+      this.markHistoryReset()
+    }
     this.dirtySources = true
     this.dirtyNodes = true
     this.recomputeAggregateRuntime()
@@ -964,15 +1087,16 @@ export class MonitorManager {
   private async resetSourceScope(id: string): Promise<void> {
     const unscoped = this.unscopedSourceIds.has(id)
     this.ringBuffer.clearBySource(unscoped ? undefined : id)
+    this.markHistoryReset()
     this.dirtyNodes = true
     if (this.sourceRunners.has(id)) await this.stopConsumerSource(id)
     this.lastSourceRuntimes.delete(id)
   }
 
-  private reprocessSingleSource(sourceId: string): void {
-    this.ringBuffer.reprocessWithKeyResolver((sid) => {
+  private reprocessSingleSource(sourceId: string): boolean {
+    return this.ringBuffer.reprocessWithKeyResolver((sid) => {
       if (sid !== sourceId) return null
-      const src = this.store.getConsumerSources().find((s) => s.id === sourceId)
+      const src = this.getConsumerSourcesCached().find((s) => s.id === sourceId)
       if (!src) return null
       return { enabled: src.decryptEnabled === true, key: src.decryptKey || '' }
     }, decryptMonitorPayload)
@@ -981,13 +1105,17 @@ export class MonitorManager {
   public async deleteConsumerSource(sourceId: string): Promise<ConsumerSourceConfig[]> {
     await this.stopConsumerSource(sourceId)
     this.store.deleteConsumerSource(sourceId)
+    const remaining = this.store.getConsumerSources()
+    this.cachedConsumerSources = remaining
+    this.dirtySourceConfigs = true
     this.ringBuffer.clearBySource(sourceId)
+    this.markHistoryReset()
     this.lastSourceRuntimes.delete(sourceId)
     this.recomputeAggregateRuntime()
     this.dirtySources = true
     this.dirtyNodes = true
     this.flushBroadcastNow()
-    return this.store.getConsumerSources()
+    return remaining
   }
 
   public async startConsumerSource(
@@ -1013,6 +1141,8 @@ export class MonitorManager {
 
     if (!stored || !stored.enabled || override) {
       this.store.upsertConsumerSource(source)
+      this.cachedConsumerSources = null
+      this.dirtySourceConfigs = true
     }
 
     const record = await this.getConnectionRecord(source.connectionId)
@@ -1156,6 +1286,7 @@ export class MonitorManager {
       this.lastSourceRuntimes.set(sourceId, { ...runner.runtime, subscribedTopics: [] })
     }
     this.stopSourceSweepTimerIfIdle()
+    this.markHistoryReset()
     this.dirtySources = true
     const result =
       this.lastSourceRuntimes.get(sourceId) ||
@@ -1168,21 +1299,28 @@ export class MonitorManager {
   public async startAllConsumerSources(sourceIds?: string[]): Promise<ConsumerRuntimeState> {
     // Starting/stopping the global monitor never mutates saved `enabled` preferences unless sourceIds is given.
     const allSources = this.store.getConsumerSources()
+    this.cachedConsumerSources = allSources
 
     // Enable only the explicitly requested sources without mutating other sources' preferences.
     if (sourceIds) {
       const targetSet = new Set(sourceIds)
+      let mutated = false
       for (const s of allSources) {
         if (targetSet.has(s.id)) {
           if (!s.enabled) {
             s.enabled = true
             this.store.upsertConsumerSource(s)
+            mutated = true
           }
         }
       }
+      if (mutated) {
+        this.cachedConsumerSources = null
+        this.dirtySourceConfigs = true
+      }
     }
 
-    const currentSources = this.store.getConsumerSources()
+    const currentSources = this.getConsumerSourcesCached()
     const targetSet = sourceIds ? new Set(sourceIds) : null
     const toStop = Array.from(this.sourceRunners.keys()).filter((id) => {
       const src = currentSources.find((s) => s.id === id)
@@ -1218,13 +1356,20 @@ export class MonitorManager {
       for (const id of sourceIds) {
         this.ringBuffer.clearBySource(id)
       }
+      this.markHistoryReset()
       this.dirtyNodes = true
       const allSources = this.store.getConsumerSources()
+      let mutated = false
       for (const s of allSources) {
         if (sourceIds.includes(s.id) && s.enabled) {
           s.enabled = false
           this.store.upsertConsumerSource(s)
+          mutated = true
         }
+      }
+      if (mutated) {
+        this.cachedConsumerSources = null
+        this.dirtySourceConfigs = true
       }
       this.recomputeAggregateRuntime()
       this.dirtySources = true
@@ -1238,6 +1383,7 @@ export class MonitorManager {
     for (const id of runningIds) {
       this.ringBuffer.clearBySource(id)
     }
+    this.markHistoryReset()
     this.dirtyNodes = true
     this.stopSourceSweepTimerIfIdle()
     this.recomputeAggregateRuntime()
@@ -1303,7 +1449,7 @@ export class MonitorManager {
     const now = Date.now()
 
     if (isEncryptedMonitorEnvelope(json)) {
-      const liveSource = this.store.getConsumerSources().find((s) => s.id === runner.sourceId)
+      const liveSource = this.getConsumerSourcesCached().find((s) => s.id === runner.sourceId)
       const decryptEnabled = liveSource ? liveSource.decryptEnabled === true : runner.config.decryptEnabled === true
       const key = liveSource ? liveSource.decryptKey || '' : runner.config.decryptKey || ''
 
@@ -1366,6 +1512,8 @@ export class MonitorManager {
           now,
         )
         this.ringBuffer.upsertMetrics(metrics, now, rawMeta, scopeSourceId, runner.label)
+        const nodeKey = makeNodeKey(scopeSourceId, metrics.nodeId)
+        this.queueHistoryDelta(nodeKey, this.ringBuffer.getLatestHistoryPointByKey(nodeKey))
       } else {
         const status = validateStatusPayload(decryptedJson)
         if (!status || status.nodeId !== parsedTopic.nodeId) {
@@ -1418,6 +1566,8 @@ export class MonitorManager {
           now,
         )
         this.ringBuffer.upsertMetrics(metrics, now, rawMeta, scopeSourceId, runner.label)
+        const nodeKey = makeNodeKey(scopeSourceId, metrics.nodeId)
+        this.queueHistoryDelta(nodeKey, this.ringBuffer.getLatestHistoryPointByKey(nodeKey))
       } else {
         const status = validateStatusPayload(json)
         if (!status || status.nodeId !== parsedTopic.nodeId) {
@@ -1488,6 +1638,7 @@ export class MonitorManager {
       scopeSourceId,
       runner.label,
     )
+    this.markHistoryReset()
     runner.runtime.receivedCount += 1
     runner.runtime.lastMessageAt = now
     this.dirtySources = true
@@ -1529,7 +1680,10 @@ export class MonitorManager {
       enabled: true,
     })
     this.ringBuffer.clearBySource(undefined)
+    this.markHistoryReset()
     this.store.upsertConsumerSource(legacySource)
+    this.cachedConsumerSources = null
+    this.dirtySourceConfigs = true
     this.unscopedSourceIds.add('legacy')
     await this.startConsumerSource('legacy')
     return this.recomputeAggregateRuntime()
@@ -1538,7 +1692,10 @@ export class MonitorManager {
   public async stopConsumer(): Promise<ConsumerRuntimeState> {
     await this.stopAllConsumerSources()
     this.ringBuffer.clearBySource(undefined)
+    this.markHistoryReset()
     this.store.deleteConsumerSource('legacy')
+    this.cachedConsumerSources = null
+    this.dirtySourceConfigs = true
     this.unscopedSourceIds.delete('legacy')
     this.recomputeAggregateRuntime()
     this.dirtySources = true
@@ -1586,6 +1743,9 @@ export class MonitorManager {
       clearTimeout(this.broadcastTimer)
       this.broadcastTimer = null
     }
+    for (const id of Array.from(this.subscribers.keys())) {
+      this.removeSubscriber(id)
+    }
     const producerIds = Array.from(this.producers.keys())
     const tasks: Promise<unknown>[] = producerIds.map((id) => this.stopProducer(id))
     tasks.push(this.stopAllConsumerSources())
@@ -1610,18 +1770,37 @@ export class MonitorManager {
   }
 
   private flushBroadcast() {
-    if (!this.dirtySources && !this.dirtyProducers && !this.dirtyNodes) return
+    if (
+      !this.dirtySources &&
+      !this.dirtySourceConfigs &&
+      !this.dirtyProducers &&
+      !this.dirtyNodes &&
+      !this.dirtyHistoryReset
+    )
+      return
+    if (this.subscribers.size === 0) {
+      this.dirtySources = false
+      this.dirtySourceConfigs = false
+      this.dirtyProducers = false
+      this.dirtyNodes = false
+      this.dirtyHistoryReset = false
+      this.pendingHistoryDeltas.clear()
+      return
+    }
     const payload: MonitorUpdateEvent = {}
-    if (this.dirtySources) {
+    if (this.dirtySources || this.dirtySourceConfigs) {
       this.recomputeAggregateRuntime()
       payload.consumerRuntime = { ...this.consumerRuntime }
-      payload.consumerSources = this.store.getConsumerSources()
       payload.consumerSourcesRuntime = this.getConsumerSourcesRuntime()
+      if (this.dirtySourceConfigs) {
+        payload.consumerSources = this.getConsumerSourcesCached()
+      }
       this.dirtySources = false
+      this.dirtySourceConfigs = false
     }
     if (this.dirtyProducers) {
       const runtimes: Record<string, ProducerRuntimeState> = {}
-      for (const task of this.store.getProducers()) {
+      for (const task of this.getProducersCached()) {
         const active = this.producers.get(task.id)
         runtimes[task.id] = active
           ? { ...active.runtime }
@@ -1631,16 +1810,28 @@ export class MonitorManager {
       this.dirtyProducers = false
     }
     if (this.dirtyNodes) {
-      payload.nodes = this.ringBuffer.getSnapshots()
+      payload.nodes = this.ringBuffer.getSnapshots().map(compactNodeSnapshot)
       this.dirtyNodes = false
     }
+    if (this.dirtyHistoryReset) {
+      payload.historyReset = true
+      this.dirtyHistoryReset = false
+      this.pendingHistoryDeltas.clear()
+    } else if (this.pendingHistoryDeltas.size > 0) {
+      payload.historyDeltas = Object.fromEntries(this.pendingHistoryDeltas)
+      this.pendingHistoryDeltas.clear()
+    }
 
-    if (typeof BrowserWindow?.getAllWindows !== 'function') return
-    for (const win of BrowserWindow.getAllWindows()) {
+    for (const entry of Array.from(this.subscribers.values())) {
       try {
-        if (!win.isDestroyed() && win.isVisible()) {
-          win.webContents.send('monitor:update', payload)
+        if (entry.webContents.isDestroyed()) {
+          this.removeSubscriber(entry.webContents.id)
+          continue
         }
+        const owner =
+          typeof BrowserWindow?.fromWebContents === 'function' ? BrowserWindow.fromWebContents(entry.webContents) : null
+        if (owner && !owner.isDestroyed() && !owner.isVisible()) continue
+        entry.webContents.send('monitor:update', payload)
       } catch {
         // Window closed between check and send.
       }

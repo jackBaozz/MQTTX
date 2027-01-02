@@ -1,6 +1,7 @@
 import '../mocks/browserStorage'
 import { expect } from 'chai'
 import Editor from '@/components/Editor.vue'
+import monaco, { ensureMonacoLanguage } from '@/utils/monaco'
 
 const options = Editor as any
 
@@ -146,5 +147,12 @@ describe('Editor scrollbar and low-graphics options', () => {
     expect(emitted).to.equal(0)
     expect(ctx.isAppending).to.equal(false)
     expect(text).to.equal('line-3\nline-4\n')
+  })
+
+  it('registers javascript and typescript languages lazily via ensureMonacoLanguage', async () => {
+    await ensureMonacoLanguage('javascript')
+    const ids = monaco.languages.getLanguages().map((lang) => lang.id)
+    expect(ids).to.include('javascript')
+    expect(ids).to.include('typescript')
   })
 })

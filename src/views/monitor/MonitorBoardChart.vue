@@ -74,10 +74,7 @@ export default defineComponent({
     },
   },
   watch: {
-    series: {
-      handler: 'onDataChanged',
-      deep: true,
-    },
+    series: 'onDataChanged',
     unit: 'onDataChanged',
     compact: 'onDataChanged',
     showLegend: 'onDataChanged',

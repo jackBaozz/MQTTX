@@ -142,6 +142,7 @@ const serialized = <T>(task: () => Promise<T>): Promise<T> => {
 let closing = false
 let cleanupRunning = false
 let retentionTimer: ReturnType<typeof setInterval> | undefined
+let initialRetentionTimer: ReturnType<typeof setTimeout> | undefined
 
 // Yield to pending writes and reads between small transactions on the shared SQLite runner.
 async function cleanupHistory() {
@@ -171,15 +172,29 @@ async function cleanupHistory() {
     cleanupRunning = false
   }
 }
-export function startHistoryRetention() {
-  if (retentionTimer) return
+export function startHistoryRetention(initialDelayMs = 15000) {
+  if (retentionTimer || initialRetentionTimer) return
   retentionTimer = setInterval(cleanupHistory, 3600000)
-  void cleanupHistory()
+  if (initialDelayMs <= 0) {
+    void cleanupHistory()
+  } else {
+    initialRetentionTimer = setTimeout(() => {
+      initialRetentionTimer = undefined
+      void cleanupHistory()
+    }, initialDelayMs)
+  }
 }
 
 export const drainDatabaseBridge = () => {
   closing = true
-  clearInterval(retentionTimer)
+  if (initialRetentionTimer) {
+    clearTimeout(initialRetentionTimer)
+    initialRetentionTimer = undefined
+  }
+  if (retentionTimer) {
+    clearInterval(retentionTimer)
+    retentionTimer = undefined
+  }
   return databaseTail
 }
 
