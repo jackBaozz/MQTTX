@@ -206,6 +206,9 @@ const app = {
         })
         state.activeConnection[id] = current as ActiveConnection[string]
       }
+      if (!connected && state.unreadMessageCount) {
+        state.unreadMessageCount[id] = 0
+      }
     },
     [REMOVE_ACTIVE_CONNECTION](state: App, id: string) {
       delete state.activeConnection[id]
@@ -228,7 +231,7 @@ const app = {
     [UNREAD_MESSAGE_COUNT_INCREMENT](state: App, payload: UnreadMessage) {
       if (payload.unreadMessageCount !== undefined) {
         state.unreadMessageCount[payload.id] = payload.unreadMessageCount
-      } else {
+      } else if (state.activeConnection?.[payload.id]?.connected) {
         const currentCount: number | undefined = state.unreadMessageCount[payload.id]
         let count = 0
         if (currentCount !== undefined) {

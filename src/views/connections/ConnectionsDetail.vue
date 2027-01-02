@@ -851,7 +851,7 @@ export default defineComponent({
       window.cancelAnimationFrame(this.setMessageListHeightFrame)
       this.setMessageListHeightFrame = null
     }
-    this.detachSearchShortcut()
+    this.detachSearchShortcut?.()
   },
   mounted() {
     this.messageScroll = createMessageScroll(
@@ -896,7 +896,7 @@ export default defineComponent({
       this.connectionView = null
     }
     ipcRenderer.removeListener('history:pruned', this.onHistoryPruned)
-    this.detachSearchShortcut()
+    this.detachSearchShortcut?.()
     globalEventBus.off(AGENT_DATA_CHANGED, this.onAgentDataChanged)
     // The message listeners stay on the clients: leaving the page must not stop receiving and saving
     // messages. The next page instance rebinds them (see onMessageArrived).

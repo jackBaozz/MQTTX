@@ -104,7 +104,10 @@
                 <div v-if="data.ssl" class="ssl-tag">
                   <span>SSL</span>
                 </div>
-                <div v-if="unreadMessageCount[data.id] > 0" class="new-msg-count">
+                <div
+                  v-if="activeConnection[data.id]?.connected && unreadMessageCount[data.id] > 0"
+                  class="new-msg-count"
+                >
                   {{ unreadMessageCount[data.id] }}
                 </div>
                 <button
