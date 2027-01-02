@@ -1,4 +1,4 @@
-package main
+package collector
 
 import (
 	"encoding/binary"
@@ -6,6 +6,8 @@ import (
 	"net"
 	"strconv"
 	"time"
+
+	"mqttx/windows_exporter_plus/internal/metrics"
 )
 
 const maxPorts = 256
@@ -79,7 +81,7 @@ type endpointSampler struct {
 	read   func(endpointTable, bool, bool) (tableResult, error)
 }
 
-func (s *endpointSampler) collect(now time.Time, on map[string]bool, m fields, report func(string, error)) {
+func (s *endpointSampler) collect(now time.Time, on map[string]bool, m metrics.Fields, report func(string, error)) {
 	var ports []*endpoint
 	fresh := map[*endpoint]bool{}
 	var states [13]int
@@ -128,7 +130,7 @@ func (s *endpointSampler) collect(now time.Time, on map[string]bool, m fields, r
 		m["ports"] = s.portMetrics(now, ports, fresh, on, report)
 	}
 	if tcpOK && on["sockets"] {
-		v := fields{"tcpTotal": total}
+		v := metrics.Fields{"tcpTotal": total}
 		for key, code := range map[string]int{"tcpListen": 2, "tcpSynSent": 3, "tcpEstablished": 5, "tcpCloseWait": 8, "tcpTimeWait": 11} {
 			if on["sockets."+key] {
 				v[key] = states[code]

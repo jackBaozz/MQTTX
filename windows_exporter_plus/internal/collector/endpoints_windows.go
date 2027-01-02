@@ -1,6 +1,6 @@
 //go:build windows && amd64
 
-package main
+package collector
 
 import (
 	"errors"
@@ -19,6 +19,9 @@ func readTable(t endpointTable, allTCP, wantPorts bool) (tableResult, error) {
 		if allTCP {
 			class = 5
 		} // TCP_TABLE_OWNER_PID_ALL
+	}
+	if err := api.Find(); err != nil {
+		return tableResult{}, err
 	}
 	family := uintptr(windows.AF_INET)
 	if t.v6 {

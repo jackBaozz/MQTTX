@@ -1,4 +1,4 @@
-package main
+package config
 
 import (
 	"bytes"
@@ -32,16 +32,18 @@ var detailDefaults = map[string]bool{
 	"sockets.tcpListen": true, "sockets.tcpSynSent": true, "sockets.tcpEstablished": true,
 	"sockets.tcpCloseWait": true, "sockets.tcpTimeWait": true,
 	"processes.threads": true, "ports.pid": true, "ports.processName": false, "ports.processPath": false,
+	"gpus.identity": true, "gpus.memory": true, "gpus.temperature": true,
+	"gpus.power": true, "gpus.fan": true, "gpus.clocks": true,
 }
 
-type metricSwitches map[string]bool
+type MetricSwitches map[string]bool
 
-func (ms *metricSwitches) UnmarshalJSON(data []byte) error {
+func (ms *MetricSwitches) UnmarshalJSON(data []byte) error {
 	var values map[string]any
 	if err := json.Unmarshal(data, &values); err != nil || values == nil {
 		return errors.New("metrics must be an object of boolean switches")
 	}
-	result := make(metricSwitches, len(values))
+	result := make(MetricSwitches, len(values))
 	for key, raw := range values {
 		val, ok := raw.(bool)
 		if !ok {
@@ -54,42 +56,42 @@ func (ms *metricSwitches) UnmarshalJSON(data []byte) error {
 }
 
 // Explicit JSON null must not silently select the plaintext default.
-type encryptionKey string
+type EncryptionKey string
 
-func (k *encryptionKey) UnmarshalJSON(data []byte) error {
+func (k *EncryptionKey) UnmarshalJSON(data []byte) error {
 	var value *string
 	if err := json.Unmarshal(data, &value); err != nil || value == nil {
 		return errors.New("encryptionKey must be a string")
 	}
-	*k = encryptionKey(*value)
+	*k = EncryptionKey(*value)
 	return nil
 }
 
-type config struct {
-	Broker        string         `json:"broker"`
-	NodeID        string         `json:"nodeId"`
-	TopicPrefix   string         `json:"topicPrefix"`
-	Interval      int            `json:"intervalSec"`
-	Collectors    []string       `json:"collectors"`
-	Metrics       metricSwitches `json:"metrics"`
-	Username      string         `json:"username"`
-	Password      string         `json:"password"`
-	CAFile        string         `json:"caFile"`
-	EncryptionKey encryptionKey  `json:"encryptionKey"`
-	enabled       map[string]bool
-	tlsConfig     *tls.Config
+type Config struct {
+	Broker        string          `json:"broker"`
+	NodeID        string          `json:"nodeId"`
+	TopicPrefix   string          `json:"topicPrefix"`
+	Interval      int             `json:"intervalSec"`
+	Collectors    []string        `json:"collectors"`
+	Metrics       MetricSwitches  `json:"metrics"`
+	Username      string          `json:"username"`
+	Password      string          `json:"password"`
+	CAFile        string          `json:"caFile"`
+	EncryptionKey EncryptionKey   `json:"encryptionKey"`
+	Enabled       map[string]bool `json:"-"`
+	TLSConfig     *tls.Config     `json:"-"`
 }
 
-func loadConfig(path string) (config, error) {
+func Load(path string) (Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return config{}, err
+		return Config{}, err
 	}
-	return parseConfig(data, filepath.Dir(path))
+	return Parse(data, filepath.Dir(path))
 }
 
-func parseConfig(data []byte, dir string) (config, error) {
-	c := config{TopicPrefix: "telemetry/nodes", Interval: 3, Collectors: []string{"cpu", "memory", "disks", "network"}, enabled: make(map[string]bool)}
+func Parse(data []byte, dir string) (Config, error) {
+	c := Config{TopicPrefix: "telemetry/nodes", Interval: 3, Collectors: []string{"cpu", "memory", "disks", "network"}, Enabled: make(map[string]bool)}
 	decoder := json.NewDecoder(bytes.NewReader(bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf})))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&c); err != nil {
@@ -113,14 +115,14 @@ func parseConfig(data []byte, dir string) (config, error) {
 	}
 	for _, name := range c.Collectors {
 		switch name {
-		case "cpu", "memory", "disks", "diskIo", "load", "network", "processes", "sockets", "ports":
+		case "cpu", "memory", "disks", "diskIo", "load", "network", "processes", "sockets", "ports", "gpus":
 		default:
 			return c, fmt.Errorf("unknown collector %q", name)
 		}
-		if c.enabled[name] {
+		if c.Enabled[name] {
 			return c, fmt.Errorf("duplicate collector %q", name)
 		}
-		c.enabled[name] = true
+		c.Enabled[name] = true
 	}
 	for key := range c.Metrics {
 		if _, ok := detailDefaults[key]; !ok {
@@ -129,17 +131,17 @@ func parseConfig(data []byte, dir string) (config, error) {
 	}
 	for key, def := range detailDefaults {
 		group, _, _ := strings.Cut(key, ".")
-		if !c.enabled[group] {
+		if !c.Enabled[group] {
 			continue
 		}
 		if val, ok := c.Metrics[key]; ok {
 			def = val
 		}
 		if def {
-			c.enabled[key] = true
+			c.Enabled[key] = true
 		}
 	}
-	if c.enabled["diskIo"] && !c.enabled["diskIo.readBytesPerSec"] && !c.enabled["diskIo.writeBytesPerSec"] && !c.enabled["diskIo.iops"] {
+	if c.Enabled["diskIo"] && !c.Enabled["diskIo.readBytesPerSec"] && !c.Enabled["diskIo.writeBytesPerSec"] && !c.Enabled["diskIo.iops"] {
 		return c, errors.New("diskIo requires at least one enabled metric")
 	}
 	u, err := url.Parse(c.Broker)
@@ -156,7 +158,7 @@ func parseConfig(data []byte, dir string) (config, error) {
 		return c, errors.New("encryptionKey must not contain whitespace")
 	}
 	if u.Scheme == "tls" {
-		c.tlsConfig = &tls.Config{MinVersion: tls.VersionTLS12, ServerName: u.Hostname()}
+		c.TLSConfig = &tls.Config{MinVersion: tls.VersionTLS12, ServerName: u.Hostname()}
 		if c.CAFile != "" {
 			path := c.CAFile
 			if !filepath.IsAbs(path) {
@@ -170,7 +172,7 @@ func parseConfig(data []byte, dir string) (config, error) {
 			if !pool.AppendCertsFromPEM(pem) {
 				return c, errors.New("no certificates in caFile")
 			}
-			c.tlsConfig.RootCAs = pool
+			c.TLSConfig.RootCAs = pool
 		}
 	} else if c.CAFile != "" {
 		return c, errors.New("caFile requires tls://")
@@ -178,4 +180,4 @@ func parseConfig(data []byte, dir string) (config, error) {
 	return c, nil
 }
 
-func (c config) topic(kind string) string { return c.TopicPrefix + "/" + c.NodeID + "/" + kind }
+func (c Config) Topic(kind string) string { return c.TopicPrefix + "/" + c.NodeID + "/" + kind }

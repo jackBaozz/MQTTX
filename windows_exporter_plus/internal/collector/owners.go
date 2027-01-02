@@ -1,9 +1,11 @@
-package main
+package collector
 
 import (
 	"sort"
 	"strings"
 	"time"
+
+	"mqttx/windows_exporter_plus/internal/metrics"
 )
 
 type endpoint struct {
@@ -47,8 +49,8 @@ func insertPort(list []endpoint, p endpoint) []endpoint {
 	return list
 }
 
-func (p endpoint) metric(name, path bool) fields {
-	m := fields{"protocol": p.protocol, "address": p.address, "port": p.port, "state": "UNCONN"}
+func (p endpoint) metric(name, path bool) metrics.Fields {
+	m := metrics.Fields{"protocol": p.protocol, "address": p.address, "port": p.port, "state": "UNCONN"}
 	if p.protocol == "tcp" {
 		m["state"] = "LISTEN"
 	}
@@ -64,7 +66,7 @@ func (p endpoint) metric(name, path bool) fields {
 	return m
 }
 
-func (s *endpointSampler) portMetrics(now time.Time, ports []*endpoint, fresh map[*endpoint]bool, on map[string]bool, report func(string, error)) []fields {
+func (s *endpointSampler) portMetrics(now time.Time, ports []*endpoint, fresh map[*endpoint]bool, on map[string]bool, report func(string, error)) []metrics.Fields {
 	sort.Slice(ports, func(i, j int) bool { return ports[i].less(*ports[j]) })
 	if len(ports) > maxPorts {
 		ports = ports[:maxPorts]
@@ -81,7 +83,7 @@ func (s *endpointSampler) portMetrics(now time.Time, ports []*endpoint, fresh ma
 	if len(wanted) > 0 {
 		report("port owners", s.lookup(wanted, name, path, now))
 	}
-	rows := make([]fields, 0, len(ports))
+	rows := make([]metrics.Fields, 0, len(ports))
 	for _, p := range ports {
 		// Never rebind an old cached endpoint to a newly reused PID.
 		if owner, ok := wanted[p.pid]; ok && fresh[p] {

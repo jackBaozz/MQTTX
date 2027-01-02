@@ -1,4 +1,4 @@
-package main
+package metrics
 
 import (
 	"crypto/aes"
@@ -11,13 +11,13 @@ import (
 )
 
 // Match src/utils/monitorCrypto.ts. Use a single salt per run and a new IV per packet.
-type encoder struct {
+type Encoder struct {
 	salt []byte
 	aead cipher.AEAD
 }
 
-func newEncoder(passphrase string) (encoder, error) {
-	var e encoder
+func NewEncoder(passphrase string) (Encoder, error) {
+	var e Encoder
 	if passphrase == "" {
 		return e, nil
 	}
@@ -37,7 +37,7 @@ func newEncoder(passphrase string) (encoder, error) {
 	return e, err
 }
 
-func (e encoder) encode(v any) ([]byte, error) {
+func (e Encoder) Encode(v any) ([]byte, error) {
 	data, err := json.Marshal(v)
 	if err != nil || e.aead == nil {
 		return data, err
@@ -48,26 +48,26 @@ func (e encoder) encode(v any) ([]byte, error) {
 	}
 	sealed := e.aead.Seal(nil, iv, data, nil)
 	split := len(sealed) - e.aead.Overhead()
-	return json.Marshal(fields{
+	return json.Marshal(Fields{
 		"schemaVersion": 1, "encrypted": true, "alg": "aes-256-gcm", "kdf": "scrypt",
 		"salt": e.salt, "iv": iv, "tag": sealed[split:], "ciphertext": sealed[:split],
 	})
 }
 
-func (e encoder) status(id, status string) ([]byte, error) {
-	return e.encode(map[string]any{"schemaVersion": 1, "ts": time.Now().UnixMilli(), "nodeId": id, "source": "local", "status": status})
+func (e Encoder) Status(id, status string) ([]byte, error) {
+	return e.Encode(map[string]any{"schemaVersion": 1, "ts": time.Now().UnixMilli(), "nodeId": id, "source": "local", "status": status})
 }
 
-const maxWireBytes = 256 << 10
+const MaxWireBytes = 256 << 10
 
 // An unusually long process path repeated across many bindings must not
 // take the whole MQTT session offline. Keep complete rows in port order.
-func (e encoder) metrics(m fields) ([]byte, bool, error) {
-	data, err := e.encode(m)
-	if err != nil || len(data) <= maxWireBytes {
+func (e Encoder) Metrics(m Fields) ([]byte, bool, error) {
+	data, err := e.Encode(m)
+	if err != nil || len(data) <= MaxWireBytes {
 		return data, false, err
 	}
-	ports, _ := m["ports"].([]fields)
+	ports, _ := m["ports"].([]Fields)
 	if len(ports) > 0 {
 		defer func() { m["ports"] = ports }()
 		lo, hi := 0, len(ports)
@@ -75,11 +75,11 @@ func (e encoder) metrics(m fields) ([]byte, bool, error) {
 		for lo+1 < hi {
 			n := (lo + hi) / 2
 			m["ports"] = ports[:n]
-			candidate, err := e.encode(m)
+			candidate, err := e.Encode(m)
 			if err != nil {
 				return nil, false, err
 			}
-			if len(candidate) <= maxWireBytes {
+			if len(candidate) <= MaxWireBytes {
 				lo = n
 				best = candidate
 			} else {
@@ -90,8 +90,8 @@ func (e encoder) metrics(m fields) ([]byte, bool, error) {
 			return best, true, nil
 		}
 		delete(m, "ports")
-		data, err = e.encode(m)
-		if err != nil || len(data) <= maxWireBytes {
+		data, err = e.Encode(m)
+		if err != nil || len(data) <= MaxWireBytes {
 			return data, true, err
 		}
 	}

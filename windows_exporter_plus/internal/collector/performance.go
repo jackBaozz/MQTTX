@@ -1,10 +1,12 @@
-package main
+package collector
 
 import (
 	"math"
 	"sort"
 	"strconv"
 	"strings"
+
+	"mqttx/windows_exporter_plus/internal/metrics"
 )
 
 type counterSpec struct {
@@ -33,8 +35,22 @@ func selectedCounters(on map[string]bool) []counterSpec {
 
 func validCounter(v float64) bool { return v >= 0 && !math.IsInf(v, 0) && !math.IsNaN(v) }
 
-func diskMetrics(r readings, total bool) []fields {
-	devices := make(map[string]fields)
+func round2(v float64) float64 { return math.Round(v*100) / 100 }
+
+func diskDeviceNumber(name string) (int, bool) {
+	end := 0
+	for end < len(name) && name[end] >= '0' && name[end] <= '9' {
+		end++
+	}
+	if end == 0 {
+		return 0, false
+	}
+	n, err := strconv.Atoi(name[:end])
+	return n, err == nil
+}
+
+func diskMetrics(r readings, total bool) []metrics.Fields {
+	devices := make(map[string]metrics.Fields)
 	for _, key := range []string{"readBytesPerSec", "writeBytesPerSec", "iops"} {
 		for device, v := range r["diskIo."+key] {
 			device = strings.TrimSpace(device)
@@ -43,23 +59,30 @@ func diskMetrics(r readings, total bool) []fields {
 				continue
 			}
 			if devices[device] == nil {
-				devices[device] = fields{"device": device}
+				devices[device] = metrics.Fields{"device": device}
 			}
-			devices[device][key] = v
+			devices[device][key] = round2(v)
 		}
 	}
 	names := make([]string, 0, len(devices))
 	for name := range devices {
 		names = append(names, name)
 	}
-	sort.Strings(names)
-	var out []fields
+	sort.Slice(names, func(i, j int) bool {
+		ni, oki := diskDeviceNumber(names[i])
+		nj, okj := diskDeviceNumber(names[j])
+		if oki && okj && ni != nj {
+			return ni < nj
+		}
+		return names[i] < names[j]
+	})
+	var out []metrics.Fields
 	for _, name := range names {
 		d := devices[name]
 		read, hasRead := d["readBytesPerSec"].(float64)
 		write, hasWrite := d["writeBytesPerSec"].(float64)
 		if total && hasRead && hasWrite {
-			d["totalBytesPerSec"] = read + write
+			d["totalBytesPerSec"] = round2(read + write)
 		}
 		out = append(out, d)
 		if len(out) == 256 {
@@ -113,14 +136,14 @@ func perCore(values counterValues) []float64 {
 	return out
 }
 
-func applyCounters(m fields, r readings, total bool) {
+func applyCounters(m metrics.Fields, r readings, total bool) {
 	if disks := diskMetrics(r, total); len(disks) > 0 {
 		m["diskIo"] = disks
 	}
 	if q, ok := r["load"][""]; ok && validCounter(q) {
-		m["load"] = fields{"load1": 0, "load5": 0, "load15": 0, "processorQueueLength": int(q)}
+		m["load"] = metrics.Fields{"load1": 0, "load5": 0, "load15": 0, "processorQueueLength": int(q)}
 	}
-	if cpu, ok := m["cpu"].(fields); ok {
+	if cpu, ok := m["cpu"].(metrics.Fields); ok {
 		if irq, ok := r["cpu.irqPercent"][""]; ok && validCounter(irq) {
 			cpu["irqPercent"] = math.Round(math.Min(irq, 100)*10) / 10
 		}
@@ -133,12 +156,12 @@ func applyCounters(m fields, r readings, total bool) {
 
 type pageTotals struct{ total, used uint64 }
 
-func (v pageTotals) apply(memory fields, pageSize uint64) {
+func (v pageTotals) apply(memory metrics.Fields, pageSize uint64) {
 	if v.total == 0 || v.used > v.total {
 		return
 	}
 	memory["swapTotalBytes"] = v.total * pageSize
 	memory["swapUsedBytes"] = v.used * pageSize
 	memory["swapFreeBytes"] = (v.total - v.used) * pageSize
-	memory["swapUsagePercent"] = percent(v.used, v.total)
+	memory["swapUsagePercent"] = metrics.Percent(v.used, v.total)
 }

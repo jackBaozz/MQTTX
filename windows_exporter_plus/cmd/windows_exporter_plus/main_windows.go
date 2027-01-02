@@ -8,19 +8,29 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"sort"
+	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/eventlog"
 	"golang.org/x/sys/windows/svc/mgr"
+
+	"mqttx/windows_exporter_plus/internal/collector"
+	"mqttx/windows_exporter_plus/internal/config"
+	"mqttx/windows_exporter_plus/internal/metrics"
+	"mqttx/windows_exporter_plus/internal/publisher"
 )
 
 const serviceName = "MQTTXWindowsExporterPlus"
+
+var version = "1.14.1-plus"
 
 func main() {
 	if err := execute(); err != nil {
@@ -35,9 +45,14 @@ func execute() error {
 	}
 	path := flag.String("config", filepath.Join(filepath.Dir(exe), "config.json"), "JSON config path")
 	mode := flag.String("mode", "run", "run, check, once, install, uninstall or service")
+	showVersion := flag.Bool("version", false, "print version and exit")
 	flag.Parse()
 	if flag.NArg() != 0 {
 		return errors.New("unexpected arguments")
+	}
+	if *showVersion {
+		fmt.Println("windows_exporter_plus", version)
+		return nil
 	}
 	file, err := filepath.Abs(*path)
 	if err != nil {
@@ -49,23 +64,24 @@ func execute() error {
 	if *mode == "service" {
 		return svc.Run(serviceName, service{file})
 	}
-	c, err := loadConfig(file)
+	c, err := config.Load(file)
 	if err != nil {
 		return err
 	}
 	switch *mode {
 	case "check":
 		var keys []string
-		for key := range c.enabled {
+		for key := range c.Enabled {
 			keys = append(keys, key)
 		}
 		sort.Strings(keys)
-		fmt.Println("OK", c.topic("metrics"), keys)
+		fmt.Println("OK", c.Topic("metrics"), keys)
 		return nil
 	case "once":
-		s := readySampler(c)
-		defer s.perf.close()
-		return json.NewEncoder(os.Stdout).Encode(s.sample())
+		ctx := context.Background()
+		s := collector.NewReady(ctx, c)
+		defer s.Close()
+		return json.NewEncoder(os.Stdout).Encode(s.Sample(ctx))
 	case "install":
 		return install(exe, file)
 	case "run":
@@ -77,31 +93,13 @@ func execute() error {
 	}
 }
 
-func runSampler(ctx context.Context, c config) error {
-	s := readySampler(c)
-	defer s.perf.close()
-	return run(ctx, c, s.sample)
-}
-
-func readySampler(c config) *sampler {
-	s := newSampler(c)
-	s.perf.sample(s.report, true)
-	if c.enabled["cpu"] || c.enabled["network"] || c.enabled["diskIo"] {
-		if c.enabled["cpu"] {
-			if v, err := readCPU(); err == nil {
-				s.prevCPU = &v
-			}
-		}
-		if c.enabled["network"] {
-			s.network(fields{})
-		}
-		if len(s.perf.handles) > 0 {
-			time.Sleep(time.Second)
-		} else {
-			time.Sleep(250 * time.Millisecond)
-		}
+func runSampler(ctx context.Context, c config.Config) error {
+	s := collector.NewReady(ctx, c)
+	defer s.Close()
+	if ctx.Err() != nil {
+		return nil
 	}
-	return s
+	return publisher.Run(ctx, c, func() metrics.Fields { return s.Sample(ctx) })
 }
 
 func install(exe, file string) error {
@@ -111,15 +109,33 @@ func install(exe, file string) error {
 	}
 	defer m.Disconnect()
 	svcHandle, err := m.CreateService(serviceName, exe, mgr.Config{
-		DisplayName: "MQTTX Windows Exporter Plus", StartType: mgr.StartAutomatic, ErrorControl: mgr.ErrorNormal,
+		DisplayName:      "MQTTX Windows Exporter Plus",
+		Description:      "Collects Windows host metrics and publishes them to MQTT for MQTTX Node Monitor.",
+		StartType:        mgr.StartAutomatic,
+		ErrorControl:     mgr.ErrorNormal,
 		ServiceStartName: `NT AUTHORITY\LocalService`,
 	}, "-mode", "service", "-config", file)
 	if err != nil {
 		return err
 	}
 	defer svcHandle.Close()
-	if err = eventlog.InstallAsEventCreate(serviceName, eventlog.Info|eventlog.Error); err != nil {
-		return errors.Join(err, svcHandle.Delete())
+	const eventTypes = eventlog.Info | eventlog.Warning | eventlog.Error
+	if err = eventlog.InstallAsEventCreate(serviceName, eventTypes); err != nil {
+		if strings.Contains(strings.ToLower(err.Error()), "already exists") {
+			_ = eventlog.Remove(serviceName)
+			err = eventlog.InstallAsEventCreate(serviceName, eventTypes)
+		}
+		if err != nil {
+			return errors.Join(err, svcHandle.Delete())
+		}
+	}
+	recovery := []mgr.RecoveryAction{
+		{Type: mgr.ServiceRestart, Delay: 5 * time.Second},
+		{Type: mgr.ServiceRestart, Delay: 15 * time.Second},
+		{Type: mgr.ServiceRestart, Delay: 30 * time.Second},
+	}
+	if err = svcHandle.SetRecoveryActions(recovery, 86400); err != nil {
+		return errors.Join(err, eventlog.Remove(serviceName), svcHandle.Delete())
 	}
 	fmt.Println("Installed. Start with sc.exe start", serviceName)
 	return nil
@@ -150,9 +166,39 @@ func uninstall() error {
 }
 
 type service struct{ file string }
-type eventWriter struct{ *eventlog.Log }
 
-func (w eventWriter) Write(p []byte) (int, error) { return len(p), w.Info(1, string(p)) }
+type eventWriter struct {
+	mu     sync.Mutex
+	log    *eventlog.Log
+	closed bool
+}
+
+func (w *eventWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed || w.log == nil {
+		return len(p), nil
+	}
+	msg := string(p)
+	switch publisher.LogSeverity(msg) {
+	case "error":
+		return len(p), w.log.Error(1, msg)
+	case "warn":
+		return len(p), w.log.Warning(1, msg)
+	default:
+		return len(p), w.log.Info(1, msg)
+	}
+}
+
+func (w *eventWriter) Close() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed {
+		return nil
+	}
+	w.closed = true
+	return w.log.Close()
+}
 
 func (s service) Execute(_ []string, requests <-chan svc.ChangeRequest, changes chan<- svc.Status) (bool, uint32) {
 	changes <- svc.Status{State: svc.StartPending}
@@ -160,11 +206,15 @@ func (s service) Execute(_ []string, requests <-chan svc.ChangeRequest, changes 
 	if err != nil {
 		return true, 1
 	}
-	defer events.Close()
-	log.SetOutput(eventWriter{events})
-	c, err := loadConfig(s.file)
+	writer := &eventWriter{log: events}
+	defer func() {
+		log.SetOutput(io.Discard)
+		_ = writer.Close()
+	}()
+	log.SetOutput(writer)
+	c, err := config.Load(s.file)
 	if err != nil {
-		events.Error(1, err.Error())
+		log.Printf("ERROR: %v", err)
 		return true, 2
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -176,7 +226,7 @@ func (s service) Execute(_ []string, requests <-chan svc.ChangeRequest, changes 
 		select {
 		case err := <-done:
 			if err != nil {
-				events.Error(1, err.Error())
+				log.Printf("ERROR: %v", err)
 				return true, 3
 			}
 			return false, 0
@@ -190,7 +240,7 @@ func (s service) Execute(_ []string, requests <-chan svc.ChangeRequest, changes 
 				select {
 				case <-done:
 				case <-time.After(9 * time.Second):
-					events.Error(1, "stop timeout")
+					log.Print("ERROR: stop timeout")
 				}
 				return false, 0
 			}

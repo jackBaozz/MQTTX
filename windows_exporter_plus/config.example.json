@@ -3,7 +3,7 @@
   "nodeId": "win-srv-01",
   "topicPrefix": "telemetry/nodes",
   "intervalSec": 3,
-  "collectors": ["cpu", "load", "memory", "disks", "diskIo", "network", "processes", "sockets", "ports"],
+  "collectors": ["cpu", "load", "memory", "disks", "diskIo", "network", "processes", "sockets", "ports", "gpus"],
   "metrics": {
     "cpu.model": true,
     "cpu.speedMhz": true,
@@ -32,6 +32,12 @@
     "sockets.tcpTimeWait": true,
     "ports.pid": true,
     "ports.processName": true,
-    "ports.processPath": true
+    "ports.processPath": true,
+    "gpus.identity": true,
+    "gpus.memory": true,
+    "gpus.temperature": true,
+    "gpus.power": true,
+    "gpus.fan": true,
+    "gpus.clocks": true
   }
 }

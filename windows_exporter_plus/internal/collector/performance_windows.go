@@ -1,6 +1,6 @@
 //go:build windows && amd64
 
-package main
+package collector
 
 import (
 	"errors"
@@ -12,6 +12,8 @@ import (
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+
+	"mqttx/windows_exporter_plus/internal/metrics"
 )
 
 var (
@@ -176,8 +178,8 @@ func (q *performanceQuery) sample(report func(string, error), prime bool) readin
 	return r
 }
 
-func cpuMetadata(on map[string]bool) fields {
-	out := fields{}
+func cpuMetadata(on map[string]bool) metrics.Fields {
+	out := metrics.Fields{}
 	if !on["cpu.model"] && !on["cpu.speedMhz"] {
 		return out
 	}
@@ -211,7 +213,7 @@ var sumPageFiles = windows.NewCallback(func(sum *pageTotals, info *pageFileInfo,
 	return 1
 })
 
-func addPageFiles(memory fields) error {
+func addPageFiles(memory metrics.Fields) error {
 	if err := enumPageFiles.Find(); err != nil {
 		return err
 	}

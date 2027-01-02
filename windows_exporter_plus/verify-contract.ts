@@ -9,7 +9,7 @@ import {
   validateStatusPayload,
 } from '../src/utils/monitorProtocol'
 
-const output = execFileSync('go', ['test', '-v', '-count=1', '-run', '^TestMQTT$'], {
+const output = execFileSync('go', ['test', '-v', '-count=1', '-run', '^TestMQTT$', './internal/publisher'], {
   cwd: __dirname,
   encoding: 'utf8',
 })
@@ -47,7 +47,28 @@ for (const line of messages) {
     assert.equal(metrics?.memory?.swapUsagePercent, 25)
     assert.equal(metrics?.network?.[0]?.rxPacketsTotal, 123)
     assert.equal(metrics?.network?.[0]?.cidr, '10.0.0.1/24')
-    assert.equal(metrics?.gpus, undefined)
+    assert.deepEqual(metrics?.gpus, [
+      {
+        index: 0,
+        name: 'NVIDIA GeForce RTX 4090',
+        vendor: 'NVIDIA',
+        uuid: 'GPU-1234',
+        pciBusId: '00000000:01:00.0',
+        driverVersion: '551.86',
+        usagePercent: 42.5,
+        memoryUtilizationPercent: 30,
+        memoryTotalBytes: 24564 * 1024 * 1024,
+        memoryUsedBytes: 6141 * 1024 * 1024,
+        memoryFreeBytes: 18423 * 1024 * 1024,
+        memoryUsagePercent: 25,
+        temperatureC: 62.5,
+        powerDrawW: 180.5,
+        powerLimitW: 450,
+        fanSpeedPercent: 45,
+        clockGraphicsMhz: 2520,
+        clockMemoryMhz: 10501,
+      },
+    ])
   } else {
     assert.equal(validateStatusPayload(data)?.status, kind)
   }

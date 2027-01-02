@@ -1,6 +1,6 @@
 # Windows Exporter Plus 详细设计
 
-基线为 MQTTX Desktop `v1.14.1-plus`，分析时的提交为 `5e10e091`。本设计对应仓库根目录下的 [独立 Go 模块](../../windows_exporter_plus/)。当前交付包含采集端源码、协议测试与两个 x64 构建，Windows 实机验收仍待完成。
+基线为 MQTTX Desktop `v1.14.1-plus`。本设计对应仓库根目录下的 [独立 Go 模块](../../windows_exporter_plus/)。当前交付包含采集端源码、协议测试与两个 x64 构建（含 GPU 监控），Windows 实机验收仍待完成。
 
 - [部署、参数与回滚](deployment.md) 供服务器运维人员使用。
 - [分功能开发与验收清单](verification.md) 给出复现命令、失败注入、兼容矩阵和后续扩展条件。
@@ -10,7 +10,7 @@
 
 一台 Windows 服务器运行一个进程，代表一个节点，连接一个 MQTT Broker。管理员在现有 MQTTX 节点看板查看多台服务器。每台机器通过显式列表决定读哪些系统数据。仅需 CPU 和内存的服务器可以配置 `["cpu", "memory"]`，此时不会枚举磁盘、网卡、进程和端口，也不会发送主机 IP。
 
-随包模板启用与本分支 Windows 本机采集对应的九个组和 28 个子项，排除 GPU。旧配置未显式开启时不新增进程路径、名称或 MAC 上报。完整配置见[开关表](deployment.md#22-采集组与子项)。下表区分参考项目、现有桌面端和新程序，避免误把三者拼成额外的采集链路。
+随包模板启用与本分支 Windows 本机采集对应的十个组和 34 个子项（含 GPU）。旧配置未显式开启时不新增进程路径、名称或 MAC 上报。完整配置见[开关表](deployment.md#22-采集组与子项)。下表区分参考项目、现有桌面端和新程序，避免误把三者拼成额外的采集链路。
 
 | 关注点   | 参考或既有行为                                                                                                                                                       | 本程序的决定                                                                                     |
 | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
@@ -27,30 +27,31 @@
 
 ```text
 控制台或 Windows SCM
-  └─ main_windows.go ── config.go
-       ├─ check / install / uninstall
-       ├─ once ── readySampler → sample → 本地标准输出
+  └─ cmd/windows_exporter_plus/main_windows.go ── internal/config/config.go
+       ├─ check / install / uninstall / -version
+       ├─ once ── collector.NewReady → Sample → 本地标准输出
        └─ run / service
-            ├─ 准备基线 → publish.go 建连、注册遗嘱、发布上线
-            ├─ 串行采样
-            │    ├─ collect_windows.go   主机、CPU、内存、磁盘、进程
-            │    ├─ performance_windows.go  PDH 与页面文件
-            │    ├─ owners_windows.go   端口进程归属
-            │    ├─ network_windows.go   网卡清单与计数
-            │    ├─ endpoints_windows.go 系统表读取
-            │    └─ metrics.go / endpoints.go  差值、缓存、解析与上限
-            ├─ wire.go → JSON 或加密信封 → MQTT Broker → MQTTX
+            ├─ 准备基线 → internal/publisher/publish.go 建连、注册遗嘱、发布上线
+            ├─ 串行采样（internal/collector/）
+            │    ├─ collect_windows.go   调度、主机、CPU、内存、磁盘、进程
+            │    ├─ performance*.go      PDH 与页面文件
+            │    ├─ gpu*.go              NVIDIA / 注册表 / WDDM GPU
+            │    ├─ owners*.go           端口进程归属
+            │    ├─ network*.go          网卡清单、速率与主 IP
+            │    ├─ endpoints*.go        TCP/UDP 系统表读取与解析
+            │    └─ cache.go             TTL 失败保留缓存
+            ├─ internal/metrics/（fields.go / wire.go）→ JSON 或加密信封 → MQTT Broker → MQTTX
             └─ 停止时发布离线，掉线时重建连接
 ```
 
-| 编号 | 功能及实现                                                                                             | 约束与失败处理                                                                                                                |
-| ---- | ------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| F01  | 配置装载。默认解析 EXE 同级 `config.json`，允许 `-config` 覆盖。安装时固化绝对路径                     | UTF-8 单对象，拒绝未知字段、错误类型、非法主题、重复采集器和无效 CA。配置不通过则不触发连接。参数详见[部署表](deployment.md)  |
-| F02  | 模式分派。默认 `run`，另有 `check`、`once`、`install`、`uninstall` 和 SCM 内部 `service`               | `check` 不采样。`once` 不联网发布。卸载不依赖配置文件存在                                                                     |
-| F03  | 服务生命周期。管理员注册 `MQTTXWindowsExporterPlus` 和应用程序事件源，使用 LocalService 自动启动       | 事件源注册失败时尝试删除本次创建的服务。收到 Stop 或 Shutdown 后取消任务，最多等待 9 秒，超限记事件。运行中拒绝卸载           |
-| F04  | 调度。配置在启动时固定。CPU、网卡及磁盘速率预热 250 ms，有 PDH 句柄时等待 1 秒。上线确认后立即发首帧   | 每次只执行一轮，慢调用可能延后下一帧。原生调用没有强制抢占超时。断线退避时暂停周期采集，重连首帧差值可能覆盖离线期            |
-| F05  | 采样容错。按开关调用模块，成功项独立写入，记录首次失败和恢复                                           | 无数据时省略相应字段。缓存读取异常不推进刷新时间，下次采样重试。成功的空表可覆盖旧表。持续失败会保留旧值，v1 无逐项新鲜度字段 |
-| F06  | 主机身份。`os.Hostname` 失败回退 `nodeId`，`RtlGetVersion` 生成 NT 版本，`GetTickCount64` 推算启动时间 | 每帧固定发基础信息，不从可能重复或含中文的主机名推导 ID。`osVersion` 是 NT 版本，例如 `Windows NT 6.3.9600`，不猜测产品 SKU   |
+| 编号 | 功能及实现                                                                                                         | 约束与失败处理                                                                                                                                                                          |
+| ---- | ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| F01  | 配置装载。默认解析 EXE 同级 `config.json`，允许 `-config` 覆盖。安装时固化绝对路径                                 | UTF-8 单对象，拒绝未知字段、错误类型、非法主题、重复采集器和无效 CA。配置不通过则不触发连接。参数详见[部署表](deployment.md)                                                            |
+| F02  | 模式分派。默认 `run`，另有 `check`、`once`、`install`、`uninstall`、SCM 内部 `service` 及 `-version`               | `check` 不采样。`once` 不联网发布。卸载不依赖配置文件存在                                                                                                                               |
+| F03  | 服务生命周期。管理员注册 `MQTTXWindowsExporterPlus` 和应用程序事件源，使用 LocalService 自动启动                   | 设置服务描述及崩溃自动重启（5s/15s/30s，24h 重置，仅异常崩溃触发）。事件源报已存在时自动清理重试；失败则回滚删除服务。Stop/Shutdown 后取消连接与预热，最多等待 9 秒，并安全关闭事件日志 |
+| F04  | 调度。配置在启动时固定。有 PDH 句柄（含 `load` 或单卡 WDDM GPU）时预热 1 秒，否则有 CPU/网卡/磁盘速率时预热 250 ms | 预热等待可随停止信号取消。每次只执行一轮，慢调用可能延后下一帧。断线退避时暂停周期采集，重连首帧差值可能覆盖离线期                                                                      |
+| F05  | 采样容错。按开关调用模块，成功项独立写入，记录首次失败和恢复                                                       | 无数据时省略相应字段。缓存读取异常不推进刷新时间，下次采样重试。成功的空表可覆盖旧表。持续失败会保留旧值，v1 无逐项新鲜度字段                                                           |
+| F06  | 主机身份。`os.Hostname` 失败回退 `nodeId`，`RtlGetVersion` 生成 NT 版本，`GetTickCount64` 推算启动时间             | 每帧固定发基础信息，不从可能重复或含中文的主机名推导 ID。`osVersion` 是 NT 版本，例如 `Windows NT 6.3.9600`，不猜测产品 SKU                                                             |
 
 ## 3. 逐项采集设计
 
@@ -58,15 +59,15 @@
 
 `GetSystemTimes` 返回空闲、内核及用户累计时间，单位为 100 ns。对两组读数分别求差 `I`、`K`、`U`。[内核时间包含空闲时间](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-getsystemtimes)，取分母 `T = K + U`。
 
-| 输出            | 计算                        |
-| --------------- | --------------------------- |
-| `cpu.cores`     | Go 运行时可见的逻辑处理器数 |
-| `usagePercent`  | `100 × (T - I) / T`         |
-| `userPercent`   | `100 × U / T`               |
-| `systemPercent` | `100 × (K - I) / T`         |
-| `idlePercent`   | `100 × I / T`               |
+| 输出            | 计算                                                                           |
+| --------------- | ------------------------------------------------------------------------------ |
+| `cpu.cores`     | 优先 `GetActiveProcessorCount(ALL_PROCESSOR_GROUPS)`，失败回退 Go 运行时可见数 |
+| `usagePercent`  | `100 × (T - I) / T`                                                            |
+| `userPercent`   | `100 × U / T`                                                                  |
+| `systemPercent` | `100 × (K - I) / T`                                                            |
+| `idlePercent`   | `100 × I / T`                                                                  |
 
-百分比保留一位小数。缺基线、计数回退、分母为零或 `I > K` 时省略该次 CPU，用本次有效读取重建基线。超过 64 个逻辑处理器时原生接口有处理器组限制，不能把读数认定为全机平均值。逐核计数器按编号排序，处理器组聚合仍有此限制。
+百分比保留一位小数。缺基线、计数回退、分母为零或 `I > K` 时省略该次 CPU，用本次有效读取重建基线。`cpu.cores` 已通过 `GetActiveProcessorCount(ALL_PROCESSOR_GROUPS)` 适配超过 64 逻辑处理器的多处理器组服务器；但在 Server 2022 之前版本上，`GetSystemTimes` 总体时间仍需实机核对是否覆盖全部处理器组。
 
 ### F08 · 物理内存
 
@@ -80,12 +81,11 @@
 
 ### F10 · 网卡与 IP
 
-1. `GetAdaptersAddresses` 一次枚举 IPv4 和 IPv6，跳过环回，非运行接口在有地址或历史流量时仍可展示，缓存 30 秒。初始缓冲 15000 字节，最多尝试 4 次，单次上限 4 MiB。保留前 64 张网卡，每卡每个地址族最多 8 个单播地址，支持链路本地地址。
+1. `GetAdaptersAddresses` 一次枚举 IPv4 和 IPv6，跳过环回，非运行接口在有地址或历史流量时仍可展示，缓存 30 秒。初始缓冲 15000 字节，最多尝试 4 次，单次上限 4 MiB。原始扫描上限 256 张并优先保留 `up` 接口，过滤无效/无流量接口后最多上报 64 张活跃接口，每卡每个地址族最多 8 个单播地址，支持链路本地地址。
 2. 每轮以 LUID 调用 [GetIfEntry2](https://learn.microsoft.com/en-us/windows/win32/api/netioapi/nf-netioapi-getifentry2)，重新检查运行状态。使用网卡标识关联基线，避免同名冲突。只保留本轮有效接口的下一轮基线，全表查询出错时保留已有基线。
-3. `network[]` 输出 `name`、`operStatus`、`rxTotalBytes`、`txTotalBytes`、`rxErrorsTotal`、`txErrorsTotal`。有效链路速率按 bit/s 除以一百万填 `speedMbps`。`rxBytesPerSec` 和 `txBytesPerSec` 为累计差值除以实际单调时钟间隔，四舍五入到整数。新增接口或时间无效时速率为零。收发计数器独立处理回退。
-4. 网卡地址写 `ip/ipv4s`、`ipv6/ipv6s`。顶层 `ips` 按 IPv4 在前、IPv6 在后汇集，`ip` 取第一项。虚拟网卡可能参与汇总，主地址不一定等于 Broker 的路由出口。主机 IP 排除 IPv6 链路本地地址，只有缺少其他可用地址时才使用 169.254 段。禁用 `network` 或 `network.addresses` 即不生成这些字段。
-
-5. 将 `InUcastPkts`、`OutUcastPkts` 映射到 `rxPacketsTotal`、`txPacketsTotal`，按实际间隔计算 `rxPacketsPerSec` 和 `txPacketsPerSec`。可选 `mac`、`description`、`netmask`、`cidr`、`cidrs`。链路速率过滤零和无效哨兵值，保留两位小数。
+3. `network[]` 输出 `name`、`operStatus`、`rxTotalBytes`、`txTotalBytes`。`rxErrorsTotal`、`txErrorsTotal` 受 `network.errors` 控制；有效链路速率按 bit/s 除以一百万填 `speedMbps`，受 `network.speedMbps` 控制。`rxBytesPerSec` 和 `txBytesPerSec` 为累计差值除以实际单调时钟间隔，四舍五入到整数。新增接口或时间无效时速率为零。收发计数器独立处理回退。
+4. 网卡地址写 `ip/ipv4s`、`ipv6/ipv6s`，`cidrs`/`cidr` 与全局优先顺序严格同步（避免链路本地地址或 IPv6 抢占主 `cidr`）。顶层 `ips` 按活跃 `up` 接口优先、IPv4 在前、IPv6 在后汇集，`ip` 取第一项。主机 IP 排除 IPv6 链路本地地址，只有缺少其他可用地址时才使用 169.254 段。禁用 `network` 或 `network.addresses` 即不生成这些字段。
+5. 将 `InUcastPkts`、`OutUcastPkts` 映射到 `rxPacketsTotal`、`txPacketsTotal`，按实际间隔计算 `rxPacketsPerSec` 和 `txPacketsPerSec`。可选 `mac`（过滤 `00:00:00:00:00:00`）、`description`、`netmask`、`cidr`、`cidrs`。链路速率过滤零和无效哨兵值，保留两位小数。
 
 ### F11 · 进程总量
 
@@ -120,15 +120,15 @@
 
 `diskIo` 可以脱离 `disks` 单独运行。使用 [PdhAddEnglishCounterW](https://learn.microsoft.com/en-us/windows/win32/api/pdh/nf-pdh-pdhaddenglishcounterw) 以英文路径注册计数器，按 [PdhGetFormattedCounterArrayW](https://learn.microsoft.com/en-us/windows/win32/api/pdh/nf-pdh-pdhgetformattedcounterarrayw) 读取通配实例。按物理盘名称关联三组数值。编号开头的实例如 `0 C: D:` 代表一块物理盘，避免叠加 `_Total` 或本地化汇总值。
 
-| `diskIo[]` 字段    | 来源                                    | 处理                                  |
-| ------------------ | --------------------------------------- | ------------------------------------- |
-| `device`           | PhysicalDisk 实例名                     | 保留原名，按名称排序，最多 256 个实例 |
-| `readBytesPerSec`  | `\PhysicalDisk(*)\Disk Read Bytes/sec`  | 每秒读取字节                          |
-| `writeBytesPerSec` | `\PhysicalDisk(*)\Disk Write Bytes/sec` | 每秒写入字节                          |
-| `iops`             | `\PhysicalDisk(*)\Disk Transfers/sec`   | 读写操作合计次数每秒，保留小数        |
-| `totalBytesPerSec` | 同一实例的读速加写速                    | 两方向均有效且合计开关开启时生成      |
+| `diskIo[]` 字段    | 来源                                    | 处理                                       |
+| ------------------ | --------------------------------------- | ------------------------------------------ |
+| `device`           | PhysicalDisk 实例名                     | 保留原名，按盘号数值排序，最多 256 个实例  |
+| `readBytesPerSec`  | `\PhysicalDisk(*)\Disk Read Bytes/sec`  | 每秒读取字节，保留两位小数                 |
+| `writeBytesPerSec` | `\PhysicalDisk(*)\Disk Write Bytes/sec` | 每秒写入字节，保留两位小数                 |
+| `iops`             | `\PhysicalDisk(*)\Disk Transfers/sec`   | 读写操作合计次数每秒，保留两位小数         |
+| `totalBytesPerSec` | 同一实例的读速加写速                    | 两方向均有效且合计开关开启时生成，两位小数 |
 
-`performance_windows.go` 只注册开启的计数器。全程复用一个查询，先建立基线再读取。数组先询问大小再分配，最多 2 MiB，实例变化最多重试 3 次。读取时禁止缩放和 100 上限，丢弃无效状态、负数及非有限数。允许单方向缺失，保留其他有效指标。计数器注册失败 30 秒后重试。整个查询采样失败时释放句柄，5 秒后尝试重新打开，首轮差值可能缺失。退出关闭查询。
+`internal/collector/performance_windows.go` 只注册开启的计数器。全程复用一个查询，先建立基线再读取。数组先询问大小再分配，最多 2 MiB，实例变化最多重试 3 次。读取时禁止缩放和 100 上限，丢弃无效状态、负数及非有限数。允许单方向缺失，保留其他有效指标。计数器注册失败 30 秒后重试。整个查询采样失败时释放句柄，5 秒后尝试重新打开，首轮差值可能缺失。退出关闭查询。
 
 ### F19 · CPU 扩展与队列
 
@@ -145,7 +145,14 @@
 1. 端口明细与桌面端同样采用 5 秒缓存。最终入选且本轮刷新的端口按 PID 去重。只统计 TCP 或关闭两个进程子项时，不执行进程查询。`ports.pid` 仅控制 PID 输出。
 2. `ports.processName` 开启时使用 Tool Help 进程快照，仅保留所需 PID 的可执行文件名。快照不可用但路径有效时，可取路径末段补名。PID 4 只提供 System。
 3. `ports.processPath` 开启时，每个选中 PID 最多打开一次受限查询句柄，用 [QueryFullProcessImageNameW](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-queryfullprocessimagenamew) 获取 Win32 完整路径，随即关闭句柄。仅发送进程映像，不读取命令行、脚本参数或用户账户。权限不足、进程退出或超出 1024 个 UTF-16 单元时省略路径，不发送截断字符串。
-4. 进程归属随各表的成功快照缓存。过期读取失败时不对旧 PID 重新查询。能够读取进程创建时间时，创建晚于本轮开始的进程不关联。端口表和进程表没有原子快照，无法核验创建时间时仍存在短暂竞争的可能。
+4. 进程归属随各表的成功快照缓存。过期读取失败时不对旧 PID 重新查询。表读取前立即取时间戳比对进程创建时间（避免前序磁盘/网卡耗时误伤新进程），创建晚于该时间点的进程不关联。端口表和进程表没有原子快照，无法核验创建时间时仍存在短暂竞争的可能。
+
+### F22 · GPU（NVIDIA 与注册表 / WDDM）
+
+1. **NVIDIA 显卡（主采集源）**：仅按 `%SystemRoot%\System32\nvidia-smi.exe` 与 `%ProgramFiles%\NVIDIA Corporation\NVSMI\nvidia-smi.exe` 顺序解析可执行文件（不回退搜索 `PATH`，缺失时每 5 分钟重探，命令异常时退避 60 秒）。通过隐藏窗口无 Shell 执行 `--query-gpu=... --format=csv,noheader,nounits`（4 秒超时、1 秒 `WaitDelay`、1 MiB stdout 上限、2 KiB stderr 摘要），解析 `index`、`uuid`、`pciBusId`、`name`、`driverVersion`、`usagePercent`、`memoryUtilizationPercent`、显存（MiB 转字节并自动补算空闲与占比）、温度（-50–200°C）、功耗与上限、风扇百分比、核心/显存频率。
+2. **其他物理显卡（AMD / Intel 等，30 秒缓存）**：直接读取注册表 `HKLM\HARDWARE\DEVICEMAP\VIDEO` 活跃视频设备键（按 `DriverDesc` → `Device Description` → `HardwareInformation.AdapterString` 读名），并结合 `HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\00xx` 补齐 `ProviderName`、`DriverVersion` 及 64 位显存（`HardwareInformation.qwMemorySize`，回退 `MemorySize`）。若 `DEVICEMAP\VIDEO` 无结果则回退有效 `Class` 子键。自动过滤 `Microsoft Basic Display`、`Hyper-V Video`、`VMware SVGA`、`VirtualBox`、`ASPEED`、`QXL`、`Parsec` 等虚拟显示适配器。
+3. **WDDM PDH 计数器**：仅在**整机仅有一张非 NVIDIA 物理卡**（`len(primary) == 0 && len(regGpus) == 1 && !isNvidiaGpu(regGpus[0])`）时按需打开独立 PDH 查询（`\GPU Engine(*)\Utilization Percentage` 与 `\GPU Adapter Memory(*)\Dedicated Usage`），避免在 NVIDIA + 核显混合主机或多卡主机上错配，也避免在 NVIDIA 独显机或无 GPU 计数器的旧版 Windows Server 上产生无效错误日志。启动预热仅扫描注册表并按需预热 WDDM，不重复调用 `nvidia-smi.exe`。
+4. **合并与开关**：以 `nvidia-smi` 为主，按规范化 `pciBusId` 去重并跳过重复 NVIDIA 卡，上限 32 张；无物理卡时省略 `gpus` 字段。基础输出 `index`、`name`、`vendor` 及可用 `usagePercent`，其余字段分别受 `gpus.identity`、`gpus.memory`、`gpus.temperature`、`gpus.power`、`gpus.fan`、`gpus.clocks` 控制。
 
 ## 4. MQTT 消息契约
 
@@ -206,11 +213,11 @@
 
 ### F17 · 超时、重连与日志
 
-使用 Eclipse Paho Go。应用层控制单连接重试，关闭客户端内部自动重连。连接超时 5 秒，Keep Alive 30 秒，Ping 超时 5 秒，写超时与发布令牌等待各 3 秒。失败后按 1、2、4、8、16、32、60 秒退避并封顶，单次会话超过 1 分钟后重置。当前无随机抖动，批量开机时宜分批部署。
+使用 Eclipse Paho Go。应用层控制单连接重试，关闭客户端内部自动重连。连接超时 5 秒，Keep Alive 30 秒，Ping 超时 5 秒，写超时与发布令牌等待各 3 秒（连接与发布均响应停止信号，避免超过 9 秒服务停止超时及上线状态闪烁）。失败后按 1、2、4、8、16、32、60 秒退避并附带 ±20% 随机抖动，单次会话超过 1 分钟后重置。
 
 每次重连重新生成遗嘱、发布上线。上线或离线确认失败时关闭底层连接，让 Broker 保留异常断开处理机会。指标编码后最多 256 KiB，超限时二分缩减端口行数，优先保留排序靠前的完整记录。若一行也放不下就移除端口组。其余字段仍超限时跳过本帧，记录限流及恢复事件，保留 MQTT 连接。QoS 0 发送完成不等于接收端已经展示。
 
-前台状态日志走 stderr，服务写 Windows 应用程序事件日志。正常模式不打印报文或配置。`once` 是明确请求明文诊断的例外。系统事件日志保留策略由 Windows 管理。
+前台状态日志走 stderr，服务写 Windows 应用程序事件日志，并按 `ERROR: ` / `WARN: ` / 常规消息路由至 Error / Warning / Information 级别；关闭事件日志前先重定向输出并加锁防竞态。正常模式不打印报文或配置。`once` 是明确请求明文诊断的例外。系统事件日志保留策略由 Windows 管理。
 
 ## 5. 版本边界
 
@@ -223,4 +230,4 @@
 
 ## 6. 暂缓范围
 
-当前不采集 GPU、服务存活、IIS、SQL Server、Hyper-V 专用指标，也不开放 HTTP 或远程执行接口。这些名称当前不能放入 `collectors`。后续按[扩展清单](verification.md#后续扩展)逐项评估。新增字段先核对接收端校验、锁定状态清理、历史聚合和六语 UI 影响。
+当前不采集服务存活、IIS、SQL Server、Hyper-V 专用指标，也不支持 mTLS、WebSocket、HTTP/SOCKS 代理或远程热更新配置。后续按[扩展清单](verification.md#后续扩展)逐项评估。新增字段先核对接收端校验、锁定状态清理、历史聚合和六语 UI 影响。

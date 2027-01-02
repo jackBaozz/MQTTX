@@ -1,6 +1,6 @@
 //go:build windows && amd64
 
-package main
+package collector
 
 import (
 	"errors"
@@ -10,6 +10,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"mqttx/windows_exporter_plus/internal/metrics"
 )
 
 // Read all unicast addresses in one call, then keep only the metadata needed
@@ -30,14 +32,23 @@ func readAdapters(on map[string]bool) ([]adapter, error) {
 		if err != nil {
 			return nil, err
 		}
-		var out []adapter
-		for a := head; a != nil && len(out) < 64; a = a.Next {
+		var up, down []adapter
+		for a := head; a != nil && len(up)+len(down) < 256; a = a.Next {
 			if a.IfType == windows.IF_TYPE_SOFTWARE_LOOPBACK || a.Luid == 0 {
 				continue
 			}
 			nic := adapter{luid: a.Luid, name: windows.UTF16PtrToString(a.FriendlyName)}
 			if on["network.mac"] && a.PhysicalAddressLength == 6 {
-				nic.mac = net.HardwareAddr(a.PhysicalAddress[:6]).String()
+				var nonZero bool
+				for _, b := range a.PhysicalAddress[:6] {
+					if b != 0 {
+						nonZero = true
+						break
+					}
+				}
+				if nonZero {
+					nic.mac = net.HardwareAddr(a.PhysicalAddress[:6]).String()
+				}
 			}
 			if on["network.description"] {
 				nic.description = windows.UTF16PtrToString(a.Description)
@@ -47,22 +58,32 @@ func readAdapters(on map[string]bool) ([]adapter, error) {
 					nic.addAddress(u.Address.IP(), int(u.OnLinkPrefixLength))
 				}
 			}
-			out = append(out, nic)
+			if a.OperStatus == windows.IfOperStatusUp {
+				up = append(up, nic)
+			} else {
+				down = append(down, nic)
+			}
 		}
-		return out, nil
+		return append(up, down...), nil
 	}
 	return nil, errors.New("adapter table too large or unstable")
 }
 
-func (s *sampler) network(m fields) error {
-	on := s.config.enabled
+func (s *Sampler) network(m metrics.Fields) error {
+	if err := getInterface.Find(); err != nil {
+		return err
+	}
+	on := s.config.Enabled
 	ifaces, err := s.adapters.get(time.Now(), 30*time.Second, func() ([]adapter, error) { return readAdapters(on) })
 	s.report("adapters", err)
 	next := map[uint64]netSample{}
-	var out []fields
-	var ips []string
+	var out []metrics.Fields
+	var upIPs, downIPs []string
 	var lastErr error
 	for _, nic := range ifaces {
+		if len(out) >= 64 {
+			break
+		}
 		row := windows.MibIfRow2{InterfaceLuid: nic.luid}
 		ret, _, _ := getInterface.Call(uintptr(unsafe.Pointer(&row)))
 		if ret != 0 {
@@ -95,8 +116,13 @@ func (s *sampler) network(m fields) error {
 			v["speedMbps"] = math.Round(float64(row.TransmitLinkSpeed)/10000) / 100
 		}
 		nic.details(v)
-		ips = append(ips, nic.v4...)
-		ips = append(ips, nic.v6...)
+		if row.OperStatus == windows.IfOperStatusUp {
+			upIPs = append(upIPs, nic.v4...)
+			upIPs = append(upIPs, nic.v6...)
+		} else {
+			downIPs = append(downIPs, nic.v4...)
+			downIPs = append(downIPs, nic.v6...)
+		}
 		out = append(out, v)
 	}
 	if len(out) == 0 && lastErr != nil {
@@ -106,6 +132,6 @@ func (s *sampler) network(m fields) error {
 	if len(out) > 0 {
 		m["network"] = out
 	}
-	addHostIPs(m, ips)
+	addHostIPs(m, upIPs, downIPs)
 	return nil
 }
